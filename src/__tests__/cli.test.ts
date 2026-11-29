@@ -191,6 +191,16 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: argument validation", () => {
     expect(code).toBe(1);
   });
 
+  for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"]) {
+    for (const blank of ["", "  "]) {
+      it(`rejects --${name} with a blank value (${JSON.stringify(blank)})`, async () => {
+        const { stderr, code } = await runCli([`--${name}`, blank]);
+        expect(stderr).toContain(`--${name} requires a non-empty value`);
+        expect(code).toBe(1);
+      });
+    }
+  }
+
   it("rejects --journal-max=-5 (negative)", async () => {
     const { stderr, code } = await runCli(["--journal-max=-5"]);
     expect(stderr).toContain("Invalid journal-max");
