@@ -714,22 +714,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: "DIAG (temporary): Anthropic claude-sonnet-4-5 retirement probe"
-        run: |
-          probe() {
-            echo "=== $1 $2 (version header: $3)"
-            if [ "$3" = yes ]; then vh=(-H "anthropic-version: 2023-06-01"); else vh=(); fi
-            if [ "$1" = GET ]; then
-              curl -sS -w "\nHTTP %{http_code}\n" "https://api.anthropic.com$2" -H "x-api-key: $ANTHROPIC_API_KEY" "${vh[@]}"
-            else
-              curl -sS -w "\nHTTP %{http_code}\n" "https://api.anthropic.com/v1/messages" -H "x-api-key: $ANTHROPIC_API_KEY" "${vh[@]}" -H "content-type: application/json" -d "{\"model\":\"$2\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
-            fi
-          }
-          for m in claude-sonnet-4-5 claude-sonnet-5-5; do
-            probe GET "/v1/models/$m" no
-            probe GET "/v1/models/$m" yes
-            probe POST "$m" yes
-          done
 
       # ---- PR preflight — per-provider key triage (graceful degradation) ---
       # The PR-scoped live leg must NOT hard-block a drift-code PR merely because
