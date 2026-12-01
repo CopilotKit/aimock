@@ -178,7 +178,8 @@ function geminiTurnsToMessages(turns: GeminiLiveTurn[], logger?: Logger): ChatMe
         }
       } else {
         const text = textParts.map((p) => p.text!).join("");
-        messages.push({ role: "user", content: text });
+        const hasText = textParts.length > 0 || turn.parts.length === 0;
+        messages.push({ role: "user", content: hasText ? text : null });
       }
     } else if (role === "model") {
       const funcCalls = turn.parts.filter((p) => p.functionCall);
