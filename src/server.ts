@@ -34,6 +34,7 @@ import {
   resolveMisbehaviorShortCircuit,
 } from "./misbehavior.js";
 import { Journal } from "./journal.js";
+import { copyStaleFixtureMark } from "./request-hash.js";
 import { matchFixtureDiagnostic, recordMatchOptions, type MatchOptions } from "./router.js";
 import {
   validateFixtures,
@@ -1970,13 +1971,20 @@ async function handleCompletions(
     const allowFallbacks = body.provider?.allow_fallbacks !== false;
     let lastErrorFixture: Fixture | null = null;
     let lastErrorResponse: FixtureResponse | null = null;
+    let lastErrorProbe: ChatCompletionRequest | null = null;
+    let servedProbe: ChatCompletionRequest | null = null;
     // Separable resolver step: a candidate's success/error decision goes through
     // this small lookup (fixture match today) kept OUT of the loop's control
     // flow, so the loop could later resolve a candidate against a live upstream
     // without re-welding the iteration to `matchFixtureDiagnostic`.
     const resolveCandidate = async (
       candidate: string,
-    ): Promise<{ fixture: Fixture; response: FixtureResponse; isError: boolean } | null> => {
+    ): Promise<{
+      fixture: Fixture;
+      response: FixtureResponse;
+      isError: boolean;
+      probe: ChatCompletionRequest;
+    } | null> => {
       const probe: ChatCompletionRequest = { ...body, model: candidate };
       const attempt = selectFixture(probe, matchCounts);
       skippedBySequenceOrTurn = Math.max(skippedBySequenceOrTurn, attempt.skippedBySequenceOrTurn);
@@ -1987,7 +1995,7 @@ async function handleCompletions(
       const isError =
         isErrorResponse(response) ||
         (isRawResponse(response) && (response.raw.status ?? 200) >= 400);
-      return { fixture: attempt.fixture, response, isError };
+      return { fixture: attempt.fixture, response, isError, probe };
     };
     for (const candidate of candidates) {
       const outcome = await resolveCandidate(candidate);
@@ -2022,12 +2030,14 @@ async function handleCompletions(
           // Runtime provider failure — remember it and fail over to the next.
           lastErrorFixture = outcome.fixture;
           lastErrorResponse = outcome.response;
+          lastErrorProbe = outcome.probe;
           continue;
         }
       }
       // Success, or a terminal error (allow_fallbacks:false or fallthrough:false).
       fixture = outcome.fixture;
       preResolvedResponse = outcome.response;
+      servedProbe = outcome.probe;
       break;
     }
     if (!fixture && lastErrorFixture) {
@@ -2035,7 +2045,12 @@ async function handleCompletions(
       // "primary and every fallback failed"). It was already counted above.
       fixture = lastErrorFixture;
       preResolvedResponse = lastErrorResponse;
+      servedProbe = lastErrorProbe;
     }
+    // The fallback matched a per-candidate copy, while the journal keeps the
+    // original body. Carry the winner's stale mark across so the entry and
+    // warning describe the request that was actually served.
+    if (fixture && servedProbe) copyStaleFixtureMark(servedProbe, body, fixture);
   } else {
     const single = selectFixture(body, journal.getFixtureMatchCountsForTest(testId));
     fixture = single.fixture;

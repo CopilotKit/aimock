@@ -162,3 +162,21 @@ export function staleFixtureFor(
   if (!mark || mark.fixture !== fixture) return undefined;
   return { expected: mark.expected, actual: mark.actual };
 }
+
+/**
+ * Copy the stale mark made while matching `source` onto the request that will
+ * be journaled. OpenRouter's `models` fallback matches a per-candidate copy,
+ * but the journal keeps the original body; without this copy the mark is lost.
+ */
+export function copyStaleFixtureMark(
+  source: unknown,
+  target: ChatCompletionRequest,
+  fixture: Fixture,
+): void {
+  const mark = source !== null && typeof source === "object" ? staleMarks.get(source) : undefined;
+  if (!mark || mark.fixture !== fixture) {
+    staleMarks.delete(target);
+    return;
+  }
+  staleMarks.set(target, mark);
+}

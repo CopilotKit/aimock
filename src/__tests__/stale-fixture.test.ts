@@ -281,6 +281,55 @@ describe("stale fixture detection (#638)", () => {
     });
   }
 
+  it("flags a stale fixture when the primary OpenRouter candidate wins", async () => {
+    const fixtures = await record("/v1/chat/completions", openaiBody(RECORDED));
+    const r = await replay(
+      fixtures,
+      "/api/v1/chat/completions",
+      JSON.stringify({ ...openaiBody(CHANGED), models: ["gpt-5", "other-model"] }),
+    );
+    expect(r.status).toBe(200);
+    expect(r.entry.response.staleFixture).toEqual({
+      expected: fixtures[0].metadata?.requestHash,
+      actual: expect.stringMatching(/^[0-9a-f]{16}$/),
+    });
+    expect(staleWarnings(r.warnings)).toHaveLength(1);
+  });
+
+  it("hashes the winning OpenRouter candidate when a fallback serves the fixture", async () => {
+    const fixtures = await record("/v1/chat/completions", openaiBody(RECORDED, "other-model"));
+    const baseline = await replay(
+      fixtures,
+      "/v1/chat/completions",
+      JSON.stringify(openaiBody(CHANGED, "other-model")),
+    );
+    const r = await replay(
+      fixtures,
+      "/api/v1/chat/completions",
+      JSON.stringify({
+        ...openaiBody(CHANGED, "gpt-5"),
+        models: ["gpt-5", "other-model"],
+      }),
+    );
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).model).toBe("other-model");
+    expect(baseline.entry.response.staleFixture).toBeDefined();
+    expect(r.entry.response.staleFixture).toEqual(baseline.entry.response.staleFixture);
+    expect(staleWarnings(r.warnings)).toHaveLength(1);
+  });
+
+  it("does not flag an unchanged OpenRouter fallback request", async () => {
+    const fixtures = await record("/v1/chat/completions", openaiBody(RECORDED));
+    const r = await replay(
+      fixtures,
+      "/api/v1/chat/completions",
+      JSON.stringify({ ...openaiBody(RECORDED), models: ["gpt-5", "other-model"] }),
+    );
+    expect(r.status).toBe(200);
+    expect(r.entry.response).not.toHaveProperty("staleFixture");
+    expect(staleWarnings(r.warnings)).toEqual([]);
+  });
+
   it("the issue's hand-written fixtures (no hash) are never flagged", async () => {
     const fixtures: Fixture[] = [
       {
