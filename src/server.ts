@@ -34,6 +34,7 @@ import {
   resolveMisbehaviorShortCircuit,
 } from "./misbehavior.js";
 import { Journal } from "./journal.js";
+import { copyStaleFixtureMark } from "./request-hash.js";
 import { matchFixtureDiagnostic, recordMatchOptions, type MatchOptions } from "./router.js";
 import {
   validateFixtures,
@@ -1981,6 +1982,10 @@ async function handleCompletions(
       const attempt = selectFixture(probe, matchCounts);
       skippedBySequenceOrTurn = Math.max(skippedBySequenceOrTurn, attempt.skippedBySequenceOrTurn);
       if (!attempt.fixture) return null;
+      // The journal looks the stale mark up on `body`, not on this copy. The
+      // served fixture is always the last candidate that matched, so the last
+      // copy wins.
+      copyStaleFixtureMark(probe, body);
       const response = await resolveResponse(attempt.fixture, probe);
       // A raw fixture with an error status is a provider failure, like a typed
       // error fixture with the same status, so it fails over the same way.

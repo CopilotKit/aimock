@@ -367,6 +367,40 @@ describe("stale fixture detection (#638)", () => {
     expect(r.entry.response).not.toHaveProperty("staleFixture");
     expect(staleWarnings(r.warnings)).toEqual([]);
   });
+
+  it("flags a stale fixture served through the OpenRouter models fallback (#647)", async () => {
+    const route = "/api/v1/chat/completions";
+    const fixtures = await record("/v1/chat/completions", openaiBody(RECORDED));
+    const expected = fixtures[0].metadata?.requestHash;
+    // The primary model has no fixture; the second candidate matches the recording.
+    const viaFallback = (refundResult: string) =>
+      JSON.stringify({
+        ...openaiBody(refundResult, "missing-model"),
+        models: ["missing-model", "gpt-5"],
+      });
+
+    const single = await replay(
+      fixtures,
+      "/v1/chat/completions",
+      JSON.stringify(openaiBody(CHANGED)),
+    );
+    const r = await replay(fixtures, route, viaFallback(CHANGED));
+    expect(r.status).toBe(200);
+    expect(r.body.includes("refunded $500")).toBe(true);
+    expect(r.entry.response.fixture).not.toBeNull();
+    // Hashed with the winning candidate's model, so it matches the plain request.
+    expect(r.entry.response.staleFixture).toEqual(single.entry.response.staleFixture);
+    expect(r.entry.response.staleFixture?.expected).toBe(expected);
+    const lines = staleWarnings(r.warnings);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(String(expected));
+
+    // The unchanged request served by the same fallback candidate is not stale.
+    const clean = await replay(fixtures, route, viaFallback(RECORDED));
+    expect(clean.status).toBe(200);
+    expect(clean.entry.response).not.toHaveProperty("staleFixture");
+    expect(staleWarnings(clean.warnings)).toEqual([]);
+  });
 });
 
 // ─── Tool calls without ids: converters make up random ids ──────────────────
