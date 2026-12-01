@@ -455,8 +455,8 @@
         <h3>Replaying a failed run</h3>
         <p>
           A seeded chaos hit records its coordinates in its journal entry as
-          <code>chaosSeed</code>, <code>chaosKey</code> and <code>chaosOccurrence</code>. It also
-          sends them on the response as <code>x-aimock-chaos-seed</code>,
+          <code>chaosOrigin</code> (<code>seed</code>, <code>key</code>, <code>occurrence</code>).
+          It also sends them on the response as <code>x-aimock-chaos-seed</code>,
           <code>x-aimock-chaos-key</code> and <code>x-aimock-chaos-occurrence</code>, but only when
           the response headers were not sent yet. A <code>disconnect</code> sends no headers: before
           the headers it destroys the socket, and in the middle of a stream the headers were already
@@ -585,20 +585,19 @@
           ordinary one for whatever the request then received.
         </p>
         <p>
-          A <a href="#seeded-chaos">seeded</a> chaos hit also adds three fields next to
-          <code>chaosAction</code>, so you can replay it. An unseeded hit never has them.
+          A <a href="#seeded-chaos">seeded</a> chaos hit also adds a <code>chaosOrigin</code> object
+          next to <code>chaosAction</code>, so you can replay it. An unseeded hit never has it. It
+          has three fields:
         </p>
         <ul>
           <li>
-            <code>chaosSeed</code> (string): the effective seed (from the header, else the fixture,
-            else the server).
+            <code>seed</code> (string): the effective seed (from the header, else the fixture, else
+            the server).
           </li>
+          <li><code>key</code> (string): the request&apos;s identity key, 16 hex characters.</li>
           <li>
-            <code>chaosKey</code> (string): the request&apos;s identity key, 16 hex characters.
-          </li>
-          <li>
-            <code>chaosOccurrence</code> (number): which occurrence of that key the request was
-            under that seed and testId, starting at 0.
+            <code>occurrence</code> (number): which occurrence of that key the request was under
+            that seed and testId, starting at 0.
           </li>
         </ul>
 

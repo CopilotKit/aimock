@@ -385,9 +385,11 @@ interface JournalEntry {
         interruptReason?: string;
         error?: string;
         chaosAction?: ChaosAction;
-        chaosSeed?: string;
-        chaosKey?: string;
-        chaosOccurrence?: number;
+        chaosOrigin?: {
+            seed: string;
+            key: string;
+            occurrence: number;
+        };
         misbehavior?: MisbehaviorSummary;
         strictOverride?: boolean;
         recordSkipped?: string;

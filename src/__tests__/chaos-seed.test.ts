@@ -335,12 +335,30 @@ describe("seeded chaos: reporting on a chaos hit", () => {
     expect(probe.headers[KEY_HEADER]).toMatch(/^[0-9a-f]{16}$/);
     expect(probe.headers[OCCURRENCE_HEADER]).toBe("0");
     const entry = instance.journal.getAll().at(-1);
-    expect(entry?.response).toMatchObject({
-      chaosAction: "drop",
-      chaosSeed: "report",
-      chaosKey: probe.headers[KEY_HEADER],
-      chaosOccurrence: 0,
+    expect(entry?.response.chaosAction).toBe("drop");
+    expect(entry?.response.chaosOrigin).toEqual({
+      seed: "report",
+      key: probe.headers[KEY_HEADER],
+      occurrence: 0,
     });
+    expect(entry?.response).not.toHaveProperty("chaosSeed");
+    expect(entry?.response).not.toHaveProperty("chaosKey");
+    expect(entry?.response).not.toHaveProperty("chaosOccurrence");
+  });
+
+  it("an unseeded chaos hit journals no chaosOrigin", async () => {
+    const instance = await createServer(structuredClone(FIXTURES), {
+      port: 0,
+      chaos: { dropRate: 1 },
+    });
+    servers.push(instance);
+    const probe = await chat(instance.url, "alpha");
+    expect(probe.outcome).toBe("drop");
+    expect(probe.headers[SEED_HEADER]).toBeUndefined();
+    const entry = instance.journal.getAll().at(-1);
+    expect(entry?.response.chaosAction).toBe("drop");
+    expect(entry?.response).not.toHaveProperty("chaosOrigin");
+    expect(entry?.response).not.toHaveProperty("chaosSeed");
   });
 
   it("keys the request by its body, not by headers", async () => {
