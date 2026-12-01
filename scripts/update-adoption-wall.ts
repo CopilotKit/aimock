@@ -352,7 +352,6 @@ export const ADOPTER_DISPLAY: Record<string, AdopterDisplay> = {
   // `supaterm` repo. Same product (README title "Supaterm"), and it is the one
   // that uses aimock (apps/mac/E2EModelServer), so it gets the same identity.
   "supabitapp/supaterm-legacy": { name: "Supaterm", url: "https://supaterm.com" },
-  "tercumantanumut/selene": { name: "Selene", url: "https://selene.engineer" },
   // The repo declares no homepage; the EmberAGI org does (emberai.xyz), and the
   // README links "Ember AI" there, so that is the company behind the repo.
   "EmberAGI/arbitrum-vibekit": { name: "Ember AI", url: "https://www.emberai.xyz" },
@@ -441,6 +440,8 @@ export const EXCLUDED_ADOPTERS: Record<string, string> = {
     "Not an aimock user: a Linux command reference that documents the aimock CLI (assets/commands/aimock.md and its index). Documenting a command is not using it.",
   "streetsidesoftware/cspell-dicts":
     "Not an aimock user: aimock appears only as a word in the npm spelling dictionary (dictionaries/npm), one package name among thousands. A dictionary entry is not usage.",
+  "tercumantanumut/selene":
+    'Not an aimock user: no package.json declares @copilotkit/aimock or @copilotkit/llmock (checked across its last 8 package.json versions), and no source, test, config or Docker file references aimock or its image. The scan matched "llmock" inside vitest\'s clearAllMocks and "aimock" inside a local aiMocks variable.',
   "TIGER-AI-Lab/LongBanana":
     "Vendored copy, not usage: the only occurrence is openclaw-runtime/package.json, a vendored openclaw package. openclaw/openclaw is the original and is already on the wall.",
   "tylaujjapan0/openclaw":
