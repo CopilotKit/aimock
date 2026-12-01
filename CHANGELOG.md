@@ -1,19 +1,20 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.49.0] - 2026-11-30
 
 ### Added
 
-- Seeded chaos: `chaos.seed`, `--chaos-seed`, `x-aimock-chaos-seed`, `resetChaosOccurrences` (#618)
-- Seeded hits add headers and journal fields; `chaosKeysMax`/`--chaos-keys-max` cap keys (#618)
-- Recorder writes `requestHash`; changed replays get journal `staleFixture` and a warning (#638)
+- Replayable seeded chaos: `--chaos-seed`/`x-aimock-chaos-seed`; journal `chaosOrigin` (#618, #653)
+- Recorder writes `requestHash`; stale replays get journal `staleFixture` and a warning (#640, #651)
+
+### Changed
+
+- `aimock-pytest` 0.7.4 defaults to `@copilotkit/aimock` 1.49.0
 
 ### Fixed
 
-- Split prompt + image-only turns match `userMessage` on Anthropic, Gemini, Bedrock, Cohere (#643)
-- Split prompt + image-only turns match `userMessage` on Gemini Live too (#648)
+- Split image turns match `userMessage` on Anthropic, Gemini (+Live), Bedrock, Cohere (#643, #648)
 - `llmock` now errors on blank `--port`/`--host`/`--latency`/... values instead of starting (#644)
-- Stale fixtures served via the OpenRouter `models` fallback get `staleFixture` and a warning (#651)
 
 ## [1.48.1] - 2026-11-20
 
