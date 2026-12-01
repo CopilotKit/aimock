@@ -150,6 +150,16 @@ export function noteStaleFixture(
 }
 
 /**
+ * Give `to` the stale mark of `from` (or clear it when `from` has none). Used
+ * when the matched request is a copy of the object that gets journaled.
+ */
+export function copyStaleFixtureMark(from: object, to: object): void {
+  const mark = staleMarks.get(from);
+  if (mark) staleMarks.set(to, mark);
+  else staleMarks.delete(to);
+}
+
+/**
  * The stale mark for a journaled request body, when `fixture` is the fixture
  * the mark was made for. Returns undefined otherwise.
  */
