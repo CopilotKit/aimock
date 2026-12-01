@@ -1239,7 +1239,7 @@ export function applyChaosAction(
   // a committed head cannot take new headers) and in the journal entry. An
   // unseeded verdict has no origin, so its response and entry are unchanged.
   const originFields = origin
-    ? { chaosSeed: origin.seed, chaosKey: origin.key, chaosOccurrence: origin.occurrence }
+    ? { chaosOrigin: { seed: origin.seed, key: origin.key, occurrence: origin.occurrence } }
     : {};
   if (origin && !res.headersSent) {
     res.setHeader(CHAOS_SEED_HEADER, origin.seed);

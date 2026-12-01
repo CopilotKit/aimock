@@ -148,7 +148,7 @@ describe("finding 1: a reported seed replays byte-for-byte through the seed head
     expect(reply.headers[SEED_HEADER]).toBe("run");
     expect(instance.journal.getAll().at(-1)?.response).toMatchObject({
       chaosAction: "drop",
-      chaosSeed: "run",
+      chaosOrigin: { seed: "run" },
     });
     // It is the very verdict a plain `run` header gives.
     const plain = await chat(await start({ chaos: { dropRate: 1 } }), { [SEED_HEADER]: "run" });
@@ -233,9 +233,8 @@ describe("finding 2: an unseeded verdict never inherits a seeded origin", () => 
     expect(reply.headers[OCCURRENCE_HEADER]).toBeUndefined();
     const entry = journal.getAll()[0];
     expect(entry?.response.chaosAction).toBe("drop");
+    expect(entry?.response).not.toHaveProperty("chaosOrigin");
     expect(entry?.response).not.toHaveProperty("chaosSeed");
-    expect(entry?.response).not.toHaveProperty("chaosKey");
-    expect(entry?.response).not.toHaveProperty("chaosOccurrence");
     expect(randomCalls).toBe(1);
     expect(jitterAfter).toBeUndefined();
     expect(originAfter).toBeUndefined();
@@ -266,7 +265,7 @@ describe("finding 2: an unseeded verdict never inherits a seeded origin", () => 
     expect(action).toBe("drop");
     expect(reply.status).toBe(500);
     expect(reply.headers[SEED_HEADER]).toBeUndefined();
-    expect(journal.getAll()[0]?.response).not.toHaveProperty("chaosSeed");
+    expect(journal.getAll()[0]?.response).not.toHaveProperty("chaosOrigin");
   });
 });
 

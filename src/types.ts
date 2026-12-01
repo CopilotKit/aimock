@@ -1415,11 +1415,9 @@ export interface JournalEntry {
      * Where a SEEDED `chaosAction` came from, so a failure seen in the journal can be
      * replayed: the effective seed, the request identity key and the occurrence of
      * that key. Present only when the request resolved a chaos seed; an unseeded
-     * chaos entry never carries them.
+     * chaos entry never carries it.
      */
-    chaosSeed?: string;
-    chaosKey?: string;
-    chaosOccurrence?: number;
+    chaosOrigin?: { seed: string; key: string; occurrence: number };
     /** Full prepared fault output; interrupted delivery is recorded separately above. */
     misbehavior?: MisbehaviorSummary;
     /** When the X-AIMock-Strict header overrode the server default. */

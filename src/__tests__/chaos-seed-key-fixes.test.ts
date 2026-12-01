@@ -157,7 +157,7 @@ describe("the key does not depend on X-AIMock-Context", () => {
       "x-aimock-context": "ctx-a",
     });
     const entry = instance.journal.getLast();
-    expect(entry?.response.chaosKey).toBe(
+    expect(entry?.response.chaosOrigin?.key).toBe(
       chaosKeyFor({ method: "POST", path: "/v1/messages", body: JSON.parse(MESSAGES_BODY) }),
     );
   });
