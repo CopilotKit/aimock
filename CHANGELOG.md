@@ -11,7 +11,7 @@
 ### Fixed
 
 - Split prompt + image-only turns match `userMessage` on Anthropic, Gemini, Bedrock, Cohere (#643)
-- Stale fixtures served via the OpenRouter `models` fallback get `staleFixture` and a warning (#PR)
+- Stale fixtures served via the OpenRouter `models` fallback get `staleFixture` and a warning (#651)
 
 ## [1.48.1] - 2026-11-20
 
