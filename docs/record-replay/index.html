@@ -338,8 +338,25 @@
                 mid-stream
               </td>
             </tr>
+            <tr>
+              <td><code>--chaos-seed &lt;seed&gt;</code></td>
+              <td>
+                Seed that makes chaos verdicts and jitter reproducible (see
+                <a href="/chaos-testing">Chaos Testing</a>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>--chaos-keys-max &lt;n&gt;</code></td>
+              <td>Max seeded-chaos occurrence counters kept (default: <code>10000</code>, LRU)</td>
+            </tr>
           </tbody>
         </table>
+        <p>
+          A blank value for <code>--port</code>, <code>--host</code>, <code>--latency</code>,
+          <code>--journal-max</code> or <code>--fixture-counts-max</code> is a usage error (<code
+            >Error: --port requires a non-empty value.</code
+          >), not a silent default.
+        </p>
 
         <h2>Programmatic API</h2>
 
