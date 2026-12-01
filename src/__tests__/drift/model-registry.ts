@@ -844,6 +844,7 @@ export const deprecatedFamilies: Record<Provider, Set<string>> = {
     "claude-opus-4", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
     "claude-opus-4-1", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
     "claude-sonnet-4", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "claude-sonnet-4-5", // DEPRECATED 2026-12-01 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
   ]),
   gemini: familySet("gemini", [
     // drift-sync appends recorded deprecations here.
