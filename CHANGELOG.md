@@ -11,6 +11,7 @@
 ### Fixed
 
 - Split prompt + image-only turns match `userMessage` on Anthropic, Gemini, Bedrock, Cohere (#643)
+- `llmock` now errors on blank `--port`/`--host`/`--latency`/... values instead of starting (#644)
 
 ## [1.48.1] - 2026-11-20
 
