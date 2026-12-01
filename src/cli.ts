@@ -157,6 +157,18 @@ if (values.help) {
   process.exit(0);
 }
 
+// An option GIVEN with a blank value is a usage error, not "not given": Number("") is 0,
+// so a blank --port bound a random port, a blank --journal-max / --fixture-counts-max
+// meant "unbounded", and a blank --host reached listen() as "", which binds every
+// interface instead of the documented 127.0.0.1. (aimock-cli.ts refuses the same.)
+for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"] as const) {
+  const value = values[name];
+  if (value !== undefined && value.trim() === "") {
+    console.error(`Error: --${name} requires a non-empty value.\n\n${HELP}`);
+    process.exit(1);
+  }
+}
+
 const port = Number(values.port);
 const host = values.host!;
 const latency = Number(values.latency);
