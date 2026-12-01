@@ -11,6 +11,8 @@
 ### Fixed
 
 - Split prompt + image-only turns match `userMessage` on Anthropic, Gemini, Bedrock, Cohere (#643)
+- Split prompt + image-only turns match `userMessage` on Gemini Live too (#648)
+- `llmock` now errors on blank `--port`/`--host`/`--latency`/... values instead of starting (#644)
 - Stale fixtures served via the OpenRouter `models` fallback get `staleFixture` and a warning (#651)
 
 ## [1.48.1] - 2026-11-20
