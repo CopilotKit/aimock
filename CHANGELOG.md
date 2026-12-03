@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- OpenRouter streamed chunks carry reasoning as `delta.reasoning` and `reasoning_details` (#663)
+
 ## [1.49.0] - 2026-11-30
 
 ### Added
