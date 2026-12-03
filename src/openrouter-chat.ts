@@ -173,7 +173,9 @@ export function shapeOpenRouterCompletion(
  * `gen-` id (unless pinned), top-level `provider`, and `system_fingerprint`
  * (null when unset); EVERY delta choice carries `native_finish_reason` (null
  * until the finish chunk, where it mirrors finish_reason); real OR repeats
- * `role: "assistant"` on every content delta (mirrored here); and the final
+ * `role: "assistant"` on every content delta (mirrored here); a
+ * `reasoning_content` delta also carries OR's `reasoning` and
+ * `reasoning_details`; and the final
  * usage-bearing chunk gets cost-bearing usage plus `service_tier: null`.
  */
 export function shapeOpenRouterChunks(
@@ -191,6 +193,15 @@ export function shapeOpenRouterChunks(
       // `content: null` delta is NOT content-bearing, so require string content.
       if (typeof choice.delta.content === "string" && choice.delta.role === undefined) {
         choice.delta.role = "assistant";
+      }
+      // Real OR streams reasoning as `reasoning` + `reasoning_details`; keep
+      // the OpenAI-style `reasoning_content` alongside for existing readers.
+      const reasoningContent = choice.delta.reasoning_content;
+      if (typeof reasoningContent === "string" && choice.delta.reasoning === undefined) {
+        choice.delta.reasoning = reasoningContent;
+        choice.delta.reasoning_details ??= [
+          { type: "reasoning.text", text: reasoningContent, format: "unknown", index: 0 },
+        ];
       }
     }
     if (chunk.usage) {
