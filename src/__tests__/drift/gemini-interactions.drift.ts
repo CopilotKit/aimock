@@ -10,7 +10,8 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { withFaultFixture } from "../helpers/misbehavior-server.js";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { mkdirSync as zzMk, writeFileSync as zzWf } from "node:fs";
 import type { ServerInstance } from "../../server.js";
 import { extractShape, triangulate, compareSSESequences, formatDriftReport } from "./schema.js";
 import {
@@ -25,6 +26,25 @@ import {
   geminiInteractionsStreaming,
 } from "./providers.js";
 import { httpPost, parseInteractionsSSE, startDriftServer, stopDriftServer } from "./helpers.js";
+
+// TEMPORARY DIAGNOSTIC (reverted before merge): writes each failing test's
+// error messages into drift-evidence/ so the drift-live-pr artifact keeps them.
+beforeEach((ctx) => {
+  ctx.onTestFailed(() => {
+    const errors = (ctx.task.result?.errors ?? []).map((e) => ({
+      message: String(e.message ?? "").slice(0, 20000),
+      stack: String(e.stack ?? "").slice(0, 3000),
+    }));
+    let text = JSON.stringify({ file: ctx.task.file?.name, name: ctx.task.name, errors }, null, 2);
+    const key = process.env.GOOGLE_API_KEY;
+    if (key) text = text.split(key).join("<redacted>");
+    zzMk("drift-evidence", { recursive: true });
+    zzWf(
+      `drift-evidence/zz-temp-gemini-fail-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`,
+      text,
+    );
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Server lifecycle
