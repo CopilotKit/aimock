@@ -70,6 +70,22 @@ interface GeminiPart {
   functionCall?: { name: string; args: Record<string, unknown>; id?: string };
   functionResponse?: { name: string; response: unknown; id?: string };
   inlineData?: { mimeType: string; data: string };
+  // Snake_case spellings the Gemini API also accepts (#658).
+  function_call?: GeminiPart["functionCall"];
+  function_response?: GeminiPart["functionResponse"];
+}
+
+// Map the snake_case function_call / function_response keys onto their
+// camelCase names. Parts that already use camelCase are returned unchanged.
+function normalizeGeminiPart(p: GeminiPart): GeminiPart {
+  if (p === null || typeof p !== "object") return p;
+  if (p.functionCall === undefined && p.function_call !== undefined) {
+    p = { ...p, functionCall: p.function_call };
+  }
+  if (p.functionResponse === undefined && p.function_response !== undefined) {
+    p = { ...p, functionResponse: p.function_response };
+  }
+  return p;
 }
 
 interface GeminiContent {
@@ -178,7 +194,7 @@ export function geminiToCompletionRequest(
 
       if (role === "user") {
         // Check for functionResponse parts
-        const parts = content.parts ?? [];
+        const parts = (content.parts ?? []).map(normalizeGeminiPart);
         const funcResponses = parts.filter(
           (p) => p !== null && p !== undefined && p.functionResponse,
         );
@@ -224,7 +240,7 @@ export function geminiToCompletionRequest(
         }
       } else if (role === "model") {
         // Check for functionCall parts
-        const parts = content.parts ?? [];
+        const parts = (content.parts ?? []).map(normalizeGeminiPart);
         const funcCalls = parts.filter((p) => p !== null && p !== undefined && p.functionCall);
         const textParts = parts.filter(
           (p) => p !== null && p !== undefined && p.text !== undefined && !p.thought,
