@@ -628,6 +628,90 @@ function isMalformedToolCall(status: number, raw: string): boolean {
   );
 }
 
+// Since 2026-12-01 Google serves gemini-2.5-flash with gemini-3.5-flash-lite (the
+// stream's interaction.model says so). That model closes every streamed thought step
+// with one thought_signature delta right before step.stop, even when no answer
+// follows (8/11 live K9 stream calls on 2026-12-03). The signature is not summary
+// text, so the live NATIVE leg validates and drops exactly that one delta. Captured
+// references and localhost stay strict.
+function stripClosingSignature(raw: string): string {
+  const frames = raw.split("\n\n");
+  const stop = frames.findIndex((frame) => frame.startsWith("event: step.stop\n"));
+  const before = frames[stop - 1];
+  if (stop < 1 || !before.startsWith("event: step.delta\n")) return raw;
+  const event = nativeObject(JSON.parse(before.split("\ndata: ")[1]));
+  if (nativeObject(event.delta).type !== "thought_signature") return raw;
+  expect(event).toEqual({
+    index: 0,
+    delta: { type: "thought_signature", signature: expect.any(String) },
+    event_type: "step.delta",
+  });
+  expect(nativeObject(event.delta).signature).not.toBe("");
+  return [...frames.slice(0, stop - 1), ...frames.slice(stop)].join("\n\n");
+}
+
+// The other gemini-3.5-flash-lite K9 stream outcome (3/11 live calls on 2026-12-03):
+// the model writes no thought summary and starts answering, so the K9 target (a
+// thought-only incomplete stream) did not occur. The shape is exactly: thought
+// step 0 holding only one thought_signature delta, then model_output step 1 with
+// 1-6 text deltas, then interaction.completed with status incomplete, 1-6 output
+// tokens and total = input + thought + output. Any other shape still fails.
+function isUntriggeredK9Stream(raw: string, capture: IncompleteCapture): boolean {
+  if (capture.name !== "K9 stream" || raw.includes('"thought_summary"')) return false;
+  if (!raw.includes('"model_output"')) return false;
+  const events = nativeEvents(raw).filter(
+    (event) => event.event_type !== "interaction.status_update",
+  );
+  expect(events.map((event) => event.event_type)).toEqual([
+    "interaction.created",
+    "step.start",
+    "step.delta",
+    "step.stop",
+    "step.start",
+    ...events.slice(5, -2).map(() => "step.delta"),
+    "step.stop",
+    "interaction.completed",
+  ]);
+  expect(events[1]).toEqual({ index: 0, step: { type: "thought" }, event_type: "step.start" });
+  expect(events[2]).toEqual({
+    index: 0,
+    delta: { type: "thought_signature", signature: expect.any(String) },
+    event_type: "step.delta",
+  });
+  expect(nativeObject(events[2].delta).signature).not.toBe("");
+  expect(events[3]).toEqual({ index: 0, event_type: "step.stop" });
+  expect(events[4]).toEqual({
+    index: 1,
+    step: { type: "model_output" },
+    event_type: "step.start",
+  });
+  const answer = events.slice(5, -2);
+  expect(answer.length).toBeGreaterThanOrEqual(1);
+  expect(answer.length).toBeLessThanOrEqual(6);
+  for (const delta of answer) {
+    expect(delta).toEqual({
+      index: 1,
+      delta: { type: "text", text: expect.any(String) },
+      event_type: "step.delta",
+    });
+    expect(nativeObject(delta.delta).text).not.toBe("");
+  }
+  expect(events.at(-2)).toEqual({ index: 1, event_type: "step.stop" });
+  const body = nativeObject(events.at(-1)!.interaction);
+  expect(body.status).toBe("incomplete");
+  const usage = nativeObject(body.usage);
+  for (const field of ["total_input_tokens", "total_thought_tokens", "total_output_tokens"])
+    expect(Number.isInteger(usage[field])).toBe(true);
+  expect(usage.total_output_tokens).toBeGreaterThanOrEqual(1);
+  expect(usage.total_output_tokens).toBeLessThanOrEqual(6);
+  expect(usage.total_tokens).toBe(
+    Number(usage.total_input_tokens) +
+      Number(usage.total_thought_tokens) +
+      Number(usage.total_output_tokens),
+  );
+  return true;
+}
+
 async function compareLocalIncomplete(
   capture: IncompleteCapture,
   nativeRaw: string,
@@ -635,10 +719,11 @@ async function compareLocalIncomplete(
 ) {
   expect(createHash("sha256").update(capture.raw).digest("hex")).toBe(capture.rawSha256);
   const reference = incompleteContract(capture.raw, capture);
-  const native =
+  let native =
     options.liveNative && hasTrailingAnswer(nativeRaw, capture)
       ? stripTrailingAnswer(nativeRaw, capture)
       : nativeRaw;
+  if (options.liveNative && capture.request.stream) native = stripClosingSignature(native);
   expect(incompleteContract(native, capture)).toEqual(reference);
   const fault = capture.name.startsWith("K5")
     ? { fault: "stop-length-mid-tool", at: 0.5 }
@@ -757,9 +842,10 @@ describe("Gemini Interactions derived segmentation contracts", () => {
 });
 
 // Same contract on the recurring live-key path, with no retries. Native accepts
-// exactly two upstream variants: a K5 HTTP 400 "malformed_tool_call" (see
-// isMalformedToolCall) and a K9 trailing model_output step (see
-// stripTrailingAnswer). Any other changed trigger is a drift failure.
+// exactly these upstream variants: a K5 HTTP 400 "malformed_tool_call" (see
+// isMalformedToolCall), a K9 trailing model_output step (see stripTrailingAnswer),
+// a closing thought_signature delta (see stripClosingSignature) and an untriggered
+// K9 stream (see isUntriggeredK9Stream). Any other changed trigger is a drift failure.
 describe.skipIf(!GOOGLE_API_KEY)("Gemini Interactions live incomplete contracts", () => {
   it.each(incompleteCaptures)("$name matches native and localhost", async (capture) => {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -777,6 +863,13 @@ describe.skipIf(!GOOGLE_API_KEY)("Gemini Interactions live incomplete contracts"
       return;
     }
     expect(response.status).toBe(200);
+    if (isUntriggeredK9Stream(raw, capture)) {
+      // Accepted upstream outcome (see isUntriggeredK9Stream): no thought-only
+      // stream to grade, so localhost is still graded strictly against the capture.
+      console.log(JSON.stringify({ case: capture.name, native: "NOT_TRIGGERED", raw }));
+      await compareLocalIncomplete(capture, capture.raw);
+      return;
+    }
     await compareLocalIncomplete(capture, raw, { liveNative: true });
   });
 });
@@ -960,7 +1053,11 @@ function modeledK5StreamContract(raw: string, local = false) {
   if (!local) expect(raw.endsWith("event: done\ndata: [DONE]\n\n")).toBe(true);
   const events = nativeEvents(raw);
   expect(events[0]?.event_type).toBe("interaction.created");
-  expect(nativeObject(events[0].interaction).status).toBe("in_progress");
+  // gemini-3.5-flash-lite (served for gemini-2.5-flash since 2026-12-01) sends
+  // interaction.created with only object and model: no id and no status (3/3 live
+  // K5 stream calls on 2026-12-03). Localhost still must send in_progress.
+  const created = nativeObject(events[0].interaction);
+  if (local || created.status !== undefined) expect(created.status).toBe("in_progress");
   expect(events.at(-1)?.event_type).toBe("interaction.completed");
   const terminal = nativeObject(events.at(-1)!.interaction);
   expect(["completed", "requires_action", "incomplete"]).toContain(terminal.status);
@@ -1010,10 +1107,17 @@ function modeledK5StreamContract(raw: string, local = false) {
         expect(typeof delta.arguments).toBe("string");
         active!.text += delta.arguments;
       } else if (active!.type === "thought") {
-        expect(delta.type).toBe("thought_summary");
-        const content = nativeObject(delta.content);
-        expect(content).toEqual({ type: "text", text: expect.any(String) });
-        active!.text += content.text;
+        // The same model closes the thought step with a thought_signature delta;
+        // in the live K5 stream it is the step's only delta (3/3 calls).
+        if (!local && delta.type === "thought_signature") {
+          expect(delta).toEqual({ type: "thought_signature", signature: expect.any(String) });
+          expect(delta.signature).not.toBe("");
+        } else {
+          expect(delta.type).toBe("thought_summary");
+          const content = nativeObject(delta.content);
+          expect(content).toEqual({ type: "text", text: expect.any(String) });
+          active!.text += content.text;
+        }
       } else {
         expect(delta.type).toBe("text");
         expect(typeof delta.text).toBe("string");
@@ -1154,5 +1258,62 @@ describe.skipIf(!GOOGLE_API_KEY)("Gemini Interactions live modeled K5 stream", (
         raw,
       }),
     );
+  });
+});
+
+// Live gemini-3.5-flash-lite streams (served for model gemini-2.5-flash) to the exact
+// K9 stream and K5 stream requests above, from drift-live-pr run 47214714903 on
+// 2026-12-03 (2:14 PM PST). No key needed.
+const liteK9StreamSigned =
+  'event: interaction.created\ndata: {"interaction":{"object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.created"}\n\nevent: interaction.status_update\ndata: {"status":"in_progress","event_type":"interaction.status_update"}\n\nevent: step.start\ndata: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}\n\nevent: step.delta\ndata: {"index":0,"delta":{"content":{"text":"**Analyzing Subset Sums**\\n\\nI\'m currently focused on determining the subsets of the set {1, 2, ..., 100} that meet a specific sum requirement. I\'m exploring various approaches to tackle this problem, considering techniques for efficient subset generation and sum calculation. The challenge lies in optimizing the process, as the number of subsets grows exponentially.\\n\\n\\n","type":"text"},"type":"thought_summary"},"event_type":"step.delta"}\n\nevent: step.delta\ndata: {"index":0,"delta":{"signature":"EqICCp8CAVjVB3vsIYTapojpkRlwY0LIvcd0jj6LBVqc9TKeTRTLLfFucbvvr/fnSDvFncGyiOLJWRnD0dSEP1vY1ciAwBAuDkm98yMCWf5b4VYd1byaTC7KvArRFN6hjcXjnZsrHP+WhmkTtq9yriGcW1ckZyb5t4e5/WgnX1RY4nseDVxIFPgkixkan7idHkCMX1Bf2EkHmXg1WhJT9pmEuLlM8oiemoogveyjsN7Vu9CPE3FbmaCgDmlKoUmsc9fI9u6kygJRP9hp8crObibTO+EBuU0ytRel9pUKYdh5wvgewWCNXASPX3ea/9lVxM6w8Pz5zAvS6ZmzTDvjxvre8kXAtIh9QZSOZfXq4TQRVi8ca/fHWVfkr1d+b0IjRu1m6wY=","type":"thought_signature"},"event_type":"step.delta"}\n\nevent: step.stop\ndata: {"index":0,"event_type":"step.stop"}\n\nevent: interaction.completed\ndata: {"interaction":{"status":"incomplete","usage":{"total_tokens":70,"total_input_tokens":41,"input_tokens_by_modality":[{"modality":"text","tokens":41}],"total_cached_tokens":0,"total_output_tokens":0,"total_tool_use_tokens":0,"total_thought_tokens":29,"initial_input_tokens":41},"created":"2026-12-03T22:14:52Z","updated":"2026-12-03T22:14:52Z","service_tier":"standard","object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.completed"}\n\nevent: done\ndata: [DONE]\n\n';
+const liteK9StreamAnswered =
+  'event: interaction.created\ndata: {"interaction":{"object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.created"}\n\nevent: interaction.status_update\ndata: {"status":"in_progress","event_type":"interaction.status_update"}\n\nevent: step.start\ndata: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}\n\nevent: step.delta\ndata: {"index":0,"delta":{"signature":"EpgCCpUCAVjVB3u8RBLdZZu41VHkMhX9k0sy6x3FMyAZnotOLym4E6J/7ytfELXA6nL3s5H47qdjikTrRaOxIUeVKSsDVx3POL9B4EbtmKq9qtq8kZGJl+iHaL1NHQCMflY1Kci2FjGWyyE19fNF/OWzWSVh4+D8sWjk8nwXpzCt8WxZkxq9jeEYNWlPeLJDlr+tmZ5Y4iNP4LEJ3d43FkggidjOktYACpRHuIxoL9CHnXasyADx5CLphlMFy/HkrkZvOdoDn2EektNhKtfdfCuJri5qtA5WhG2ixicUKny1r6cAxy3yJuqXPXRGHGa/cb0rKT9nPTG2u7XHia6JCIuGWcBxPI/K73w0CuXSIafgWSwMv7hfPqPTOA==","type":"thought_signature"},"event_type":"step.delta"}\n\nevent: step.stop\ndata: {"index":0,"event_type":"step.stop"}\n\nevent: step.start\ndata: {"index":1,"step":{"type":"model_output"},"event_type":"step.start"}\n\nevent: step.delta\ndata: {"index":1,"delta":{"text":"To find","type":"text"},"event_type":"step.delta"}\n\nevent: step.stop\ndata: {"index":1,"event_type":"step.stop"}\n\nevent: interaction.completed\ndata: {"interaction":{"status":"incomplete","usage":{"total_tokens":69,"total_input_tokens":41,"input_tokens_by_modality":[{"modality":"text","tokens":41}],"total_cached_tokens":0,"total_output_tokens":2,"total_tool_use_tokens":0,"total_thought_tokens":26,"initial_input_tokens":41},"created":"2026-12-03T22:14:52Z","updated":"2026-12-03T22:14:52Z","service_tier":"standard","object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.completed"}\n\nevent: done\ndata: [DONE]\n\n';
+const liteK5Stream =
+  'event: interaction.created\ndata: {"interaction":{"object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.created"}\n\nevent: interaction.status_update\ndata: {"status":"in_progress","event_type":"interaction.status_update"}\n\nevent: step.start\ndata: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}\n\nevent: step.delta\ndata: {"index":0,"delta":{"signature":"EqYBCqMBAVjVB3vlK8rYwNV/bQsfe44Qkn96QxTNRGirOxphYVtalwFrOoBrW1K2ywrPiHLIEhPAeY6WOM1SvjHgZ62tvyJtL0KL+Ia8e5zURxaTDpm2rZ9YiAaUZTqLLdKoeG71INldYoJMj9ZS9YR5SjALgEnSvEy74gBrP2MZpQijRw61In74i3UzNf11vohxmJtiJUZ6tZDoqadWS4XqUlV8fIp7wA==","type":"thought_signature"},"event_type":"step.delta"}\n\nevent: step.stop\ndata: {"index":0,"event_type":"step.stop"}\n\nevent: interaction.completed\ndata: {"interaction":{"status":"incomplete","usage":{"total_tokens":106,"total_input_tokens":78,"input_tokens_by_modality":[{"modality":"text","tokens":78}],"total_cached_tokens":0,"total_output_tokens":28,"total_tool_use_tokens":0,"total_thought_tokens":0,"initial_input_tokens":78},"created":"2026-12-03T22:14:54Z","updated":"2026-12-03T22:14:54Z","service_tier":"standard","object":"interaction","model":"gemini-3.5-flash-lite"},"event_type":"interaction.completed"}\n\nevent: done\ndata: [DONE]\n\n';
+
+describe("Gemini Interactions gemini-3.5-flash-lite native variants", () => {
+  it("pins the captured bytes", () => {
+    const sha = (raw: string) => createHash("sha256").update(raw).digest("hex");
+    expect(sha(liteK9StreamSigned)).toBe(
+      "b1be2844f284a2e261443de9820387572bbf24903736ed973616fce171af2e40",
+    );
+    expect(sha(liteK9StreamAnswered)).toBe(
+      "f8fa709a9bde97f908fd5883b26344d7e9dfcfd1bb639002297c54291510d320",
+    );
+    expect(sha(liteK5Stream)).toBe(
+      "7300f1ed36c47848fc22dee199ec9d8e8a11dfd5ab91ffd17236f1d079421610",
+    );
+  });
+  it("K9 stream accepts a closing thought_signature delta on the live native leg only", async () => {
+    const capture = captureNamed("K9 stream");
+    await compareLocalIncomplete(capture, liteK9StreamSigned, { liveNative: true });
+    await expect(compareLocalIncomplete(capture, liteK9StreamSigned)).rejects.toThrow();
+    const unsigned = liteK9StreamSigned.replace(/"signature":"[^"]+"/, '"signature":""');
+    expect(unsigned).not.toBe(liteK9StreamSigned);
+    await expect(compareLocalIncomplete(capture, unsigned, { liveNative: true })).rejects.toThrow();
+  });
+  it("K9 stream classifies a summary-less answer as untriggered and nothing else", () => {
+    const capture = captureNamed("K9 stream");
+    expect(isUntriggeredK9Stream(liteK9StreamAnswered, capture)).toBe(true);
+    expect(isUntriggeredK9Stream(liteK9StreamSigned, capture)).toBe(false);
+    expect(isUntriggeredK9Stream(liteK9StreamAnswered, captureNamed("K9 object"))).toBe(false);
+    const completed = liteK9StreamAnswered.replace('"status":"incomplete"', '"status":"completed"');
+    expect(completed).not.toBe(liteK9StreamAnswered);
+    expect(() => isUntriggeredK9Stream(completed, capture)).toThrow();
+    const miscounted = liteK9StreamAnswered.replace('"total_tokens":69', '"total_tokens":70');
+    expect(miscounted).not.toBe(liteK9StreamAnswered);
+    expect(() => isUntriggeredK9Stream(miscounted, capture)).toThrow();
+  });
+  it("K5 stream with a created event lacking status and a signature-only thought is NOT_TRIGGERED", () => {
+    expect(modeledK5StreamContract(liteK5Stream)).toBe("NOT_TRIGGERED");
+    const wrongStatus = liteK5Stream.replace(
+      '"interaction":{"object":"interaction"',
+      '"interaction":{"status":"completed","object":"interaction"',
+    );
+    expect(wrongStatus).not.toBe(liteK5Stream);
+    expect(() => modeledK5StreamContract(wrongStatus)).toThrow();
+    const unsigned = liteK5Stream.replace(/"signature":"[^"]+"/, '"signature":""');
+    expect(unsigned).not.toBe(liteK5Stream);
+    expect(() => modeledK5StreamContract(unsigned)).toThrow();
   });
 });
