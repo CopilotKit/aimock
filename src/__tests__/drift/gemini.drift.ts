@@ -1404,13 +1404,13 @@ describe.skipIf(!GOOGLE_API_KEY)("TEMP Gemini stream-shape probe", () => {
         name: "toolcall-stream",
         url: `${base}/models/gemini-2.5-flash:streamGenerateContent?alt=sse`,
         body: toolCall,
-        n: 4,
+        n: 2,
       },
       {
         name: "toolcall-stream-any",
         url: `${base}/models/gemini-2.5-flash:streamGenerateContent?alt=sse`,
         body: { ...toolCall, toolConfig: { functionCallingConfig: { mode: "ANY" } } },
-        n: 3,
+        n: 1,
       },
       {
         name: "toolcall-nonstream",
@@ -1434,7 +1434,7 @@ describe.skipIf(!GOOGLE_API_KEY)("TEMP Gemini stream-shape probe", () => {
         name: "k9-stream",
         url: `${base}/models/gemini-2.5-flash:streamGenerateContent?alt=sse`,
         body: k9,
-        n: 3,
+        n: 10,
       },
       {
         name: "k9-nonstream",
@@ -1442,7 +1442,7 @@ describe.skipIf(!GOOGLE_API_KEY)("TEMP Gemini stream-shape probe", () => {
         body: k9,
         n: 2,
       },
-      { name: "interactions-k9-stream", url: `${base}/interactions`, body: interactionsK9, n: 3 },
+      { name: "interactions-k9-stream", url: `${base}/interactions`, body: interactionsK9, n: 8 },
       { name: "interactions-k5-stream", url: `${base}/interactions`, body: interactionsK5, n: 3 },
     ];
     const out: Record<string, unknown> = { probedAt: new Date().toISOString(), samples: [] };
