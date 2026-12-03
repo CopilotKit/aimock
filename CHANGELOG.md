@@ -5,6 +5,7 @@
 ### Fixed
 
 - OpenRouter streamed chunks carry reasoning as `delta.reasoning` and `reasoning_details` (#663)
+- Recording an OpenRouter stream keeps its `delta.reasoning` text in the fixture (#664)
 
 ## [1.49.0] - 2026-11-30
 
