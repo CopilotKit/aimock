@@ -4,6 +4,7 @@
  * Three-way comparison: SDK types × real API × aimock output.
  */
 
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -259,7 +260,7 @@ describe.skipIf(!GOOGLE_API_KEY)("Google Gemini drift", () => {
   });
 
   it("streaming tool call shape matches", async () => {
-    const sdkLastShape = geminiStreamLastChunkShape();
+    const sdkShape = geminiToolCallResponseShape();
 
     const tools = [
       {
@@ -292,10 +293,26 @@ describe.skipIf(!GOOGLE_API_KEY)("Google Gemini drift", () => {
     expect(realStream.rawEvents.length, "Real API returned no SSE events").toBeGreaterThan(0);
     expect(mockChunks.length, "Mock returned no SSE chunks").toBeGreaterThan(0);
 
-    const realLastShape = extractShape(realStream.rawEvents[realStream.rawEvents.length - 1].data);
-    const mockLastShape = extractShape(mockChunks[mockChunks.length - 1]);
+    // Compare the chunk that carries the functionCall, not the last chunk. Since
+    // 2026-12-01 Google serves gemini-2.5-flash requests with modelVersion
+    // "gemini-3.5-flash-lite". That model streams the functionCall (with an id and
+    // a thoughtSignature) in one chunk, then ends with a separate chunk that holds
+    // parts [{ text: "" }] and finishReason STOP (every live call sampled, with
+    // and without toolConfig mode ANY). Earlier models put the functionCall and
+    // finishReason in the same last chunk. The functionCall chunk is the part a
+    // client reads in both streams.
+    const carriesCall = (chunk: unknown) =>
+      (
+        chunk as { candidates?: { content?: { parts?: { functionCall?: unknown }[] } }[] }
+      ).candidates?.some((candidate) =>
+        candidate.content?.parts?.some((part) => part.functionCall !== undefined),
+      ) ?? false;
+    const realCall = realStream.rawEvents.find((event) => carriesCall(event.data));
+    const mockCall = mockChunks.find(carriesCall);
+    expect(realCall, "Real API streamed no functionCall chunk").toBeDefined();
+    expect(mockCall, "Mock streamed no functionCall chunk").toBeDefined();
 
-    const diffs = triangulate(sdkLastShape, realLastShape, mockLastShape);
+    const diffs = triangulate(sdkShape, extractShape(realCall!.data), extractShape(mockCall!));
     const report = formatDriftReport("Gemini (streaming tool call)", diffs, "gemini");
 
     expect(
@@ -789,7 +806,7 @@ interface ModeledGeminiPart {
 interface ModeledGeminiChunk {
   candidates: {
     index: number;
-    content?: { role?: string; parts: ModeledGeminiPart[] };
+    content?: { role?: string; parts?: ModeledGeminiPart[] };
     finishReason?: string;
     finishMessage?: string;
   }[];
@@ -835,13 +852,16 @@ function readModeledGemini(status: number, raw: string, stream: boolean): Modele
       throw new Error("Invalid Gemini candidate index");
     const content = candidate.content;
     if (content !== undefined) {
+      // gemini-3.5-flash-lite (served for gemini-2.5-flash since 2026-12-01) ends a
+      // K5 object response that produced no output with `"content": {}`: no parts
+      // and no role (3/3 live calls). An absent parts list is read as empty.
       if (
         !modeledGeminiObject(content) ||
-        !Array.isArray(content.parts) ||
+        (content.parts !== undefined && !Array.isArray(content.parts)) ||
         (content.role !== undefined && content.role !== "model")
       )
         throw new Error("Invalid Gemini content");
-      for (const part of content.parts) {
+      for (const part of (content.parts ?? []) as unknown[]) {
         if (
           !modeledGeminiObject(part) ||
           (typeof part.text !== "string" && !modeledGeminiObject(part.functionCall)) ||
@@ -921,7 +941,32 @@ function assertModeledGemini(fault: ModeledGeminiFault, chunks: ModeledGeminiChu
       true,
     );
 }
-function compareModeledGeminiNative(fault: ModeledGeminiFault, chunks: ModeledGeminiChunk[]) {
+// gemini-3.5-flash-lite (served for gemini-2.5-flash since 2026-12-01) ends every
+// MAX_TOKENS stream with a part that holds only `text: ""` and a thoughtSignature.
+// It carries no answer, so the native comparison drops it. Without this, a K9
+// stream that only thought (live: [thought] then [{ text: "", thoughtSignature }])
+// failed the thought-only contract on the empty signature part.
+function dropEmptyAnswerParts(chunks: ModeledGeminiChunk[]): ModeledGeminiChunk[] {
+  return chunks.map((chunk) => ({
+    ...chunk,
+    candidates: chunk.candidates.map((candidate) =>
+      candidate.content?.parts
+        ? {
+            ...candidate,
+            content: {
+              ...candidate.content,
+              parts: candidate.content.parts.filter(
+                (part) =>
+                  part.thought === true || part.functionCall !== undefined || part.text !== "",
+              ),
+            },
+          }
+        : candidate,
+    ),
+  }));
+}
+function compareModeledGeminiNative(fault: ModeledGeminiFault, nativeChunks: ModeledGeminiChunk[]) {
+  const chunks = dropEmptyAnswerParts(nativeChunks);
   const parts = modeledGeminiParts(chunks);
   // A token-limit tool attempt is a triggered K5 comparison, including contradictory
   // functionCall output. For K9, no-answer thinking triggers comparison even with a wrong stop.
@@ -1271,5 +1316,51 @@ describe("Gemini modeled K5/K9 evidence reader", () => {
     ];
     expect(() => compareModeledGeminiNative("stop-length-mid-tool", wrongK5)).toThrow();
     expect(() => compareModeledGeminiNative("reasoning-only", wrongK9)).toThrow();
+  });
+});
+
+// Live gemini-3.5-flash-lite responses to the exact live K5/K9 requests above, served
+// for model gemini-2.5-flash. Captured by drift-live-pr runs 47214714903 (K5, 2:14 PM
+// PST) and 47216091504 (K9, 2:22 PM PST) on 2026-12-03. Both are triggered targets
+// that must compare, not throw.
+const liteK5Object =
+  '{\n  "candidates": [\n    {\n      "content": {},\n      "finishReason": "MAX_TOKENS",\n      "index": 0\n    }\n  ],\n  "usageMetadata": {\n    "promptTokenCount": 72,\n    "candidatesTokenCount": 12,\n    "totalTokenCount": 84,\n    "promptTokensDetails": [\n      {\n        "modality": "TEXT",\n        "tokenCount": 72\n      }\n    ],\n    "serviceTier": "standard"\n  },\n  "modelVersion": "gemini-3.5-flash-lite",\n  "responseId": "0ukRa5DnG8uc0_gP3qfN0Qs"\n}\n';
+const liteK9Stream =
+  'data: {"candidates": [{"content": {"parts": [{"text": "**Exploring Integer Solutions**\\n\\nI\'ve been examining the Diophantine equation $x^2 + y^2 + z^2 = 3xyz$ for integer solutions. I\'ve found the trivial solution (0,0,0) and the less obvious (1,1,1). I\'m now testing for possible further solutions, trying to leverage symmetry and modular arithmetic to streamline the process of finding any others, and to explore if there are any patterns to solutions.\\n\\n\\n","thought": true}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 29,"totalTokenCount": 90,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 29}],"thoughtsTokenCount": 61,"serviceTier": "standard"},"modelVersion": "gemini-3.5-flash-lite","responseId": "rusRa4CEJ9-wsOIPu--1yAo"}\r\n\r\ndata: {"candidates": [{"content": {"parts": [{"text": "","thoughtSignature": "EvMCCvACAVjVB3uqiNwfGrM70U6yOu9J5m5YAOPL9d4/cuFxetav/eVQ4yjL1u5qMX0hWI3by27CPEB3Xa6qu3UBKDhXWKhDAWHvtFSdPYohwxbhiyubkwri3fqSx3WbW3r8KxCj3gZbaHm7ytqHbLAYd1wEgqN5iP7KxPVrHyqQfkBwOaSTd/MyDJt0dbIRBGDm3HH5iDA3vW4KBCDmWfQPghPEn/fpXgd5gW7RoRlZ84OSkZiPLW3I0YUrHExF/8vLCdCgfBJm3dwAuZQzRUjJbarj1Ms+OCPI/bwxpeEgNIpObZ4FJYwYF4rQnxe8AlrsMc9DbSCTwP1WknsczaC5Lvfbl01Qkc01Las1zyS6StLNT/N5wWU+OiRls2xpSaBZNcLctEp9fQMoxHL8nkgtzqJpO4u7ktf+CNFLOkjz2zrGbXLjGXFHaVOi+17+hz36fFV256W5qKv5kxPsTYxwb8jRQpYZGNnrasDR1cwLAfe2gKc="}],"role": "model"},"finishReason": "MAX_TOKENS","index": 0}],"usageMetadata": {"promptTokenCount": 29,"totalTokenCount": 90,"promptTokensDetails": [{"modality": "TEXT","tokenCount": 29}],"thoughtsTokenCount": 61,"serviceTier": "standard"},"modelVersion": "gemini-3.5-flash-lite","responseId": "rusRa4CEJ9-wsOIPu--1yAo"}\r\n\r\n';
+
+describe("Gemini modeled K5/K9 gemini-3.5-flash-lite native variants", () => {
+  it("K5 object with empty content compares as a triggered target", () => {
+    expect(createHash("sha256").update(liteK5Object).digest("hex")).toBe(
+      "91d4bd0b4dec55f77b1a3b66d3735e496b6f3b35988ec9be5a866a312294c27e",
+    );
+    const chunks = readModeledGemini(200, liteK5Object, false);
+    expect(modeledGeminiParts(chunks)).toEqual([]);
+    expect(compareModeledGeminiNative("stop-length-mid-tool", chunks)).toBe(
+      "NATIVE_TARGET_COMPARED",
+    );
+  });
+  it("K9 stream with an empty signature part compares as a triggered target", () => {
+    expect(createHash("sha256").update(liteK9Stream).digest("hex")).toBe(
+      "b8233c014b4b1e4f560b381cca7151424fb140441bd01465fb3f6a8216fec74f",
+    );
+    const chunks = readModeledGemini(200, liteK9Stream, true);
+    expect(compareModeledGeminiNative("reasoning-only", chunks)).toBe("NATIVE_TARGET_COMPARED");
+  });
+  it("still rejects a non-array parts list, an answer part and a non-token stop", () => {
+    const badParts = liteK5Object.replace('"content": {}', '"content": {"parts": {}}');
+    expect(() => readModeledGemini(200, badParts, false)).toThrow("Invalid Gemini content");
+    const answered = liteK9Stream.replace(
+      '{"text": "","thoughtSignature"',
+      '{"text": "x","thoughtSignature"',
+    );
+    expect(answered).not.toBe(liteK9Stream);
+    expect(
+      compareModeledGeminiNative("reasoning-only", readModeledGemini(200, answered, true)),
+    ).toBe("NOT_TRIGGERED");
+    const stopped = liteK9Stream.replace('"finishReason": "MAX_TOKENS"', '"finishReason": "STOP"');
+    expect(stopped).not.toBe(liteK9Stream);
+    expect(() =>
+      compareModeledGeminiNative("reasoning-only", readModeledGemini(200, stopped, true)),
+    ).toThrow();
   });
 });
