@@ -52,6 +52,25 @@ interface EmbeddingRequest {
   [key: string]: unknown;
 }
 
+/**
+ * OpenAI returns each embedding as a base64 string of little-endian Float32
+ * values when the request sets `encoding_format: "base64"`, and clients that ask
+ * for it decode that string. Any other value (or none) keeps float arrays.
+ */
+function serializeEmbeddingBody(body: object, encodingFormat: unknown): string {
+  if (encodingFormat !== "base64") return JSON.stringify(body);
+  const list = body as { data: { embedding: number[] | string }[] };
+  return JSON.stringify({
+    ...body,
+    data: list.data.map((item) => {
+      const embedding = item.embedding as number[];
+      const buf = Buffer.alloc(embedding.length * 4);
+      embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
+      return { ...item, embedding: buf.toString("base64") };
+    }),
+  });
+}
+
 // ─── Request handler ───────────────────────────────────────────────────────
 
 export async function handleEmbeddings(
@@ -267,7 +286,7 @@ export async function handleEmbeddings(
       const embeddings = inputs.map(() => [...response.embedding]);
       const body = buildEmbeddingResponse(embeddings, embeddingReq.model);
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
+      res.end(serializeEmbeddingBody(body, embeddingReq.encoding_format));
       return;
     }
 
@@ -392,5 +411,5 @@ export async function handleEmbeddings(
 
   const body = buildEmbeddingResponse(embeddings, embeddingReq.model);
   res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(body));
+  res.end(serializeEmbeddingBody(body, embeddingReq.encoding_format));
 }
