@@ -521,7 +521,7 @@ describe("POST /v1beta/models/{model}:generateContent (non-streaming)", () => {
     expect(body.candidates[0].content.parts[0].functionCall).toBeDefined();
     expect(body.candidates[0].content.parts[0].functionCall.name).toBe("get_weather");
     expect(body.candidates[0].content.parts[0].functionCall.args).toEqual({ city: "NYC" });
-    expect(body.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(body.candidates[0].finishReason).toBe("STOP");
   });
 
   it("returns multiple tool calls as multiple parts", async () => {
@@ -663,7 +663,7 @@ describe("POST /v1beta/models/{model}:streamGenerateContent (streaming)", () => 
     // Fixture didn't pin an id, so the streamed functionCall should
     // omit `id` too — same backward-compat contract as the buffered path.
     expect(chunks[0].candidates[0].content.parts[0].functionCall!).not.toHaveProperty("id");
-    expect(chunks[0].candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(chunks[0].candidates[0].finishReason).toBe("STOP");
   });
 
   it("streams functionCall.id when the fixture pins tc.id", async () => {
@@ -1068,7 +1068,7 @@ describe("Gemini tool call malformed arguments", () => {
     expect(body.candidates[0].content.parts[0].functionCall.name).toBe("broken_tool");
     // Falls back to empty args
     expect(body.candidates[0].content.parts[0].functionCall.args).toEqual({});
-    expect(body.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(body.candidates[0].finishReason).toBe("STOP");
   });
 
   it("non-streaming: uses empty object for empty arguments string", async () => {
@@ -1543,7 +1543,7 @@ describe("Gemini citations (groundingMetadata)", () => {
         toolCalls: [{ name: "lookup", arguments: "{}" }],
         citations: [{ url: "https://example.com" }],
       },
-      "FUNCTION_CALL",
+      "STOP",
     ],
     [
       "blocks",
@@ -1555,7 +1555,7 @@ describe("Gemini citations (groundingMetadata)", () => {
         ],
         citations: [{ url: "https://example.com" }],
       },
-      "FUNCTION_CALL",
+      "STOP",
     ],
   ])(
     "content+toolCalls (%s) carries groundingMetadata on both modes",
