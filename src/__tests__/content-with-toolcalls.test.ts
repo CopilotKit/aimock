@@ -405,7 +405,7 @@ describe("Gemini — content + toolCalls", () => {
     }
   });
 
-  it("streams text chunks then functionCall chunk with FUNCTION_CALL finishReason", async () => {
+  it("streams text chunks then functionCall chunk with STOP finishReason", async () => {
     mock = new LLMock({ port: 0 });
     mock.addFixture({
       match: { userMessage: "test gemini combined" },
@@ -453,7 +453,7 @@ describe("Gemini — content + toolCalls", () => {
     expect(fcChunks.length).toBeGreaterThan(0);
 
     const lastChunk = chunks[chunks.length - 1];
-    expect(lastChunk.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(lastChunk.candidates[0].finishReason).toBe("STOP");
 
     const lastTextIdx = chunks.lastIndexOf(textChunks.at(-1)!);
     const firstFcIdx = chunks.indexOf(fcChunks[0]);
@@ -488,7 +488,7 @@ describe("Gemini — content + toolCalls", () => {
     expect(textParts[0].text).toBe("Sure.");
     expect(fcParts.length).toBeGreaterThan(0);
     expect(fcParts[0].functionCall.name).toBe("get_weather");
-    expect(body.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(body.candidates[0].finishReason).toBe("STOP");
   });
 });
 

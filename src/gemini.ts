@@ -629,7 +629,7 @@ function buildGeminiToolCallStreamChunks(
     candidates: [
       {
         content: { role: "model", parts },
-        finishReason: geminiFinishReason(overrides?.finishReason, "FUNCTION_CALL"),
+        finishReason: geminiFinishReason(overrides?.finishReason, "STOP"),
         index: 0,
       },
     ],
@@ -686,7 +686,7 @@ function buildGeminiToolCallResponse(
     candidates: [
       {
         content: { role: "model", parts },
-        finishReason: geminiFinishReason(overrides?.finishReason, "FUNCTION_CALL"),
+        finishReason: geminiFinishReason(overrides?.finishReason, "STOP"),
         index: 0,
       },
     ],
@@ -744,12 +744,7 @@ function buildGeminiContentWithToolCallsStreamChunks(
     let textChunk = 0;
     resolved.forEach((block, i) => {
       const isLast = i === resolved.length - 1;
-      const finishReason = isLast
-        ? geminiFinishReason(
-            overrides?.finishReason,
-            outcome.hasToolCalls ? "FUNCTION_CALL" : "STOP",
-          )
-        : undefined;
+      const finishReason = isLast ? geminiFinishReason(overrides?.finishReason, "STOP") : undefined;
       if (block.type === "toolCall") {
         const part = parseToolCallPart(
           { name: block.name, arguments: block.arguments, id: block.id },
@@ -840,7 +835,7 @@ function buildGeminiContentWithToolCallsStreamChunks(
     candidates: [
       {
         content: { role: "model", parts },
-        finishReason: geminiFinishReason(overrides?.finishReason, "FUNCTION_CALL"),
+        finishReason: geminiFinishReason(overrides?.finishReason, "STOP"),
         index: 0,
       },
     ],
@@ -864,7 +859,6 @@ function buildGeminiContentWithToolCallsResponse(
   }
   parts.push(...geminiFileParts(overrides));
 
-  let blockHasTools: boolean | undefined;
   let groundingText = content;
   // Each text part, with the span of `groundingText` it holds.
   const textParts: GeminiCitedTextPart[] = [];
@@ -875,7 +869,6 @@ function buildGeminiContentWithToolCallsResponse(
     // ahead of the text — matching the streaming path for the same `blocks`.
     const outcome = resolveFixtureBlockOutcome(blocks);
     const resolved = outcome.ordered;
-    blockHasTools = outcome.hasToolCalls;
     groundingText = outcome.content;
     for (const block of resolved) {
       if (block.type === "toolCall") {
@@ -899,10 +892,7 @@ function buildGeminiContentWithToolCallsResponse(
     candidates: [
       {
         content: { role: "model", parts },
-        finishReason: geminiFinishReason(
-          overrides?.finishReason,
-          blockHasTools === false ? "STOP" : "FUNCTION_CALL",
-        ),
+        finishReason: geminiFinishReason(overrides?.finishReason, "STOP"),
         ...geminiGroundingField(groundingText, overrides, textParts),
         index: 0,
       },
@@ -970,7 +960,7 @@ function buildGeminiAudioResponse(
           role: "model",
           parts: buildGeminiAudioParts(audio, toolCalls, logger, effReasoning),
         },
-        finishReason: toolCalls.length ? "FUNCTION_CALL" : "STOP",
+        finishReason: "STOP",
         index: 0,
       },
     ],
@@ -992,7 +982,7 @@ function buildGeminiAudioStreamChunks(
             role: "model",
             parts: buildGeminiAudioParts(audio, toolCalls, logger, effReasoning),
           },
-          finishReason: toolCalls.length ? "FUNCTION_CALL" : "STOP",
+          finishReason: "STOP",
           index: 0,
         },
       ],

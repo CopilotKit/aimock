@@ -77,7 +77,7 @@ describe("Gemini — fixture block ordering (tool-first)", () => {
 
     // finishReason still lands on the terminal chunk regardless of last block type.
     const lastChunk = chunks[chunks.length - 1];
-    expect(lastChunk.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(lastChunk.candidates[0].finishReason).toBe("STOP");
 
     const fcPart = fcChunks[0].candidates[0].content.parts.find((p) => p.functionCall);
     expect(fcPart!.functionCall!.name).toBe("get_weather");
@@ -106,13 +106,13 @@ describe("Gemini — fixture block ordering (tool-first)", () => {
     expect(textChunks.length).toBeGreaterThan(0);
     expect(fcChunks.length).toBeGreaterThan(0);
 
-    // Legacy: text-first, functionCall last, FUNCTION_CALL on terminal chunk.
+    // Legacy: text-first, functionCall last, STOP on terminal chunk.
     const lastTextIdx = chunks.lastIndexOf(textChunks.at(-1)!);
     const firstFcIdx = chunks.indexOf(fcChunks[0]);
     expect(lastTextIdx).toBeLessThan(firstFcIdx);
 
     const lastChunk = chunks[chunks.length - 1];
-    expect(lastChunk.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(lastChunk.candidates[0].finishReason).toBe("STOP");
 
     const fullText = textChunks
       .flatMap((c) => c.candidates[0].content.parts.map((p) => p.text ?? ""))
@@ -152,6 +152,6 @@ describe("Gemini — fixture block ordering (tool-first)", () => {
 
     // Terminal finishReason still present (not a malformed, finish-less stream).
     const lastChunk = chunks[chunks.length - 1];
-    expect(lastChunk.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(lastChunk.candidates[0].finishReason).toBe("STOP");
   });
 });

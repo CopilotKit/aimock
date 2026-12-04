@@ -779,12 +779,12 @@ describe("Google Gemini conformance", () => {
       expect(typeof usage.totalTokenCount).toBe("number");
     });
 
-    it("tool call: finishReason is FUNCTION_CALL, parts have functionCall with object args", async () => {
+    it("tool call: finishReason is STOP, parts have functionCall with object args", async () => {
       const res = await httpPost(geminiContentPath(), {
         contents: [{ role: "user", parts: [{ text: "weather" }] }],
       });
       const json = JSON.parse(res.body);
-      expect(json.candidates[0].finishReason).toBe("FUNCTION_CALL");
+      expect(json.candidates[0].finishReason).toBe("STOP");
 
       const fcPart = json.candidates[0].content.parts.find((p: any) => p.functionCall);
       expect(fcPart).toBeDefined();

@@ -230,7 +230,7 @@ for (const provider of ["claude", "gemini"] as const) {
           reasoning: "consider carefully",
         });
         const result = provider === "claude" ? decodeClaude(raw, stream) : decodeGemini(raw);
-        expect(result.terminal).toEqual([provider === "claude" ? "tool_use" : "FUNCTION_CALL"]);
+        expect(result.terminal).toEqual([provider === "claude" ? "tool_use" : "STOP"]);
         expect(result.tools).toEqual([{ id: tool.id, name: tool.name }]);
         expect(result.arguments).toBe(tool.arguments);
         if (provider === "claude") {
@@ -250,8 +250,14 @@ for (const provider of ["claude", "gemini"] as const) {
         const reasons =
           provider === "claude"
             ? { normal: "end_turn", tool: "tool_use", length: "max_tokens" }
-            : { normal: "STOP", tool: "FUNCTION_CALL", length: "MAX_TOKENS" };
-        expect(result.terminal).toEqual([reasons[terminal]]);
+            : { normal: "STOP", tool: "STOP", length: "MAX_TOKENS" };
+        // Gemini ends a defaulted tool turn with STOP; an explicit
+        // `finishReason: "tool_calls"` keeps its FUNCTION_CALL mapping.
+        const explicitToolCalls =
+          provider === "gemini" &&
+          "finishReason" in response &&
+          response.finishReason === "tool_calls";
+        expect(result.terminal).toEqual([explicitToolCalls ? "FUNCTION_CALL" : reasons[terminal]]);
         expect(result.content).toBe(content);
         expect(result.order).toEqual(order);
         expect(result.tools).toEqual(

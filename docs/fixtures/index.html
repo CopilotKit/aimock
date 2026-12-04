@@ -964,7 +964,9 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 <code>completed</code> (Responses API); <code>length</code> &rarr;
                 <code>max_tokens</code> (Claude), <code>MAX_TOKENS</code> (Gemini),
                 <code>incomplete</code> (Responses API); <code>content_filter</code> &rarr;
-                <code>SAFETY</code> (Gemini), <code>failed</code> (Responses API)
+                <code>SAFETY</code> (Gemini), <code>failed</code> (Responses API). Without an
+                override, a Gemini or Vertex AI tool-call turn ends with <code>STOP</code>, as real
+                Gemini does
               </td>
             </tr>
             <tr>

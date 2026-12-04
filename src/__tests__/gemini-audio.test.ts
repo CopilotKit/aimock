@@ -181,9 +181,9 @@ describe("Gemini audio responses", () => {
     // Audio (inlineData) must still be present and first.
     expect(parts[0].inlineData).toEqual({ mimeType: "audio/mpeg", data: "SGVsbG8=" });
 
-    // Coverage pin: a tool-call-bearing turn must finish with FUNCTION_CALL,
-    // never STOP — guards against a regression that emits STOP with a tool call.
-    expect(data.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    // Real Gemini ends a function-call turn with STOP (there is no
+    // FUNCTION_CALL finish reason).
+    expect(data.candidates[0].finishReason).toBe("STOP");
 
     // Companion modalities must NOT be dropped on replay.
     const functionCallPart = parts.find((p: { functionCall?: unknown }) => p.functionCall);
@@ -232,12 +232,12 @@ describe("Gemini audio responses", () => {
 
     expect(allParts.some((p: { inlineData?: unknown }) => p.inlineData)).toBe(true);
 
-    // Coverage pin: a tool-call-bearing turn must finish with FUNCTION_CALL,
-    // never STOP — guards against a regression that emits STOP with a tool call.
+    // Real Gemini ends a function-call turn with STOP (there is no
+    // FUNCTION_CALL finish reason).
     expect(
       chunks.some(
         (c: { candidates: Array<{ finishReason?: string }> }) =>
-          c.candidates[0].finishReason === "FUNCTION_CALL",
+          c.candidates[0].finishReason === "STOP",
       ),
     ).toBe(true);
 
