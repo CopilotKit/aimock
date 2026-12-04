@@ -1,14 +1,17 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.49.1] - 2026-12-03
+
+### Changed
+
+- Gemini/Vertex tool-call turns now end with `STOP`, not `FUNCTION_CALL`, unless overridden (#665)
+- `aimock-pytest` 0.7.5 defaults to `@copilotkit/aimock` 1.49.1
 
 ### Fixed
 
-- OpenRouter streamed chunks carry reasoning as `delta.reasoning` and `reasoning_details` (#663)
-- Recording an OpenRouter stream keeps its `delta.reasoning` text in the fixture (#664)
-- Gemini matches tool-result fixtures sent as snake_case `function_call`/`function_response` (#662)
-- Gemini and Vertex AI tool-call turns end with `finishReason: "STOP"`, as real Gemini does (#665)
-- Gemini reads snake_case `system_instruction`, `function_declarations`, `generation_config` (#665)
+- OpenRouter streams and records reasoning as `delta.reasoning` + `reasoning_details` (#663, #664)
+- Gemini matches tool results sent as snake_case `function_call`/`function_response` parts (#662)
+- Gemini reads snake_case `system_instruction`, `generation_config`, `function_declarations` (#665)
 
 ## [1.49.0] - 2026-11-30
 
