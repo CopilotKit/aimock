@@ -407,8 +407,10 @@
           <code>data: [DONE]</code>, with OpenRouter's additions on every chunk: the top-level
           <code>provider</code> and <code>system_fingerprint</code>, and
           <code>native_finish_reason</code> on every delta choice (<code>null</code> until the
-          finish chunk). The <code>finish_reason</code> chunk carries an empty delta; a separate
-          final chunk (empty <code>choices</code>) then carries the full <code>usage</code> and
+          finish chunk). A reasoning delta carries its text as <code>reasoning</code> with a
+          matching <code>reasoning_details</code> entry, and keeps <code>reasoning_content</code>.
+          The <code>finish_reason</code> chunk carries an empty delta; a separate final chunk (empty
+          <code>choices</code>) then carries the full <code>usage</code> and
           <code>service_tier: null</code>. Neither <code>usage</code> nor
           <code>service_tier</code> appears on any content delta, matching real OpenRouter. As with
           the Response Shape example above, the display-name <code>provider</code> and the
