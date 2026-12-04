@@ -1,6 +1,6 @@
 import type * as http from "node:http";
 import { claudeToCompletionRequest } from "./messages.js";
-import { geminiToCompletionRequest } from "./gemini.js";
+import { geminiToCompletionRequest, normalizeGeminiRequest } from "./gemini.js";
 import { flattenHeaders, isJsonObject, resolveRequestId } from "./helpers.js";
 import type { Journal } from "./journal.js";
 import type { ChatCompletionRequest, HandlerDefaults } from "./types.js";
@@ -113,8 +113,16 @@ export function handleCountTokens(
     reject(`Malformed JSON body: ${error instanceof Error ? error.message : "unknown"}`);
     return;
   }
-  if (google && isJsonObject(body) && body.generateContentRequest !== undefined)
-    body = body.generateContentRequest;
+  if (google && isJsonObject(body)) {
+    const wrapped =
+      body.generateContentRequest !== undefined
+        ? body.generateContentRequest
+        : body.generate_content_request;
+    if (wrapped !== undefined) body = wrapped;
+    // Read snake_case keys (system_instruction, function_declarations, ...)
+    // as their camelCase names before validating them.
+    if (isJsonObject(body)) body = normalizeGeminiRequest(body);
+  }
   if (!isJsonObject(body)) {
     reject("Request body must be an object");
     return;

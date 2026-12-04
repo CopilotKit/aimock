@@ -8,6 +8,7 @@
 - Recording an OpenRouter stream keeps its `delta.reasoning` text in the fixture (#664)
 - Gemini matches tool-result fixtures sent as snake_case `function_call`/`function_response` (#662)
 - Gemini and Vertex AI tool-call turns end with `finishReason: "STOP"`, as real Gemini does (#665)
+- Gemini reads snake_case `system_instruction`, `function_declarations`, `generation_config` (#665)
 
 ## [1.49.0] - 2026-11-30
 

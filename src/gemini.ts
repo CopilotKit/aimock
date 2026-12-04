@@ -93,6 +93,56 @@ interface GeminiContent {
   parts: GeminiPart[];
 }
 
+// Copy `obj[snake]` onto `obj[camel]` when only the snake_case key is set.
+// Returns the same object when there is nothing to copy.
+function withCamelKey<T extends object>(obj: T, snake: string, camel: string): T {
+  const rec = obj as Record<string, unknown>;
+  if (rec[camel] !== undefined || rec[snake] === undefined) return obj;
+  return { ...obj, [camel]: rec[snake] };
+}
+
+// Map the snake_case top-level request keys that the parser reads onto their
+// camelCase names (#658): system_instruction, tools[].function_declarations
+// (and each declaration's parameters_json_schema), and generation_config
+// with the fields read from it. camelCase wins when both spellings are set.
+// A camelCase request is returned as the same object.
+export function normalizeGeminiRequest<T extends object>(req: T): T {
+  if (!isJsonObject(req)) return req;
+  let out = withCamelKey(req, "system_instruction", "systemInstruction");
+  out = withCamelKey(out, "generation_config", "generationConfig");
+  const rec = out as Record<string, unknown>;
+
+  const config = rec.generationConfig;
+  if (isJsonObject(config)) {
+    let next = withCamelKey(config, "max_output_tokens", "maxOutputTokens");
+    next = withCamelKey(next, "top_p", "topP");
+    next = withCamelKey(next, "top_k", "topK");
+    if (next !== config) out = { ...out, generationConfig: next };
+  }
+
+  const tools = rec.tools;
+  if (Array.isArray(tools)) {
+    let changed = false;
+    const nextTools = tools.map((tool: unknown) => {
+      if (!isJsonObject(tool)) return tool;
+      let next = withCamelKey(tool, "function_declarations", "functionDeclarations");
+      const decls = next.functionDeclarations;
+      if (Array.isArray(decls)) {
+        const nextDecls = decls.map((d: unknown) =>
+          isJsonObject(d) ? withCamelKey(d, "parameters_json_schema", "parametersJsonSchema") : d,
+        );
+        if (nextDecls.some((d, i) => d !== decls[i])) {
+          next = { ...next, functionDeclarations: nextDecls };
+        }
+      }
+      if (next !== tool) changed = true;
+      return next;
+    });
+    if (changed) out = { ...out, tools: nextTools };
+  }
+  return out;
+}
+
 interface GeminiFunctionDeclaration {
   name: string;
   description?: string;
@@ -170,10 +220,11 @@ function validateGeminiBody(req: GeminiRequest): string | null {
 }
 
 export function geminiToCompletionRequest(
-  req: GeminiRequest,
+  rawReq: GeminiRequest,
   model: string,
   stream: boolean,
 ): ChatCompletionRequest {
+  const req = normalizeGeminiRequest(rawReq);
   const messages: ChatMessage[] = [];
 
   // systemInstruction → system message
@@ -1235,6 +1286,10 @@ export async function handleGemini(
     );
     return;
   }
+
+  // Read snake_case request keys as their camelCase names, so validation
+  // and conversion see one spelling. The raw body is still what is proxied.
+  geminiReq = normalizeGeminiRequest(geminiReq);
 
   // Reject wrong-typed fields before the converter dereferences them.
   const geminiShapeError = validateGeminiBody(geminiReq);
