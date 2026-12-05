@@ -1,6 +1,10 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.49.2] - 2026-12-05
+
+### Changed
+
+- `aimock-pytest` 0.7.6 defaults to `@copilotkit/aimock` 1.49.2
 
 ### Fixed
 
