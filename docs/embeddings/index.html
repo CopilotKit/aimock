@@ -216,6 +216,12 @@
 }</code></pre>
         </div>
 
+        <p>
+          With <code>encoding_format: "base64"</code>, each <code>embedding</code> is a base64
+          string of little-endian float32 values, as OpenAI returns it. The official SDKs decode it
+          automatically.
+        </p>
+
         <div class="info-box">
           <p>
             Embedding fixtures use <code>match.inputText</code> instead of
