@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- `/v1/embeddings` honors `encoding_format: "base64"`; fixes openai-node default decoding (#667)
+
 ## [1.49.1] - 2026-12-03
 
 ### Changed
