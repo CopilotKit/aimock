@@ -13,6 +13,7 @@ import {
   REMOTE_MAX_BYTES,
   isPrivateAddress,
   assertAllowedHost,
+  guardedLookup,
 } from "../fixtures-remote.js";
 
 // All integration tests below hit 127.0.0.1 via ephemeral http servers.
@@ -482,6 +483,23 @@ describe("isPrivateAddress: table-driven address classification", () => {
     ["fe80::1", "IPv6 link-local"],
     ["fc00::1", "IPv6 ULA"],
     ["fd12:3456::1", "IPv6 ULA fd"],
+    ["[::1]", "bracketed IPv6 loopback (URL.hostname form)"],
+    ["[::]", "bracketed IPv6 unspecified"],
+    ["[fd00::1]", "bracketed IPv6 ULA"],
+    ["[fe80::1]", "bracketed IPv6 link-local"],
+    ["fe80::1%lo0", "zone-scoped IPv6 link-local"],
+    ["ff02::1", "IPv6 multicast"],
+    ["[ff02::1]", "bracketed IPv6 multicast"],
+    ["::ffff:127.0.0.1", "IPv4-mapped loopback (dotted)"],
+    ["[::ffff:7f00:1]", "IPv4-mapped loopback (hex, URL-normalized)"],
+    ["0:0:0:0:0:ffff:7f00:1", "IPv4-mapped loopback (uncompressed)"],
+    ["[::ffff:a9fe:a9fe]", "IPv4-mapped cloud metadata"],
+    ["::ffff:10.0.0.1", "IPv4-mapped RFC1918"],
+    ["::127.0.0.1", "IPv4-compatible loopback"],
+    ["64:ff9b::7f00:1", "NAT64 loopback"],
+    ["64:ff9b::a9fe:a9fe", "NAT64 cloud metadata"],
+    ["2002:7f00:1::1", "6to4 loopback"],
+    ["2002:a9fe:a9fe::1", "6to4 cloud metadata"],
   ];
 
   const allowed: Array<[string, string]> = [
@@ -489,6 +507,11 @@ describe("isPrivateAddress: table-driven address classification", () => {
     ["1.1.1.1", "public Cloudflare"],
     ["140.82.114.4", "public GitHub"],
     ["2606:4700::1111", "public IPv6 Cloudflare"],
+    ["[2606:4700::1111]", "bracketed public IPv6"],
+    ["[::ffff:808:808]", "IPv4-mapped public 8.8.8.8"],
+    ["64:ff9b::808:808", "NAT64 public 8.8.8.8"],
+    ["2002:808:808::1", "6to4 public 8.8.8.8"],
+    ["example.com", "non-literal hostname"],
   ];
 
   for (const [addr, label] of blocked) {
@@ -524,6 +547,18 @@ describe("assertAllowedHost: env opt-out + denylist enforcement", () => {
   it("rejects 127.0.0.1 when AIMOCK_ALLOW_PRIVATE_URLS is unset", async () => {
     delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
     await expect(assertAllowedHost("127.0.0.1")).rejects.toThrow(/private address|not allowed/i);
+  });
+
+  it("rejects bracketed IPv6 literals as URL.hostname returns them", async () => {
+    delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+    for (const host of ["[::1]", "[::ffff:7f00:1]", "[fd00::1]", "[::ffff:a9fe:a9fe]"]) {
+      await expect(assertAllowedHost(host)).rejects.toThrow(/private address/i);
+    }
+  });
+
+  it("rejects hostnames that resolve to loopback (localhost)", async () => {
+    delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+    await expect(assertAllowedHost("localhost")).rejects.toThrow(/resolves to private address/i);
   });
 
   it("rejects literal 169.254.169.254 (cloud metadata) by default", async () => {
@@ -576,6 +611,57 @@ describe("resolveFixturesValue: SSRF integration", () => {
           cacheRoot: cacheDir,
         }),
       ).rejects.toThrow(/private address|not allowed/i);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("rejects http://[::1]:<port>/ without opt-out and never contacts the server", async () => {
+    let hits = 0;
+    const server = createServer((_req, res) => {
+      hits++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(VALID_FIXTURE_JSON);
+    });
+    await new Promise<void>((res) => server.listen(0, "::1", () => res()));
+    const { port } = server.address() as AddressInfo;
+    try {
+      delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+      for (const host of ["[::1]", "[::]", "[0:0:0:0:0:0:0:1]"]) {
+        await expect(
+          resolveFixturesValue(`http://${host}:${port}/fx.json`, {
+            validateOnLoad: true,
+            logger: new Logger("silent"),
+            cacheRoot: cacheDir,
+          }),
+        ).rejects.toThrow(/private address/i);
+      }
+      expect(hits).toBe(0);
+    } finally {
+      await new Promise<void>((res) => server.close(() => res()));
+    }
+  });
+
+  it("rejects http://[::ffff:7f00:1]:<port>/ (IPv4-mapped loopback) and never contacts the server", async () => {
+    let hits = 0;
+    const server = await startFakeServer((_req, res) => {
+      hits++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(VALID_FIXTURE_JSON);
+    });
+    try {
+      delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+      const port = new URL(server.url).port;
+      for (const host of ["[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]) {
+        await expect(
+          resolveFixturesValue(`http://${host}:${port}/fx.json`, {
+            validateOnLoad: true,
+            logger: new Logger("silent"),
+            cacheRoot: cacheDir,
+          }),
+        ).rejects.toThrow(/private address/i);
+      }
+      expect(hits).toBe(0);
     } finally {
       await server.close();
     }
@@ -651,5 +737,38 @@ describe("resolveFixturesValue: redirect rejection", () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("guardedLookup: connect-time private-address enforcement", () => {
+  let savedEnv: string | undefined;
+
+  beforeEach(() => {
+    savedEnv = process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+  });
+
+  afterEach(() => {
+    if (savedEnv === undefined) delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+    else process.env.AIMOCK_ALLOW_PRIVATE_URLS = savedEnv;
+  });
+
+  function lookup(host: string, all: boolean): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      guardedLookup(host, { all }, (err, address) => (err ? reject(err) : resolve(address)));
+    });
+  }
+
+  it("refuses a hostname that resolves to a private address at connect time", async () => {
+    delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+    await expect(lookup("localhost", false)).rejects.toThrow(/resolves to private address/i);
+    await expect(lookup("localhost", true)).rejects.toThrow(/resolves to private address/i);
+  });
+
+  it("returns the resolved address when AIMOCK_ALLOW_PRIVATE_URLS=1", async () => {
+    process.env.AIMOCK_ALLOW_PRIVATE_URLS = "1";
+    const single = await lookup("localhost", false);
+    expect(typeof single).toBe("string");
+    const many = await lookup("localhost", true);
+    expect(Array.isArray(many)).toBe(true);
   });
 });
