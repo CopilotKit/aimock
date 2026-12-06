@@ -805,12 +805,25 @@ describe("resolveFixturesValue: error status releases the upstream socket", () =
 
   // The server sends headers plus a partial body and never ends the response,
   // so the socket closes only if the client cancels the body.
-  async function expectSocketClosedAfterThrow(status: number, expected: RegExp): Promise<void> {
+  async function expectSocketClosedAfterThrow(
+    status: number,
+    expected: RegExp,
+    encoding?: "gzip" | "deflate",
+  ): Promise<void> {
     let socketClosed: Promise<void> | undefined;
+    // An encoded body is a valid prefix of a compressed stream, so the decoder
+    // waits for more input instead of failing and tearing down the socket.
+    const json = Buffer.from(VALID_FIXTURE_JSON + " ".repeat(10_000), "utf-8");
+    const partial = encoding
+      ? (encoding === "gzip" ? gzipSync(json) : deflateSync(json)).subarray(0, 20)
+      : Buffer.from("partial body that never ends");
     const server = await startFakeServer((req, res) => {
       socketClosed = new Promise<void>((resolve) => req.socket.once("close", () => resolve()));
-      res.writeHead(status, { location: "https://example.invalid/next.json" });
-      res.write("partial body that never ends");
+      res.writeHead(status, {
+        location: "https://example.invalid/next.json",
+        ...(encoding ? { "content-encoding": encoding } : {}),
+      });
+      res.write(partial);
     });
     try {
       await expect(
@@ -840,6 +853,18 @@ describe("resolveFixturesValue: error status releases the upstream socket", () =
   it("closes the socket after rejecting a 500 with an unfinished body", async () => {
     await expectSocketClosedAfterThrow(500, /HTTP 500/);
   });
+
+  it.each([
+    [302, "gzip", /redirect/i],
+    [302, "deflate", /redirect/i],
+    [404, "gzip", /HTTP 404/],
+    [404, "deflate", /HTTP 404/],
+  ] as const)(
+    "closes the socket after rejecting a %d with an unfinished %s body",
+    async (status, encoding, expected) => {
+      await expectSocketClosedAfterThrow(status, expected, encoding);
+    },
+  );
 });
 
 describe("guardedLookup: connect-time private-address enforcement", () => {

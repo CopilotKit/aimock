@@ -6,7 +6,6 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable, Transform, pipeline, type TransformCallback } from "node:stream";
-import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import {
   createBrotliDecompress,
   createGunzip,
@@ -366,10 +365,22 @@ export const guardedFetch: typeof fetch = (input, init) =>
               // pipeline() forwards decode errors to `last` and destroys `res`
               // if the reader cancels mid-stream.
               pipeline([res, ...decoders], () => {});
-              // ReadableStream.from() passes the zlib error through as is.
-              // Readable.toWeb() turns it into a TypeError with an empty
-              // message, so the reason would be lost.
-              body = NodeReadableStream.from(last) as ReadableStream<Uint8Array>;
+              // Pulling from the async iterator passes the zlib error through
+              // as is.  Readable.toWeb() turns it into a TypeError with an
+              // empty message, so the reason would be lost.  cancel() destroys
+              // `last` explicitly: ReadableStream.from() does not when nothing
+              // has been read yet, which leaves `res` and its socket open.
+              const chunks = last[Symbol.asyncIterator]();
+              body = new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                  const { value, done } = await chunks.next();
+                  if (done) controller.close();
+                  else controller.enqueue(value);
+                },
+                cancel() {
+                  last.destroy();
+                },
+              });
             } else {
               body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
             }
