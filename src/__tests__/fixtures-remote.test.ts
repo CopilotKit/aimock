@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AddressInfo } from "node:net";
+import { AddressInfo, createServer as createNetServer } from "node:net";
 import { Logger } from "../logger.js";
 import {
   resolveFixturesValue,
@@ -15,6 +15,46 @@ import {
   assertAllowedHost,
   guardedLookup,
 } from "../fixtures-remote.js";
+
+// DNS stub for the rebinding test: hostnames registered in `dnsStub` answer
+// the pre-flight check (`dns/promises.lookup`) with one address and the
+// connect-time lookup (`dns.lookup` callback API) with another.  Every other
+// hostname passes through to the real resolver.
+const dnsStub = vi.hoisted(() => ({
+  hosts: new Map<string, { preflight: string; connect: string }>(),
+}));
+
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  const lookup = ((hostname: string, options?: unknown) => {
+    const stub = dnsStub.hosts.get(hostname);
+    if (stub) return Promise.resolve([{ address: stub.preflight, family: 4 }]);
+    return (actual.lookup as (h: string, o?: unknown) => Promise<unknown>)(hostname, options);
+  }) as typeof actual.lookup;
+  return { ...actual, lookup, default: { ...actual, lookup } };
+});
+
+vi.mock("node:dns", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns")>();
+  const lookup = ((
+    hostname: string,
+    options: { all?: boolean },
+    callback: (err: Error | null, address: unknown, family?: number) => void,
+  ) => {
+    const stub = dnsStub.hosts.get(hostname);
+    if (!stub) {
+      return (actual.lookup as (h: string, o: unknown, cb: unknown) => void)(
+        hostname,
+        options,
+        callback,
+      );
+    }
+    const addrs = [{ address: stub.connect, family: 4 }];
+    if (options.all) return callback(null, addrs);
+    return callback(null, stub.connect, 4);
+  }) as typeof actual.lookup;
+  return { ...actual, lookup, default: { ...actual, lookup } };
+});
 
 // All integration tests below hit 127.0.0.1 via ephemeral http servers.
 // The SSRF denylist rejects private addresses by default; opt in for the
@@ -500,6 +540,12 @@ describe("isPrivateAddress: table-driven address classification", () => {
     ["64:ff9b::a9fe:a9fe", "NAT64 cloud metadata"],
     ["2002:7f00:1::1", "6to4 loopback"],
     ["2002:a9fe:a9fe::1", "6to4 cloud metadata"],
+    ["fec0::1", "IPv6 deprecated site-local fec0::/10"],
+    ["[feff::1]", "bracketed IPv6 site-local fec0::/10 end"],
+    ["[::ffff:0:7f00:1]", "SIIT IPv4-translated loopback ::ffff:0:0:0/96"],
+    ["::ffff:0:a9fe:a9fe", "SIIT IPv4-translated cloud metadata"],
+    ["2001::1", "Teredo 2001::/32"],
+    ["[2001:0:4136:e378:8000:63bf:3fff:fdd2]", "bracketed Teredo"],
   ];
 
   const allowed: Array<[string, string]> = [
@@ -511,6 +557,7 @@ describe("isPrivateAddress: table-driven address classification", () => {
     ["[::ffff:808:808]", "IPv4-mapped public 8.8.8.8"],
     ["64:ff9b::808:808", "NAT64 public 8.8.8.8"],
     ["2002:808:808::1", "6to4 public 8.8.8.8"],
+    ["2001:4860:4860::8888", "public IPv6 Google DNS (outside Teredo 2001::/32)"],
     ["example.com", "non-literal hostname"],
   ];
 
@@ -770,5 +817,134 @@ describe("guardedLookup: connect-time private-address enforcement", () => {
     expect(typeof single).toBe("string");
     const many = await lookup("localhost", true);
     expect(Array.isArray(many)).toBe(true);
+  });
+});
+
+describe("guardedFetch: hostile status lines", () => {
+  let cacheDir: string;
+
+  beforeEach(() => {
+    cacheDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  // Raw TCP server: node:http's ServerResponse refuses to emit a 999 status.
+  async function startStatus999Server(): Promise<{ url: string; close: () => Promise<void> }> {
+    const server = createNetServer((sock) => {
+      sock.once("data", () => {
+        const body = VALID_FIXTURE_JSON;
+        sock.end(
+          `HTTP/1.1 999 Weird\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+        );
+      });
+      sock.on("error", () => {});
+    });
+    await new Promise<void>((res) => server.listen(0, "127.0.0.1", () => res()));
+    const { port } = server.address() as AddressInfo;
+    return {
+      url: `http://127.0.0.1:${port}`,
+      close: () => new Promise<void>((res) => server.close(() => res())),
+    };
+  }
+
+  it("rejects an out-of-range status (999) instead of crashing, with validateOnLoad=true", async () => {
+    const server = await startStatus999Server();
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/fx.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+        }),
+      ).rejects.toThrow(/invalid HTTP status 999/i);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("falls back to the cached copy when upstream returns status 999", async () => {
+    const server = await startStatus999Server();
+    try {
+      const url = `${server.url}/fx.json`;
+      const { createHash } = await import("node:crypto");
+      const digest = createHash("sha256").update(url).digest("hex");
+      const seeded = join(cacheDir, digest, "fixtures.json");
+      mkdirSync(join(cacheDir, digest), { recursive: true });
+      writeFileSync(seeded, VALID_FIXTURE_JSON, "utf-8");
+      const warnings: string[] = [];
+      const result = await resolveFixturesValue(url, {
+        validateOnLoad: true,
+        logger: makeCapturingLogger(warnings),
+        cacheRoot: cacheDir,
+      });
+      expect(result.path).toBe(seeded);
+      expect(warnings.join("\n")).toMatch(/invalid HTTP status 999.*using cached copy/i);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("skips (empty path) on status 999 with validateOnLoad=false and no cache", async () => {
+    const server = await startStatus999Server();
+    try {
+      const warnings: string[] = [];
+      const result = await resolveFixturesValue(`${server.url}/fx.json`, {
+        validateOnLoad: false,
+        logger: makeCapturingLogger(warnings),
+        cacheRoot: cacheDir,
+      });
+      expect(result.path).toBe("");
+      expect(warnings.join("\n")).toMatch(/invalid HTTP status 999.*skipping/i);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("resolveFixturesValue: DNS rebinding between pre-flight check and connect", () => {
+  let cacheDir: string;
+  let savedEnv: string | undefined;
+
+  beforeEach(() => {
+    cacheDir = makeTmpDir();
+    savedEnv = process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+  });
+
+  afterEach(() => {
+    dnsStub.hosts.clear();
+    rmSync(cacheDir, { recursive: true, force: true });
+    if (savedEnv === undefined) delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+    else process.env.AIMOCK_ALLOW_PRIVATE_URLS = savedEnv;
+  });
+
+  it("refuses a host that passes the pre-flight check (public IP) but resolves to 127.0.0.1 at connect time", async () => {
+    let hits = 0;
+    const server = await startFakeServer((_req, res) => {
+      hits++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(VALID_FIXTURE_JSON);
+    });
+    try {
+      delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+      const host = "rebind.aimock-test.invalid";
+      dnsStub.hosts.set(host, { preflight: "93.184.216.34", connect: "127.0.0.1" });
+      // Pre-flight alone passes: the host looks public on the first lookup.
+      await expect(assertAllowedHost(host)).resolves.toBeUndefined();
+
+      const port = new URL(server.url).port;
+      await expect(
+        resolveFixturesValue(`http://${host}:${port}/fx.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+        }),
+      ).rejects.toThrow(/resolves to private address 127\.0\.0\.1/i);
+      expect(hits).toBe(0);
+    } finally {
+      await server.close();
+    }
   });
 });

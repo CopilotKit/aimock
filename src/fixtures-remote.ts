@@ -46,10 +46,12 @@ const PRIVATE_V6_RANGES: Array<[string, number]> = [
   ["::1", 128], // loopback
   ["fc00::", 7], // ULA
   ["fe80::", 10], // link-local
+  ["fec0::", 10], // site-local (deprecated, RFC 3879)
   ["ff00::", 8], // multicast
   ["64:ff9b:1::", 48], // local-use NAT64 (RFC 8215)
   ["100::", 64], // discard-only (RFC 6666)
   ["2001:db8::", 32], // documentation
+  ["2001::", 32], // Teredo (RFC 4380): tunnels to an arbitrary IPv4 endpoint
 ];
 
 function buildBlockList(): BlockList {
@@ -114,6 +116,7 @@ export function isPrivateAddress(address: string): boolean {
   const h = ipv6Hextets(addr);
   const zeroPrefix = (n: number) => h.slice(0, n).every((x) => x === 0);
   if (zeroPrefix(5) && h[5] === 0xffff) return isPrivateAddress(v4FromHextets(h[6], h[7])); // ::ffff:0:0/96 mapped
+  if (zeroPrefix(4) && h[4] === 0xffff && h[5] === 0) return true; // ::ffff:0:0:0/96 SIIT IPv4-translated
   if (zeroPrefix(6)) return isPrivateAddress(v4FromHextets(h[6], h[7])); // ::/96 compatible (incl. ::, ::1)
   if (h[0] === 0x64 && h[1] === 0xff9b && h.slice(2, 6).every((x) => x === 0)) {
     return isPrivateAddress(v4FromHextets(h[6], h[7])); // 64:ff9b::/96 NAT64
@@ -214,20 +217,36 @@ export const guardedFetch: typeof fetch = (input, init) =>
       url,
       { method: "GET", lookup: guardedLookup, signal: init?.signal ?? undefined },
       (res: IncomingMessage) => {
-        const headers = new Headers();
-        for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) {
-          headers.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+        // A throw here would escape the http callback as an uncaught exception
+        // (crashing the process and leaving the promise unsettled), so every
+        // failure is routed to `reject` instead.
+        res.on("error", reject);
+        try {
+          const status = res.statusCode ?? 0;
+          // `new Response()` throws RangeError outside 200–599; a hostile server
+          // can send any 3-digit status (e.g. `HTTP/1.1 999 ...`).
+          if (!Number.isInteger(status) || status < 200 || status > 599) {
+            res.destroy();
+            reject(new Error(`invalid HTTP status ${status} from upstream`));
+            return;
+          }
+          const headers = new Headers();
+          for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) {
+            headers.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+          }
+          const nullBody = status === 204 || status === 205 || status === 304;
+          if (nullBody) res.resume();
+          resolve(
+            new Response(nullBody ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), {
+              status,
+              statusText: res.statusMessage ?? "",
+              headers,
+            }),
+          );
+        } catch (err) {
+          res.destroy();
+          reject(err);
         }
-        const status = res.statusCode ?? 0;
-        const nullBody = status === 204 || status === 205 || status === 304;
-        if (nullBody) res.resume();
-        resolve(
-          new Response(nullBody ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), {
-            status,
-            statusText: res.statusMessage ?? "",
-            headers,
-          }),
-        );
       },
     );
     req.on("error", reject);
