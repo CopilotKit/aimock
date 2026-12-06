@@ -70,6 +70,8 @@ interface ResponseCreateMessage {
   stream?: boolean;
   temperature?: number;
   max_output_tokens?: number;
+  response_format?: { type: string; [key: string]: unknown };
+  text?: { format?: { type: string; [key: string]: unknown }; [key: string]: unknown };
   [key: string]: unknown;
 }
 
@@ -167,6 +169,8 @@ async function processMessage(
     stream: parsed.stream,
     temperature: parsed.temperature,
     max_output_tokens: parsed.max_output_tokens,
+    response_format: parsed.response_format,
+    text: parsed.text,
     include: (parsed as { include?: string[] }).include,
     store: (parsed as { store?: boolean }).store,
   };
