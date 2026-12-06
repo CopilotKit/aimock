@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Block bracketed-IPv6 and embedded-IPv4 SSRF bypasses in remote `--fixtures`; pin connect IP (#670)
+
 ## [1.49.2] - 2026-12-05
 
 ### Changed
