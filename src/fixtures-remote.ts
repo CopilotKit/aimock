@@ -317,19 +317,31 @@ export const guardedFetch: typeof fetch = (input, init) =>
   new Promise<Response>((resolve, reject) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const requestFn = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const signal = init?.signal ?? undefined;
+    // When the signal aborts, built-in fetch fails the body with the signal's
+    // reason.  `http` instead fails it with a generic "aborted" (ECONNRESET),
+    // which `fetchWithLimits` cannot tell apart from a dropped connection.
+    // This listener is added before `http.request` adds its own, so it runs
+    // first and `res` fails with the reason.
+    let response: IncomingMessage | undefined;
+    const onAbort = () => response?.destroy(signal?.reason);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const removeOnAbort = () => signal?.removeEventListener("abort", onAbort);
     const req = requestFn(
       url,
       {
         method: "GET",
         headers: { ...DEFAULT_REQUEST_HEADERS },
         lookup: guardedLookup,
-        signal: init?.signal ?? undefined,
+        signal,
       },
       (res: IncomingMessage) => {
         // A throw here would escape the http callback as an uncaught exception
         // (crashing the process and leaving the promise unsettled), so every
         // failure is routed to `reject` instead.
         res.on("error", reject);
+        response = res;
+        res.once("close", removeOnAbort);
         try {
           const status = res.statusCode ?? 0;
           // `new Response()` throws RangeError outside 200–599; a hostile server
@@ -398,7 +410,10 @@ export const guardedFetch: typeof fetch = (input, init) =>
         }
       },
     );
-    req.on("error", reject);
+    req.on("error", (err) => {
+      removeOnAbort();
+      reject(err);
+    });
     req.end();
   });
 

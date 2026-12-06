@@ -1268,3 +1268,59 @@ describe("guardedFetch: parity with built-in fetch (headers + decompression)", (
     10_000,
   );
 });
+
+describe("resolveFixturesValue: stalled upstream reports a timeout", () => {
+  let cacheDir: string;
+
+  beforeEach(() => {
+    cacheDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  // Each server accepts the request and then stops sending, so only the
+  // fetch timeout can end it.  The error must name the timeout, as it does
+  // with built-in fetch.
+  const json = Buffer.from(VALID_FIXTURE_JSON + " ".repeat(10_000), "utf-8");
+  const stalls: Array<[string, (res: import("node:http").ServerResponse) => void]> = [
+    ["no response at all", () => {}],
+    ["identity headers only", (res) => res.writeHead(200).flushHeaders()],
+    [
+      "gzip headers only",
+      (res) => res.writeHead(200, { "content-encoding": "gzip" }).flushHeaders(),
+    ],
+    [
+      "identity headers and part of the body",
+      (res) => {
+        res.writeHead(200);
+        res.write(json.subarray(0, 100));
+      },
+    ],
+    [
+      "gzip headers and part of the body",
+      (res) => {
+        res.writeHead(200, { "content-encoding": "gzip" });
+        res.write(gzipSync(json).subarray(0, 20));
+      },
+    ],
+  ];
+
+  it.each(stalls)("reports a timeout when the upstream stalls after %s", async (_name, stall) => {
+    const server = await startFakeServer((_req, res) => stall(res));
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/fx.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+          timeoutMs: 200,
+        }),
+      ).rejects.toThrow(/timed out after 200ms/);
+    } finally {
+      server.server.closeAllConnections();
+      await server.close();
+    }
+  });
+});
