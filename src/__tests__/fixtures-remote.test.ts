@@ -787,6 +787,60 @@ describe("resolveFixturesValue: redirect rejection", () => {
   });
 });
 
+/* ================================================================== */
+/* Error-status responses release their socket                         */
+/* ================================================================== */
+
+describe("resolveFixturesValue: error status releases the upstream socket", () => {
+  let cacheDir: string;
+
+  beforeEach(() => {
+    cacheDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  // The server sends headers plus a partial body and never ends the response,
+  // so the socket closes only if the client cancels the body.
+  async function expectSocketClosedAfterThrow(status: number, expected: RegExp): Promise<void> {
+    let socketClosed: Promise<void> | undefined;
+    const server = await startFakeServer((req, res) => {
+      socketClosed = new Promise<void>((resolve) => req.socket.once("close", () => resolve()));
+      res.writeHead(status, { location: "https://example.invalid/next.json" });
+      res.write("partial body that never ends");
+    });
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/fx.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+          timeoutMs: 30_000,
+        }),
+      ).rejects.toThrow(expected);
+      expect(socketClosed).toBeDefined();
+      const outcome = await Promise.race([
+        socketClosed!.then(() => "closed" as const),
+        new Promise<"open">((resolve) => setTimeout(() => resolve("open"), 1_000)),
+      ]);
+      expect(outcome).toBe("closed");
+    } finally {
+      server.server.closeAllConnections();
+      await server.close();
+    }
+  }
+
+  it("closes the socket after rejecting a 302 with an unfinished body", async () => {
+    await expectSocketClosedAfterThrow(302, /redirect/i);
+  });
+
+  it("closes the socket after rejecting a 500 with an unfinished body", async () => {
+    await expectSocketClosedAfterThrow(500, /HTTP 500/);
+  });
+});
+
 describe("guardedLookup: connect-time private-address enforcement", () => {
   let savedEnv: string | undefined;
 

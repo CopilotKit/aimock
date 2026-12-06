@@ -380,6 +380,19 @@ function cacheFileExists(file: string): boolean {
   }
 }
 
+/**
+ * Cancel an unread response body so its socket is released now instead of
+ * when the upstream closes it.  Cancel errors are ignored: the caller is
+ * already about to throw a more useful error.
+ */
+async function cancelBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // ignore cancel errors
+  }
+}
+
 async function fetchWithLimits(
   url: string,
   fetchImpl: typeof fetch,
@@ -397,12 +410,14 @@ async function fetchWithLimits(
       redirect: "manual",
     });
     if (res.status >= 300 && res.status < 400) {
+      await cancelBody(res);
       const location = res.headers.get("location") ?? "<none>";
       throw new Error(
         `redirect not allowed: upstream returned ${res.status} → ${location} (configure the upstream to serve the final URL directly; redirects are disabled to prevent scheme-bypass)`,
       );
     }
     if (!res.ok) {
+      await cancelBody(res);
       throw new Error(`HTTP ${res.status} ${res.statusText}`);
     }
     // Early reject on over-large Content-Length when the server reports it.
