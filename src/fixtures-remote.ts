@@ -5,8 +5,16 @@ import { lookup as dnsLookupCb, type LookupAddress, type LookupOptions } from "n
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
-import { Readable, pipeline, type Transform } from "node:stream";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { Readable, Transform, pipeline, type TransformCallback } from "node:stream";
+import { ReadableStream as NodeReadableStream } from "node:stream/web";
+import {
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  createInflateRaw,
+  type Inflate,
+  type InflateRaw,
+} from "node:zlib";
 import { homedir } from "node:os";
 import { join, resolve as pathResolve } from "node:path";
 import type { Logger } from "./logger.js";
@@ -219,6 +227,65 @@ const DEFAULT_REQUEST_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Built-in `fetch` (undici) rejects a response that lists more codings than
+ * this in `content-encoding`, so a hostile header cannot build an unbounded
+ * chain of decoders.
+ */
+const MAX_CONTENT_ENCODINGS = 5;
+
+/**
+ * Number of codings in a `content-encoding` header, counted the way built-in
+ * `fetch` counts them (every comma-separated entry, including empty ones).
+ */
+function contentCodingCount(header: string | undefined): number {
+  return header ? header.split(",").length : 0;
+}
+
+/**
+ * Decoder for `content-encoding: deflate`.  Like built-in `fetch`, it accepts
+ * both zlib-wrapped and raw deflate data: the first byte selects the decoder
+ * (a zlib header has compression method 8 in its low 4 bits).
+ */
+class DeflateDecoder extends Transform {
+  private inner: Inflate | InflateRaw | null = null;
+
+  override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback): void {
+    if (!this.inner) {
+      if (chunk.length === 0) {
+        callback();
+        return;
+      }
+      const inner = (chunk[0] & 0x0f) === 0x08 ? createInflate() : createInflateRaw();
+      inner.on("data", (data: Buffer) => {
+        if (!this.push(data)) inner.pause();
+      });
+      inner.on("error", (err) => this.destroy(err));
+      this.inner = inner;
+    }
+    this.inner.write(chunk, callback);
+  }
+
+  override _read(size: number): void {
+    this.inner?.resume();
+    super._read(size);
+  }
+
+  override _flush(callback: TransformCallback): void {
+    if (!this.inner) {
+      callback();
+      return;
+    }
+    this.inner.once("end", () => callback());
+    this.inner.end();
+  }
+
+  override _destroy(err: Error | null, callback: (error?: Error | null) => void): void {
+    this.inner?.destroy();
+    callback(err);
+  }
+}
+
+/**
  * Decoders for a `content-encoding` header, in the order to apply them.
  * Codings are listed in the order the server applied them, so they are
  * decoded in reverse.  Returns `null` for an unknown coding: like built-in
@@ -232,7 +299,7 @@ function contentDecoders(header: string | undefined): Transform[] | null {
   const decoders: Transform[] = [];
   for (const coding of codings.reverse()) {
     if (coding === "gzip" || coding === "x-gzip") decoders.push(createGunzip());
-    else if (coding === "deflate") decoders.push(createInflate());
+    else if (coding === "deflate") decoders.push(new DeflateDecoder());
     else if (coding === "br") decoders.push(createBrotliDecompress());
     else return null;
   }
@@ -278,23 +345,37 @@ export const guardedFetch: typeof fetch = (input, init) =>
             headers.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
           }
           const nullBody = status === 204 || status === 205 || status === 304;
-          let body: Readable | null = null;
+          let body: ReadableStream<Uint8Array> | null = null;
           if (nullBody) {
             res.resume();
           } else {
-            const decoders = contentDecoders(res.headers["content-encoding"]);
+            const contentEncoding = res.headers["content-encoding"];
+            const codingCount = contentCodingCount(contentEncoding);
+            if (codingCount > MAX_CONTENT_ENCODINGS) {
+              res.destroy();
+              reject(
+                new Error(
+                  `too many content-encodings in response: ${codingCount}, maximum allowed is ${MAX_CONTENT_ENCODINGS}`,
+                ),
+              );
+              return;
+            }
+            const decoders = contentDecoders(contentEncoding);
             const last = decoders?.at(-1);
             if (decoders && last) {
-              // pipeline() forwards decode errors to the body stream and
-              // destroys `res` if the reader cancels mid-stream.
+              // pipeline() forwards decode errors to `last` and destroys `res`
+              // if the reader cancels mid-stream.
               pipeline([res, ...decoders], () => {});
-              body = last;
+              // ReadableStream.from() passes the zlib error through as is.
+              // Readable.toWeb() turns it into a TypeError with an empty
+              // message, so the reason would be lost.
+              body = NodeReadableStream.from(last) as ReadableStream<Uint8Array>;
             } else {
-              body = res;
+              body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
             }
           }
           resolve(
-            new Response(body ? (Readable.toWeb(body) as ReadableStream<Uint8Array>) : null, {
+            new Response(body, {
               status,
               statusText: res.statusMessage ?? "",
               headers,

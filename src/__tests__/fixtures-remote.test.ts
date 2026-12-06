@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AddressInfo, createServer as createNetServer } from "node:net";
-import { gzipSync, deflateSync, brotliCompressSync } from "node:zlib";
+import { gzipSync, deflateSync, deflateRawSync, brotliCompressSync } from "node:zlib";
 import { Logger } from "../logger.js";
 import {
   resolveFixturesValue,
@@ -1049,6 +1049,25 @@ describe("guardedFetch: parity with built-in fetch (headers + decompression)", (
     },
   );
 
+  it("loads a raw-deflate body (no zlib wrapper) served with Content-Encoding: deflate", async () => {
+    // Built-in fetch accepts raw deflate under "deflate", so guardedFetch must too.
+    const compressed = deflateRawSync(Buffer.from(VALID_FIXTURE_JSON, "utf-8"));
+    const server = await startFakeServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-encoding": "deflate" });
+      res.end(compressed);
+    });
+    try {
+      const result = await resolveFixturesValue(`${server.url}/f.json`, {
+        validateOnLoad: true,
+        logger: new Logger("silent"),
+        cacheRoot: cacheDir,
+      });
+      expect(readFileSync(result.path, "utf-8")).toBe(VALID_FIXTURE_JSON);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("sends the default request headers built-in fetch sends", async () => {
     let seen: import("node:http").IncomingHttpHeaders = {};
     const server = await startFakeServer((req, res) => {
@@ -1143,4 +1162,84 @@ describe("guardedFetch: parity with built-in fetch (headers + decompression)", (
       await server.close();
     }
   });
+  it.each([
+    ["corrupt", Buffer.from("this is not gzip data at all"), /incorrect header check/],
+    [
+      "truncated",
+      gzipSync(Buffer.from(VALID_FIXTURE_JSON, "utf-8")).subarray(0, 20),
+      /unexpected end of file/,
+    ],
+  ])("reports the zlib reason for a %s gzip body", async (_label, body, reason) => {
+    const server = await startFakeServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip" });
+      res.end(body);
+    });
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/f.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+        }),
+      ).rejects.toThrow(reason);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("loads a body with 5 stacked codings (the built-in fetch maximum)", async () => {
+    let compressed = Buffer.from(VALID_FIXTURE_JSON, "utf-8");
+    for (let i = 0; i < 5; i++) compressed = gzipSync(compressed);
+    const server = await startFakeServer((_req, res) => {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-encoding": "gzip, gzip, gzip, gzip, gzip",
+      });
+      res.end(compressed);
+    });
+    try {
+      const result = await resolveFixturesValue(`${server.url}/f.json`, {
+        validateOnLoad: true,
+        logger: new Logger("silent"),
+        cacheRoot: cacheDir,
+      });
+      expect(readFileSync(result.path, "utf-8")).toBe(VALID_FIXTURE_JSON);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it.each([6, 1000])(
+    "rejects %i stacked codings without reading the body and releases the socket",
+    async (count) => {
+      let socketClosed!: Promise<void>;
+      const server = await startFakeServer((req, res) => {
+        socketClosed = new Promise((r) => req.socket.once("close", () => r()));
+        // Headers only: the body never ends, so a client that read it would
+        // hang until the fetch timeout.
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "content-encoding": Array(count).fill("gzip").join(", "),
+        });
+        res.write("x");
+      });
+      try {
+        await expect(
+          resolveFixturesValue(`${server.url}/f.json`, {
+            validateOnLoad: true,
+            logger: new Logger("silent"),
+            cacheRoot: cacheDir,
+            timeoutMs: 30_000,
+          }),
+        ).rejects.toThrow(
+          new RegExp(`too many content-encodings in response: ${count}, maximum allowed is 5`),
+        );
+        await socketClosed;
+      } finally {
+        server.server.closeAllConnections();
+        await server.close();
+      }
+    },
+    10_000,
+  );
 });
