@@ -5,7 +5,8 @@ import { lookup as dnsLookupCb, type LookupAddress, type LookupOptions } from "n
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
-import { Readable } from "node:stream";
+import { Readable, pipeline, type Transform } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { homedir } from "node:os";
 import { join, resolve as pathResolve } from "node:path";
 import type { Logger } from "./logger.js";
@@ -205,9 +206,46 @@ export function guardedLookup(
 }
 
 /**
+ * Request headers that built-in `fetch` (undici) sends by default.  Hosts
+ * that gate on them (for example, 403 without a User-Agent) then behave the
+ * same as they did with built-in `fetch`.
+ */
+const DEFAULT_REQUEST_HEADERS: Readonly<Record<string, string>> = {
+  accept: "*/*",
+  "accept-language": "*",
+  "sec-fetch-mode": "cors",
+  "user-agent": "node",
+  "accept-encoding": "gzip, deflate",
+};
+
+/**
+ * Decoders for a `content-encoding` header, in the order to apply them.
+ * Codings are listed in the order the server applied them, so they are
+ * decoded in reverse.  Returns `null` for an unknown coding: like built-in
+ * `fetch`, the body then passes through undecoded.
+ */
+function contentDecoders(header: string | undefined): Transform[] | null {
+  const codings = (header ?? "")
+    .split(",")
+    .map((c) => c.trim().toLowerCase())
+    .filter((c) => c.length > 0 && c !== "identity");
+  const decoders: Transform[] = [];
+  for (const coding of codings.reverse()) {
+    if (coding === "gzip" || coding === "x-gzip") decoders.push(createGunzip());
+    else if (coding === "deflate") decoders.push(createInflate());
+    else if (coding === "br") decoders.push(createBrotliDecompress());
+    else return null;
+  }
+  return decoders;
+}
+
+/**
  * Minimal `fetch` replacement built on `http(s).request` with
  * `guardedLookup`, so the resolved address is checked at connect time.
  * Supports only what `fetchWithLimits` uses: GET, `signal`, no redirects.
+ * Like built-in `fetch`, it sends default request headers and decodes
+ * gzip / deflate / br bodies, so the size limit in `fetchWithLimits`
+ * applies to the decoded bytes.
  */
 export const guardedFetch: typeof fetch = (input, init) =>
   new Promise<Response>((resolve, reject) => {
@@ -215,7 +253,12 @@ export const guardedFetch: typeof fetch = (input, init) =>
     const requestFn = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = requestFn(
       url,
-      { method: "GET", lookup: guardedLookup, signal: init?.signal ?? undefined },
+      {
+        method: "GET",
+        headers: { ...DEFAULT_REQUEST_HEADERS },
+        lookup: guardedLookup,
+        signal: init?.signal ?? undefined,
+      },
       (res: IncomingMessage) => {
         // A throw here would escape the http callback as an uncaught exception
         // (crashing the process and leaving the promise unsettled), so every
@@ -235,9 +278,23 @@ export const guardedFetch: typeof fetch = (input, init) =>
             headers.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
           }
           const nullBody = status === 204 || status === 205 || status === 304;
-          if (nullBody) res.resume();
+          let body: Readable | null = null;
+          if (nullBody) {
+            res.resume();
+          } else {
+            const decoders = contentDecoders(res.headers["content-encoding"]);
+            const last = decoders?.at(-1);
+            if (decoders && last) {
+              // pipeline() forwards decode errors to the body stream and
+              // destroys `res` if the reader cancels mid-stream.
+              pipeline([res, ...decoders], () => {});
+              body = last;
+            } else {
+              body = res;
+            }
+          }
           resolve(
-            new Response(nullBody ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), {
+            new Response(body ? (Readable.toWeb(body) as ReadableStream<Uint8Array>) : null, {
               status,
               statusText: res.statusMessage ?? "",
               headers,

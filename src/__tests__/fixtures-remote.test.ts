@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AddressInfo, createServer as createNetServer } from "node:net";
+import { gzipSync, deflateSync, brotliCompressSync } from "node:zlib";
 import { Logger } from "../logger.js";
 import {
   resolveFixturesValue,
@@ -997,6 +998,147 @@ describe("resolveFixturesValue: DNS rebinding between pre-flight check and conne
         }),
       ).rejects.toThrow(/resolves to private address 127\.0\.0\.1/i);
       expect(hits).toBe(0);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("guardedFetch: parity with built-in fetch (headers + decompression)", () => {
+  let cacheDir: string;
+
+  beforeEach(() => {
+    cacheDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  const encoders: Array<[string, (b: Buffer) => Buffer]> = [
+    ["gzip", (b) => gzipSync(b)],
+    ["x-gzip", (b) => gzipSync(b)],
+    ["deflate", (b) => deflateSync(b)],
+    ["br", (b) => brotliCompressSync(b)],
+  ];
+
+  it.each(encoders)(
+    "loads a fixture served with Content-Encoding: %s",
+    async (encoding, encode) => {
+      const compressed = encode(Buffer.from(VALID_FIXTURE_JSON, "utf-8"));
+      const server = await startFakeServer((_req, res) => {
+        // Like an S3 object stored with Content-Encoding metadata: always
+        // compressed, regardless of the request's Accept-Encoding.
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "content-encoding": encoding,
+          "content-length": String(compressed.byteLength),
+        });
+        res.end(compressed);
+      });
+      try {
+        const result = await resolveFixturesValue(`${server.url}/f.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+        });
+        expect(readFileSync(result.path, "utf-8")).toBe(VALID_FIXTURE_JSON);
+      } finally {
+        await server.close();
+      }
+    },
+  );
+
+  it("sends the default request headers built-in fetch sends", async () => {
+    let seen: import("node:http").IncomingHttpHeaders = {};
+    const server = await startFakeServer((req, res) => {
+      seen = req.headers;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(VALID_FIXTURE_JSON);
+    });
+    try {
+      await resolveFixturesValue(`${server.url}/f.json`, {
+        validateOnLoad: true,
+        logger: new Logger("silent"),
+        cacheRoot: cacheDir,
+      });
+      expect(seen["user-agent"]).toBe("node");
+      expect(seen["accept"]).toBe("*/*");
+      expect(seen["accept-language"]).toBe("*");
+      expect(seen["accept-encoding"]).toMatch(/gzip/);
+      expect(seen["accept-encoding"]).toMatch(/deflate/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("loads from a host that returns 403 when User-Agent is missing", async () => {
+    const server = await startFakeServer((req, res) => {
+      if (!req.headers["user-agent"]) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        res.end("Forbidden: User-Agent required");
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(VALID_FIXTURE_JSON);
+    });
+    try {
+      const result = await resolveFixturesValue(`${server.url}/f.json`, {
+        validateOnLoad: true,
+        logger: new Logger("silent"),
+        cacheRoot: cacheDir,
+      });
+      expect(readFileSync(result.path, "utf-8")).toBe(VALID_FIXTURE_JSON);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("applies the size limit to DECOMPRESSED bytes (gzip bomb is rejected)", async () => {
+    const maxBytes = 64 * 1024;
+    // ~4 MB of JSON that gzips to a few KB: far under the cap on the wire,
+    // far over it once inflated.
+    const inflated = Buffer.from(
+      JSON.stringify({ fixtures: [], pad: " ".repeat(4 * 1024 * 1024) }),
+      "utf-8",
+    );
+    const compressed = gzipSync(inflated);
+    expect(compressed.byteLength).toBeLessThan(maxBytes);
+    const server = await startFakeServer((_req, res) => {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "content-length": String(compressed.byteLength),
+      });
+      res.end(compressed);
+    });
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/f.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+          maxBytes,
+        }),
+      ).rejects.toThrow(/response too large/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("rejects (does not crash) on a corrupt gzip body", async () => {
+    const server = await startFakeServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip" });
+      res.end(Buffer.from("this is not gzip data at all"));
+    });
+    try {
+      await expect(
+        resolveFixturesValue(`${server.url}/f.json`, {
+          validateOnLoad: true,
+          logger: new Logger("silent"),
+          cacheRoot: cacheDir,
+        }),
+      ).rejects.toThrow(/Failed to fetch/);
     } finally {
       await server.close();
     }
