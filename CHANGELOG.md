@@ -1,10 +1,16 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.49.3] - 2026-12-06
+
+### Changed
+
+- `aimock-pytest` 0.7.7 defaults to `@copilotkit/aimock` 1.49.3
 
 ### Fixed
 
 - Block bracketed-IPv6 and embedded-IPv4 SSRF bypasses in remote `--fixtures`; pin connect IP (#670)
+
+Thanks to [Berat Gül (@HeyImBG)](https://github.com/HeyImBG) for reporting the SSRF bypass.
 
 ## [1.49.2] - 2026-12-05
 
