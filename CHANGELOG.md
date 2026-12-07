@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.50.0] - 2026-12-07
+
+### Added
+
+- Fixture `hold: { afterFrames }` pauses a stream mid-reply until the test releases it (#680)
+- `/__aimock/streams` control API, plus `streams()`, `waitForHeld()` and `releaseStream()` (#680)
+- Hold covers HTTP SSE/NDJSON, Realtime, Responses WS, Gemini Live, live replay, A2A, MCP (#680)
+- An unreleased hold aborts after `timeoutMs` (default 30s), so a forgotten hold fails (#680)
+- A hold that cannot apply (non-streaming endpoint, AG-UI) fails loudly, never silently (#680)
+
 ## [1.49.4] - 2026-12-07
 
 ### Changed
