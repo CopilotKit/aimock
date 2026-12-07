@@ -6,6 +6,7 @@ import type { LiveFixtureResponse, LiveOptions } from "./live-types.js";
 import type { Logger } from "./logger.js";
 import type { MetricsRegistry } from "./metrics.js";
 import type { McpFakeAddOrigin, McpFakeAddResult } from "./mcp-fakes.js";
+import type { StreamHoldRegistry } from "./response/hold.js";
 
 // aimock type definitions — shared across all provider adapters and the fixture router.
 
@@ -37,6 +38,71 @@ export interface Mountable {
   resetScenarioState?(testId?: string): void;
   /** Hands an MCP mount a `Logger`. Nothing in the server calls it. */
   setLogger?(logger: Logger): void;
+  /**
+   * Hands a mount the host's stream hold registry, so its held streams are
+   * listed and released through the host's `/__aimock/streams` routes.
+   */
+  setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
+}
+
+/**
+ * Stream hold: pause a streamed reply after `afterFrames` counted frames until
+ * it is released through `POST /__aimock/streams/{id}/release` or
+ * `releaseStream()`.
+ */
+export interface FixtureHold {
+  /** Counted frames to send before the first hold. 0 = hold before the first counted frame. Required. */
+  afterFrames: number;
+  /** How long each hold may last before the stream is aborted. Default 30000, range 1..600000. */
+  timeoutMs?: number;
+}
+
+/** The state of a stream that has a hold. */
+export type StreamState = "streaming" | "held" | "completed" | "interrupted";
+
+/** The surface a held stream is served on. */
+export type StreamSurface =
+  | "openai-chat"
+  | "openai-responses"
+  | "openai-responses-ws"
+  | "anthropic-messages"
+  | "gemini"
+  | "gemini-interactions"
+  | "bedrock-invoke"
+  | "bedrock-converse"
+  | "cohere"
+  | "ollama"
+  | "transcription"
+  | "raw"
+  | "openai-realtime"
+  | "gemini-live"
+  | "openai-live"
+  | "a2a"
+  | "mcp";
+
+/** A snapshot of one stream that has a hold. */
+export interface StreamInfo {
+  id: string;
+  journalId: string | null;
+  surface: StreamSurface;
+  testId: string;
+  method: string;
+  path: string;
+  state: StreamState;
+  framesSent: number;
+  totalFrames: number;
+  holdCount: number;
+  heldSince: number | null;
+  timeoutMs: number;
+  interruptReason?: string;
+}
+
+/** Selects streams for `streams()` and `waitForHeld()`. */
+export interface StreamFilter {
+  id?: string;
+  testId?: string;
+  state?: StreamState;
+  surface?: StreamSurface;
 }
 
 export interface ContentPart {
@@ -1068,6 +1134,8 @@ export interface Fixture {
   replaySpeed?: number;
   misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
   chaos?: ChaosConfig;
+  /** Stream hold: pause the streamed reply after `hold.afterFrames` counted frames. */
+  hold?: FixtureHold;
   /**
    * Opt into OpenRouter's `: OPENROUTER PROCESSING` SSE keepalive comment
    * lines on this fixture's streamed OpenRouter responses (default OFF).
@@ -1326,6 +1394,8 @@ export interface FixtureFileEntry {
   replaySpeed?: number;
   misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
   chaos?: ChaosConfig;
+  /** See {@link Fixture.hold}. */
+  hold?: FixtureHold;
   /** See {@link Fixture.openRouterProcessing}. */
   openRouterProcessing?: boolean;
   /** See {@link Fixture.nonStreamingTiming}. */
@@ -2098,6 +2168,8 @@ export type McpFakeCall = McpFakeCallMatch &
     notifications?: McpFakeNotification[];
     /** FA4: the recorded response time in ms (a number >= 0). */
     durationMs?: number;
+    /** Stream hold on this call's SSE answer. */
+    hold?: FixtureHold;
   };
 
 /** One faked tool in a block. */

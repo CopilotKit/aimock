@@ -17,9 +17,10 @@ export const AIMOCK_DISCONNECTED = "disconnect";
 
 /**
  * Which side stopped a delivery first: the client, the fixture's own
- * interruption, or aimock tearing the response down (`"server"`).
+ * interruption, aimock tearing the response down (`"server"`), or a stream
+ * hold that timed out or was aborted by a reset or shutdown (`"hold"`).
  */
-export type InterruptCause = "client" | "fixture" | "server";
+export type InterruptCause = "client" | "fixture" | "server" | "hold";
 
 /**
  * One delivery's stop signal. It merges the fixture interruption
@@ -41,6 +42,11 @@ export interface DeliveryLifecycle {
   tick(): void;
   /** Removes the close and fixture-abort listeners and clears the fixture's `disconnectAfterMs` timer. */
   dispose(): void;
+  /**
+   * @internal Abort for a stream hold (`hold timeout`, `hold aborted`). The
+   * reason is what {@link DeliveryLifecycle.reason} then returns.
+   */
+  abortHold(reason: string): void;
 }
 
 /** The part of an EventEmitter a close source may expose. Test doubles may carry less. */
@@ -71,6 +77,7 @@ function createLifecycle(
 ): DeliveryLifecycle {
   const controller = new AbortController();
   let firstCause: InterruptCause | undefined;
+  let holdReason: string | undefined;
   const abortWith = (cause: InterruptCause): void => {
     if (controller.signal.aborted) return;
     firstCause = cause;
@@ -88,6 +95,7 @@ function createLifecycle(
       if (firstCause === "fixture") return interruption?.reason();
       if (firstCause === "client") return CLIENT_ABORTED;
       if (firstCause === "server") return AIMOCK_DISCONNECTED;
+      if (firstCause === "hold") return holdReason;
       return undefined;
     },
     tick: () => {
@@ -98,6 +106,11 @@ function createLifecycle(
       unsubscribe = undefined;
       interruption?.signal.removeEventListener("abort", onFixtureAbort);
       interruption?.cleanup();
+    },
+    abortHold: (reason) => {
+      if (controller.signal.aborted) return;
+      holdReason = reason;
+      abortWith("hold");
     },
   };
 }

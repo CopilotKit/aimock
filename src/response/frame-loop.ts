@@ -2,7 +2,8 @@ import type * as http from "node:http";
 import type { RecordedTimings, StreamingProfile } from "../types.js";
 import type { WebSocketConnection } from "../ws-framing.js";
 import { calculateDelay, delay } from "../sse-writer.js";
-import type { DeliveryLifecycle } from "./lifecycle.js";
+import { statusLineSent, type DeliveryLifecycle } from "./lifecycle.js";
+import type { StreamGate } from "./hold.js";
 
 /**
  * How one wire frames a stream. The frame loop is the same for every wire;
@@ -21,6 +22,12 @@ export interface FrameCodec<F> {
    * index.
    */
   counts?(frame: F): boolean;
+  /**
+   * Stream hold only: whether a frame is the protocol's completion frame (the
+   * write that tells the client the reply is done). Read only when a delivery
+   * has a hold gate, so a delivery without a hold never calls it.
+   */
+  completes?(frame: F): boolean;
   /**
    * Written after the last frame, before `end()`, when the response has not
    * ended. Only a completed delivery reaches it: an aborted one returns `false`
@@ -48,6 +55,8 @@ export interface FrameSink {
   end(): void;
   /** Whether the head was already committed (HTTP only). */
   headersSent?(): boolean;
+  /** Send the head now (HTTP only), so a stream held before any byte still answers. */
+  flushHeaders?(): void;
   setHeader?(name: string, value: string): void;
   writeHead?(status: number, headers: Record<string, string>): void;
 }
@@ -62,6 +71,13 @@ export interface FrameTiming {
 
 interface FrameLoopCommonOptions {
   onChunkSent?: () => void;
+  /**
+   * Stream hold gate. Without one the loop runs exactly as before. With one,
+   * the loop holds before each counted frame and before the completion frame
+   * (`codec.completes`) while the gate's budget is spent, and, while no
+   * completion frame was written, before the trailer and `end()`.
+   */
+  gate?: StreamGate;
   /** When given, `writeHead(status, headers)` is sent before the first frame. */
   status?: number;
   /** Extra headers, merged over the codec's headers. */
@@ -98,6 +114,11 @@ export function httpSink(res: http.ServerResponse): FrameSink {
     gone: () => res.destroyed,
     writableEnded: () => res.writableEnded,
     headersSent: () => res.headersSent,
+    // `headersSent` is true from `writeHead` on, before any byte is sent: read
+    // the socket instead, so a head built by `writeHead` is flushed too.
+    flushHeaders: () => {
+      if (!statusLineSent(res)) res.flushHeaders();
+    },
     write: (chunk) => {
       res.write(chunk);
     },
@@ -151,7 +172,7 @@ export async function runFrameLoop<F>(
   timing: FrameTiming,
   opts: FrameLoopOptions = {},
 ): Promise<boolean> {
-  const { lifecycle } = opts;
+  const { lifecycle, gate } = opts;
   if (lifecycle !== undefined && opts.signal !== undefined) {
     throw new TypeError("runFrameLoop: pass a lifecycle or a signal, not both");
   }
@@ -195,19 +216,38 @@ export async function runFrameLoop<F>(
     if (stopped()) return false;
     if (codec.checkGoneBeforeDelay && sink.gone()) return false;
     if (sink.writableEnded()) return endedIsCompleted;
+    if (gate !== undefined && gate.mustWait()) {
+      const holds = codec.counts?.(frame) !== false || codec.completes?.(frame) === true;
+      if (holds) {
+        sink.flushHeaders?.();
+        if (!(await gate.wait()) || stopped()) return false;
+        if (sink.writableEnded()) return endedIsCompleted;
+      }
+    }
     sink.write(codec.encode(frame));
     if (codec.counts?.(frame) !== false) {
       chunkIndex++;
       opts.onChunkSent?.();
+      gate?.frameWritten();
     }
+    if (gate !== undefined && codec.completes?.(frame) === true) gate.completionWritten();
     if (stopped()) return false;
   }
 
   // An abort the loop never observed (no frames) still stops the delivery.
   if (stopped()) return false;
   if (!sink.writableEnded()) {
+    // With no completion frame written yet (a trailer completion such as
+    // `[DONE]`, or a raw reply), the last hold point is before the whole
+    // trailer and `end()`, never between them.
+    if (gate !== undefined && gate.mustWait()) {
+      sink.flushHeaders?.();
+      if (!(await gate.wait()) || stopped()) return false;
+      if (sink.writableEnded()) return endedIsCompleted;
+    }
     for (const part of codec.trailer?.(false) ?? []) sink.write(part);
     sink.end();
+    gate?.completionWritten();
   }
   return true;
 }
