@@ -251,3 +251,60 @@ test.each([
     base64: [float32Base64(embedding)],
   });
 });
+
+test("serves embeddingsByType per int key and derives the rest", async () => {
+  const mock = await start();
+  mock.addFixtures([
+    {
+      match: { inputText: "hello" },
+      response: { embedding: [0.1, -0.5, 0.25], embeddingsByType: { int8: [12, -7, 80] } },
+    },
+  ]);
+  const embeddings = await embed(mock, ["hello", "hello"]);
+  expect(embeddings).toEqual({
+    float: [
+      [0.1, -0.5, 0.25],
+      [0.1, -0.5, 0.25],
+    ],
+    base64: [float32Base64([0.1, -0.5, 0.25]), float32Base64([0.1, -0.5, 0.25])],
+    int8: [
+      [12, -7, 80],
+      [12, -7, 80],
+    ],
+    // Not in embeddingsByType: derived from the floats as before.
+    uint8: [
+      [153, 1, 192],
+      [153, 1, 192],
+    ],
+    ubinary: [[160], [160]],
+    binary: [[32], [32]],
+  });
+});
+
+test("embeddingsByType wins over integer passthrough for its keys only", async () => {
+  const mock = await start();
+  mock.addFixtures([
+    {
+      match: { inputText: "hello" },
+      response: { embedding: [12, -7, 80], embeddingsByType: { uint8: [1, 2, 3] } },
+    },
+  ]);
+  const embeddings = await embed(mock, ["hello"], ["int8", "uint8"]);
+  expect(embeddings).toEqual({ int8: [[12, -7, 80]], uint8: [[1, 2, 3]] });
+});
+
+test("ignores a malformed embeddingsByType on replay", async () => {
+  const mock = await start();
+  mock.addFixtures([
+    {
+      match: { inputText: "hello" },
+      response: { embedding: [0.5, -0.5], embeddingsByType: null } as never,
+    },
+    {
+      match: { inputText: "other" },
+      response: { embedding: [0.5, -0.5], embeddingsByType: { int8: "12" } } as never,
+    },
+  ]);
+  expect(await embed(mock, ["hello"], ["int8"])).toEqual({ int8: [[127, -127]] });
+  expect(await embed(mock, ["other"], ["int8"])).toEqual({ int8: [[127, -127]] });
+});

@@ -1884,6 +1884,12 @@ export type EmbeddingFixtureOpts = Pick<FixtureOpts, "latency" | "chaos">;
 export interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingsByType?: {
+        int8?: number[];
+        uint8?: number[];
+        binary?: number[];
+        ubinary?: number[];
+    };
 }
 
 // @public

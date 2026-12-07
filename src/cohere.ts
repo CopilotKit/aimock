@@ -13,6 +13,7 @@ import type * as http from "node:http";
 import type {
   ChatCompletionRequest,
   ChatMessage,
+  EmbeddingResponse,
   Fixture,
   FixtureBlock,
   HandlerDefaults,
@@ -27,6 +28,7 @@ import {
   generateToolCallId,
   generateDeterministicEmbedding,
   encodeFloat32Base64,
+  COHERE_INTEGER_EMBEDDING_TYPES,
   extractOverrides,
   requireEmittedFunctionToolCalls,
   isTextResponse,
@@ -1421,7 +1423,7 @@ function quantizeInt8(vector: number[]): number[] {
   return vector.map((x) => Math.round((x / maxAbs) * 127));
 }
 
-const INTEGER_EMBEDDING_TYPES = new Set(["int8", "uint8", "binary", "ubinary"]);
+const INTEGER_EMBEDDING_TYPES = new Set<string>(COHERE_INTEGER_EMBEDDING_TYPES);
 
 /**
  * Build `embeddings` with each requested key in the shape Cohere returns
@@ -1441,14 +1443,23 @@ const INTEGER_EMBEDDING_TYPES = new Set(["int8", "uint8", "binary", "ubinary"]);
  * the vectors unchanged. The fixture path sets it when every value is an
  * integer, so integer-only recordings (src/recorder.ts saves the first
  * array-valued type when there is no float) replay as recorded.
+ *
+ * `exact` (a fixture's `embeddingsByType`) wins for its integer keys: each
+ * text gets that recorded vector, and the other keys follow the rules above.
  */
 function encodeCohereEmbeddings(
   vectors: number[][],
   embeddingTypes: string[],
   passIntegers = false,
+  exact: EmbeddingResponse["embeddingsByType"] = {},
 ): Record<string, number[][] | string[]> {
   const embeddings: Record<string, number[][] | string[]> = {};
   for (const t of embeddingTypes) {
+    const recorded = INTEGER_EMBEDDING_TYPES.has(t) ? exact?.[t as keyof typeof exact] : undefined;
+    if (Array.isArray(recorded)) {
+      embeddings[t] = vectors.map(() => [...recorded]);
+      continue;
+    }
     if (passIntegers && INTEGER_EMBEDDING_TYPES.has(t)) {
       embeddings[t] = vectors;
       continue;
@@ -1711,6 +1722,7 @@ export async function handleCohereEmbed(
         vectors,
         embeddingTypes,
         response.embedding.every(Number.isInteger),
+        response.embeddingsByType,
       );
       const body: CohereEmbedResponse = {
         id: generateMessageId(),

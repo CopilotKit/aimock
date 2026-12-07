@@ -30,6 +30,8 @@ import {
   fixtureCitationsProblem,
   fixtureFilesProblem,
   resolveServedBlockOutcome,
+  isPlainObject,
+  COHERE_INTEGER_EMBEDDING_TYPES,
 } from "./helpers.js";
 import { checkRawResponse, type RawCheckContext } from "./raw-validation.js";
 import type { Logger } from "./logger.js";
@@ -1464,6 +1466,30 @@ export function validateFixtures(
               message: `embedding[${j}] is not a number`,
             });
             break; // one error is enough
+          }
+        }
+        const byType: unknown = response.embeddingsByType;
+        if (byType !== undefined && !isPlainObject(byType)) {
+          results.push({
+            severity: "error",
+            fixtureIndex: i,
+            message: "embeddingsByType must be an object",
+          });
+        } else if (byType !== undefined) {
+          for (const [key, value] of Object.entries(byType)) {
+            if (!(COHERE_INTEGER_EMBEDDING_TYPES as readonly string[]).includes(key)) {
+              results.push({
+                severity: "warning",
+                fixtureIndex: i,
+                message: `embeddingsByType.${key} is ignored (expected int8, uint8, binary or ubinary)`,
+              });
+            } else if (!Array.isArray(value) || !value.every(Number.isInteger)) {
+              results.push({
+                severity: "error",
+                fixtureIndex: i,
+                message: `embeddingsByType.${key} must be an array of integers`,
+              });
+            }
           }
         }
       }

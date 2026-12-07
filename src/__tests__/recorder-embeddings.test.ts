@@ -90,22 +90,15 @@ describe("recorder: Gemini embedContent", () => {
 });
 
 describe("recorder: Cohere v2 embed", () => {
-  // The optional last entry is the replayed `embeddings` when it differs
-  // from the recorded vector under every type: a float vector replays int8
-  // as round(x / maxAbs * 127).
-  const cases: Array<[string, string[], Json, number[], Json?]> = [
+  // Float-only and int-only replies record `embedding` alone, so a recorded
+  // int vector replays unchanged for every type.
+  const cases: Array<[string, string[], Json, number[]]> = [
     ["a float vector", ["float"], { float: [[0.1, 0.2]] }, [0.1, 0.2]],
     ["an int8 vector", ["int8"], { int8: [[12, -7]] }, [12, -7]],
-    [
-      "the float vector of several types",
-      ["int8", "float"],
-      { int8: [[12]], float: [[0.1]] },
-      [0.1],
-      { int8: [[127]], float: [[0.1]] },
-    ],
+    ["two int types", ["int8", "uint8"], { int8: [[12, -7]], uint8: [[140, 121]] }, [12, -7]],
     ["an empty vector", ["float"], { float: [[]] }, []],
   ];
-  for (const [name, types, embeddings, vector, replayedEmbeddings] of cases) {
+  for (const [name, types, embeddings, vector] of cases) {
     it(`records ${name} and replays it`, async () => {
       const request = cohereRequest(["hello"], types);
       const { fixtures, replayed } = await roundTrip(
@@ -118,7 +111,7 @@ describe("recorder: Cohere v2 embed", () => {
       expect(fixtures.map((f) => f.response)).toEqual([{ embedding: vector }]);
       expect(replayed.status).toBe(200);
       expect(((await replayed.json()) as Json).embeddings).toEqual(
-        replayedEmbeddings ?? Object.fromEntries(types.map((type) => [type, [vector]])),
+        Object.fromEntries(types.map((type) => [type, [vector]])),
       );
     });
   }
@@ -145,26 +138,79 @@ describe("recorder: Cohere v2 embed", () => {
     expect(((await replayed.json()) as Json).embeddings).toEqual({ base64: [base64] });
   });
 
-  it("prefers float over base64, and base64 over an integer type", async () => {
-    const floatFirst = await roundTrip(
+  it("prefers float over base64", async () => {
+    const { fixtures } = await roundTrip(
       "cohere",
       "/v2/embed",
       cohereRequest(["hello"], ["base64", "float"]),
       cohereBody({ base64: [float32Base64([0.5])], float: [[0.1]] }),
     );
-    expect(floatFirst.fixtures.map((f) => f.response)).toEqual([{ embedding: [0.1] }]);
+    expect(fixtures.map((f) => f.response)).toEqual([{ embedding: [0.1] }]);
+  });
 
-    const base64First = await roundTrip(
-      "cohere",
-      "/v2/embed",
-      cohereRequest(["hello"], ["int8", "base64"]),
-      cohereBody({ int8: [[12]], base64: [float32Base64([0.5])] }),
+  it("keeps exact int8 next to the floats decoded from base64", async () => {
+    const request = cohereRequest(["hello"], ["int8", "base64"]);
+    const base64 = float32Base64([0.1, -0.5, 0.25]);
+    const body = cohereBody({ int8: [[12, -7, 80]], base64: [base64] });
+    const { fixtures, replayed } = await roundTrip("cohere", "/v2/embed", request, body);
+
+    expect(fixtures.map((f) => f.response)).toEqual([
+      {
+        embedding: [0.1, -0.5, 0.25].map(Math.fround),
+        embeddingsByType: { int8: [12, -7, 80] },
+      },
+    ]);
+    expect(((await replayed.json()) as Json).embeddings).toEqual({
+      int8: [[12, -7, 80]],
+      base64: [base64],
+    });
+  });
+
+  it("keeps the first vector of every int type next to float", async () => {
+    const types = ["int8", "uint8", "binary", "ubinary", "float"];
+    const request = cohereRequest(["a", "b"], types);
+    const body = cohereBody(
+      {
+        int8: [
+          [12, -7, 80],
+          [1, 2, 3],
+        ],
+        uint8: [
+          [140, 121, 208],
+          [129, 130, 131],
+        ],
+        binary: [[32], [33]],
+        ubinary: [[160], [161]],
+        float: [
+          [0.1, -0.5, 0.25],
+          [0.2, 0.3, 0.4],
+        ],
+      },
+      ["a", "b"],
     );
-    expect(base64First.fixtures.map((f) => f.response)).toEqual([{ embedding: [0.5] }]);
+    const { fixtures, replayed } = await roundTrip("cohere", "/v2/embed", request, body);
+
+    const byType = { int8: [12, -7, 80], uint8: [140, 121, 208], binary: [32], ubinary: [160] };
+    expect(fixtures.map((f) => f.response)).toEqual([
+      { embedding: [0.1, -0.5, 0.25], embeddingsByType: byType },
+    ]);
+    expect(((await replayed.json()) as Json).embeddings).toEqual({
+      int8: [byType.int8, byType.int8],
+      uint8: [byType.uint8, byType.uint8],
+      binary: [byType.binary, byType.binary],
+      ubinary: [byType.ubinary, byType.ubinary],
+      float: [
+        [0.1, -0.5, 0.25],
+        [0.1, -0.5, 0.25],
+      ],
+    });
   });
 
   for (const [name, value] of [
     ["not base64", "not base64!"],
+    ["unpadded base64", "AAAAAA"],
+    ["url-safe base64 characters", "AAAAAAAAAAAAAA-_"],
+    ["an empty string", ""],
     ["a byte length that is not a multiple of 4", Buffer.from([1, 2, 3]).toString("base64")],
     ["a non-finite value", float32Base64([Number.NaN])],
     ["a non-string entry", 7],

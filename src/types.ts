@@ -656,6 +656,14 @@ export interface ErrorResponse {
 
 export interface EmbeddingResponse {
   embedding: number[];
+  /**
+   * Exact Cohere integer embeddings keyed by `embedding_types` name, one
+   * vector per type (the first text's, like `embedding`). Cohere replay
+   * serves these for their keys instead of deriving them from `embedding`.
+   * The recorder writes it when a reply has integer types next to float or
+   * base64.
+   */
+  embeddingsByType?: { int8?: number[]; uint8?: number[]; binary?: number[]; ubinary?: number[] };
 }
 
 export interface ImageItem {
