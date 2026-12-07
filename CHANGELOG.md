@@ -1,5 +1,22 @@
 # @copilotkit/aimock
 
+## [1.49.4] - 2026-12-07
+
+### Changed
+
+- `aimock-pytest` 0.7.8 defaults to `@copilotkit/aimock` 1.49.4
+
+### Added
+
+- Optional `embeddingsByType` on embedding fixtures keeps exact recorded Cohere int embeddings (#675)
+
+### Fixed
+
+- Cohere `/v2/embed` encodes each `embedding_types` key as Cohere does (base64, int8, binary…) (#674)
+- Recorder keeps base64-only Cohere embed replies instead of writing an error fixture (#675)
+
+Thanks to [@abhiramshaji-cyber](https://github.com/abhiramshaji-cyber) for the detailed report in #673.
+
 ## [1.49.3] - 2026-12-06
 
 ### Changed
