@@ -219,6 +219,15 @@ function validateGeminiBody(req: GeminiRequest): string | null {
   return null;
 }
 
+export function geminiSystemText(
+  instruction: { parts?: GeminiPart[] | null } | null | undefined,
+): string {
+  return (instruction?.parts ?? [])
+    .filter((p) => p !== null && p !== undefined && p.text !== undefined)
+    .map((p) => p.text!)
+    .join("");
+}
+
 export function geminiToCompletionRequest(
   rawReq: GeminiRequest,
   model: string,
@@ -227,15 +236,9 @@ export function geminiToCompletionRequest(
   const req = normalizeGeminiRequest(rawReq);
   const messages: ChatMessage[] = [];
 
-  // systemInstruction → system message
-  if (req.systemInstruction) {
-    const text = (req.systemInstruction.parts ?? [])
-      .filter((p) => p !== null && p !== undefined && p.text !== undefined)
-      .map((p) => p.text!)
-      .join("");
-    if (text) {
-      messages.push({ role: "system", content: text });
-    }
+  const systemText = geminiSystemText(req.systemInstruction);
+  if (systemText) {
+    messages.push({ role: "system", content: systemText });
   }
 
   if (req.contents) {

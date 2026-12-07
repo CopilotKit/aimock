@@ -20,6 +20,7 @@ import type {
 } from "./types.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { matchFixtureDiagnostic } from "./router.js";
+import { geminiSystemText, normalizeGeminiRequest } from "./gemini.js";
 import {
   fixtureToolCallErrorCode,
   googleFixtureToolCallErrorDetails,
@@ -81,6 +82,8 @@ interface GeminiLiveSetup {
   model?: string;
   generationConfig?: Record<string, unknown>;
   tools?: GeminiLiveToolDef[];
+  systemInstruction?: { parts?: GeminiLivePart[] | null } | null;
+  system_instruction?: GeminiLiveSetup["systemInstruction"];
 }
 
 interface GeminiLiveClientContent {
@@ -111,6 +114,7 @@ interface SessionState {
   setupDone: boolean;
   model: string;
   tools: ToolDefinition[];
+  systemText: string;
   conversationHistory: ChatMessage[];
 }
 
@@ -355,6 +359,7 @@ export function handleWebSocketGeminiLive(
     setupDone: false,
     model: defaults.model,
     tools: [],
+    systemText: "",
     conversationHistory: [],
   };
 
@@ -439,9 +444,31 @@ async function processMessage(
   // Handle setup message (accept both `setup` and `config` as aliases)
   const setupMsg = parsed.setup ?? parsed.config;
   if (setupMsg) {
+    const { systemInstruction } = normalizeGeminiRequest(setupMsg);
+    if (
+      systemInstruction !== undefined &&
+      systemInstruction !== null &&
+      (typeof systemInstruction !== "object" ||
+        Array.isArray(systemInstruction) ||
+        (systemInstruction.parts !== undefined &&
+          systemInstruction.parts !== null &&
+          !Array.isArray(systemInstruction.parts)))
+    ) {
+      ws.send(
+        JSON.stringify({
+          error: {
+            code: 3,
+            message: "systemInstruction must be an object with an array of parts",
+            status: "INVALID_ARGUMENT",
+          },
+        }),
+      );
+      return;
+    }
     session.setupDone = true;
     session.model = setupMsg.model ?? defaults.model;
     session.tools = convertTools(setupMsg.tools);
+    session.systemText = geminiSystemText(systemInstruction);
     ws.send(JSON.stringify({ setupComplete: {} }));
     return;
   }
@@ -514,7 +541,11 @@ async function processMessage(
 
   const completionReq: ChatCompletionRequest = {
     model: session.model,
-    messages: [...session.conversationHistory, ...newMessages],
+    messages: [
+      ...(session.systemText ? [{ role: "system" as const, content: session.systemText }] : []),
+      ...session.conversationHistory,
+      ...newMessages,
+    ],
     stream: true,
     tools: session.tools.length > 0 ? session.tools : undefined,
     _endpointType: "chat",
