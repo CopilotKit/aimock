@@ -38,6 +38,8 @@ import {
   slugifyContext,
   hasMintedRequestId,
   isPlainObject,
+  decodeFloat32Base64,
+  COHERE_INTEGER_EMBEDDING_TYPES,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { captureUsage } from "./response/usage/recording.js";
@@ -1988,13 +1990,31 @@ function buildFixtureResponse(
     return { embedding: geminiEmbedding.values as number[] };
   }
 
-  // cohere
+  // cohere: float wins, then base64 (little-endian float32) decoded back to
+  // floats, then the first array-valued type (an integer-only reply). Next
+  // to float or base64, the integer types are kept exactly in
+  // embeddingsByType; an integer-only reply records `embedding` alone.
   if (typeof obj.embeddings === "object" && obj.embeddings !== null) {
     const byType = obj.embeddings as Record<string, unknown>;
-    const vector = [byType.float, ...Object.values(byType)]
-      .map((vectors) => (Array.isArray(vectors) ? vectors[0] : undefined))
-      .find(Array.isArray);
-    if (vector) return { embedding: vector as number[] };
+    const first = (vectors: unknown) => (Array.isArray(vectors) ? vectors[0] : undefined);
+    const float = first(byType.float);
+    const base64 = first(byType.base64);
+    const decoded = typeof base64 === "string" ? decodeFloat32Base64(base64) : null;
+    const vector = Array.isArray(float)
+      ? float
+      : (decoded ?? Object.values(byType).map(first).find(Array.isArray));
+    if (vector) {
+      const exact =
+        Array.isArray(float) || decoded
+          ? COHERE_INTEGER_EMBEDDING_TYPES.flatMap((type) => {
+              const values = first(byType[type]);
+              return Array.isArray(values) ? [[type, values as number[]] as const] : [];
+            })
+          : [];
+      return exact.length > 0
+        ? { embedding: vector as number[], embeddingsByType: Object.fromEntries(exact) }
+        : { embedding: vector as number[] };
+    }
   }
 
   // OpenAI chat completion: { choices: [{ message: { content, tool_calls } }] }

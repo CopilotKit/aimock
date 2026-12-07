@@ -3741,6 +3741,37 @@ export function normalizeTextInput(raw: unknown): string | null {
 }
 
 /**
+ * Encode an embedding as a base64 string of little-endian float32 values.
+ * This is the wire form OpenAI (`encoding_format: "base64"`) and Cohere
+ * (`embedding_types: ["base64"]`) use for base64 embeddings.
+ */
+export function encodeFloat32Base64(embedding: number[]): string {
+  const buf = Buffer.alloc(embedding.length * 4);
+  embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
+  return buf.toString("base64");
+}
+
+/** The Cohere `embedding_types` whose values are integers. */
+export const COHERE_INTEGER_EMBEDDING_TYPES = ["int8", "uint8", "binary", "ubinary"] as const;
+
+const PADDED_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * Decode a base64 string of little-endian float32 values, the inverse of
+ * encodeFloat32Base64. Returns null for a value that is not padded base64,
+ * that is empty, whose byte length is not a multiple of 4, or that holds a
+ * non-finite value.
+ */
+export function decodeFloat32Base64(value: string): number[] | null {
+  if (value === "" || !PADDED_BASE64.test(value)) return null;
+  const buf = Buffer.from(value, "base64");
+  if (buf.length % 4 !== 0) return null;
+  const embedding: number[] = [];
+  for (let i = 0; i < buf.length; i += 4) embedding.push(buf.readFloatLE(i));
+  return embedding.every(Number.isFinite) ? embedding : null;
+}
+
+/**
  * Generate a deterministic embedding vector from input text.
  * Hashes the input with SHA-256 and spreads the hash bytes across
  * the requested number of dimensions, producing values in [-1, 1].

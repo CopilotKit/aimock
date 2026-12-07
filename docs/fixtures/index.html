@@ -419,8 +419,13 @@
             </tr>
             <tr>
               <td>Embedding</td>
-              <td>embedding[]</td>
-              <td>Vector of numbers</td>
+              <td>embedding[], embeddingsByType?</td>
+              <td>
+                Vector of numbers. Optional <code>embeddingsByType</code> holds exact Cohere
+                <code>int8</code>/<code>uint8</code>/<code>binary</code>/<code>ubinary</code>
+                vectors, e.g. <code>{ "int8": [12, -7, 80] }</code> &mdash; see
+                <a href="/embeddings#cohere-embedding-types">Cohere Embedding Types</a>.
+              </td>
             </tr>
             <tr>
               <td>Image</td>

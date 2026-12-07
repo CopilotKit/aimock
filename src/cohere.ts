@@ -13,6 +13,7 @@ import type * as http from "node:http";
 import type {
   ChatCompletionRequest,
   ChatMessage,
+  EmbeddingResponse,
   Fixture,
   FixtureBlock,
   HandlerDefaults,
@@ -26,6 +27,8 @@ import {
   generateMessageId,
   generateToolCallId,
   generateDeterministicEmbedding,
+  encodeFloat32Base64,
+  COHERE_INTEGER_EMBEDDING_TYPES,
   extractOverrides,
   requireEmittedFunctionToolCalls,
   isTextResponse,
@@ -1394,8 +1397,94 @@ interface CohereEmbedRequest {
 interface CohereEmbedResponse {
   id: string;
   texts: string[];
-  embeddings: Record<string, number[][]>;
+  embeddings: Record<string, number[][] | string[]>;
   meta: { api_version: { version: string } };
+}
+
+/**
+ * Pack sign bits (1 when x > 0) MSB-first, 8 per byte, as unsigned bytes.
+ * The length is ceil(n / 8); the last byte is zero-padded.
+ */
+function packSignBits(vector: number[]): number[] {
+  const bytes = new Array<number>(Math.ceil(vector.length / 8)).fill(0);
+  vector.forEach((x, i) => {
+    if (x > 0) bytes[i >> 3] |= 0x80 >> (i & 7);
+  });
+  return bytes;
+}
+
+/**
+ * Scale a vector by its largest absolute value into -127..127:
+ * round(x / maxAbs * 127). A zero vector gives zeros.
+ */
+function quantizeInt8(vector: number[]): number[] {
+  const maxAbs = vector.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  if (maxAbs === 0) return vector.map(() => 0);
+  return vector.map((x) => Math.round((x / maxAbs) * 127));
+}
+
+const INTEGER_EMBEDDING_TYPES = new Set<string>(COHERE_INTEGER_EMBEDDING_TYPES);
+
+/**
+ * Build `embeddings` with each requested key in the shape Cohere returns
+ * (https://docs.cohere.com/reference/embed, `EmbedByTypeResponseEmbeddings`
+ * in cohere-typescript):
+ * - float: float arrays
+ * - base64: one string per text, the little-endian float32 bytes base64 encoded
+ * - int8: -128..127; uint8: 0..255 (int8 + 128)
+ * - ubinary: packed sign bits, 0..255, length ceil(n / 8)
+ * - binary: the same packed bytes as signed values, -128..127: ubinary - 128,
+ *   which is each byte XOR 0x80, the offset sentence-transformers uses in
+ *   quantize_embeddings (sentence_transformers/util/quantization.py)
+ * The integer forms are derived from the floats, so they do not reproduce a
+ * real model's calibrated quantization. Unknown extension names keep floats.
+ *
+ * With `passIntegers`, the integer types (int8, uint8, binary, ubinary) serve
+ * the vectors unchanged. The fixture path sets it when every value is an
+ * integer, so integer-only recordings (src/recorder.ts saves the first
+ * array-valued type when there is no float) replay as recorded.
+ *
+ * `exact` (a fixture's `embeddingsByType`) wins for its integer keys: each
+ * text gets that recorded vector, and the other keys follow the rules above.
+ */
+function encodeCohereEmbeddings(
+  vectors: number[][],
+  embeddingTypes: string[],
+  passIntegers = false,
+  exact: EmbeddingResponse["embeddingsByType"] = {},
+): Record<string, number[][] | string[]> {
+  const embeddings: Record<string, number[][] | string[]> = {};
+  for (const t of embeddingTypes) {
+    const recorded = INTEGER_EMBEDDING_TYPES.has(t) ? exact?.[t as keyof typeof exact] : undefined;
+    if (Array.isArray(recorded)) {
+      embeddings[t] = vectors.map(() => [...recorded]);
+      continue;
+    }
+    if (passIntegers && INTEGER_EMBEDDING_TYPES.has(t)) {
+      embeddings[t] = vectors;
+      continue;
+    }
+    switch (t) {
+      case "base64":
+        embeddings[t] = vectors.map(encodeFloat32Base64);
+        break;
+      case "int8":
+        embeddings[t] = vectors.map(quantizeInt8);
+        break;
+      case "uint8":
+        embeddings[t] = vectors.map((v) => quantizeInt8(v).map((x) => x + 128));
+        break;
+      case "ubinary":
+        embeddings[t] = vectors.map(packSignBits);
+        break;
+      case "binary":
+        embeddings[t] = vectors.map((v) => packSignBits(v).map((x) => x - 128));
+        break;
+      default:
+        embeddings[t] = vectors;
+    }
+  }
+  return embeddings;
 }
 
 // ─── Cohere Embed handler ─────────────────────────────────────────────────
@@ -1629,10 +1718,12 @@ export async function handleCohereEmbed(
         response: { status: 200, fixture },
       });
       const vectors = embedReq.texts.map(() => [...response.embedding]);
-      const embeddings: Record<string, number[][]> = {};
-      for (const t of embeddingTypes) {
-        embeddings[t] = vectors;
-      }
+      const embeddings = encodeCohereEmbeddings(
+        vectors,
+        embeddingTypes,
+        response.embedding.every(Number.isInteger),
+        response.embeddingsByType,
+      );
       const body: CohereEmbedResponse = {
         id: generateMessageId(),
         texts: embedReq.texts,
@@ -1725,10 +1816,7 @@ export async function handleCohereEmbed(
   );
   const dimensions = 1024; // Cohere embed-v4.0 default
   const vectors = embedReq.texts.map((text) => generateDeterministicEmbedding(text, dimensions));
-  const embeddings: Record<string, number[][]> = {};
-  for (const t of embeddingTypes) {
-    embeddings[t] = vectors;
-  }
+  const embeddings = encodeCohereEmbeddings(vectors, embeddingTypes);
 
   journal.add({
     method: req.method ?? "POST",

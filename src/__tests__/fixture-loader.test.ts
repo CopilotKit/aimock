@@ -1717,6 +1717,57 @@ describe("validateFixtures", () => {
     );
   });
 
+  it("accepts embeddingsByType with integer vectors", () => {
+    const fixtures = [
+      makeFixture({
+        response: { embedding: [0.1, 0.2], embeddingsByType: { int8: [12, -7], ubinary: [160] } },
+      }),
+    ];
+    expect(validateFixtures(fixtures)).toEqual([]);
+  });
+
+  it("error: embeddingsByType is not an object", () => {
+    const fixtures = [
+      makeFixture({ response: { embedding: [0.1], embeddingsByType: [1] } as never }),
+    ];
+    const results = validateFixtures(fixtures);
+    expect(
+      results.some(
+        (r) => r.severity === "error" && r.message.includes("embeddingsByType must be an object"),
+      ),
+    ).toBe(true);
+  });
+
+  it("error: embeddingsByType value is not an array of integers", () => {
+    for (const value of [[0.5], "12", [12, "7"]]) {
+      const fixtures = [
+        makeFixture({
+          response: { embedding: [0.1], embeddingsByType: { int8: value } } as never,
+        }),
+      ];
+      const results = validateFixtures(fixtures);
+      expect(
+        results.some(
+          (r) =>
+            r.severity === "error" &&
+            r.message.includes("embeddingsByType.int8 must be an array of integers"),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("warning: embeddingsByType has an unknown key", () => {
+    const fixtures = [
+      makeFixture({
+        response: { embedding: [0.1], embeddingsByType: { float: [0.1] } } as never,
+      }),
+    ];
+    const results = validateFixtures(fixtures);
+    expect(results).toHaveLength(1);
+    expect(results[0].severity).toBe("warning");
+    expect(results[0].message).toContain("embeddingsByType.float");
+  });
+
   it("error: reasoning is not a string", () => {
     const fixtures = [makeFixture({ response: { content: "hi", reasoning: 123 } as never })];
     const results = validateFixtures(fixtures);
