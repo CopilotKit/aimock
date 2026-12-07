@@ -1,3 +1,5 @@
+import type { FixtureHold } from "./types.js";
+
 export interface A2AMockOptions {
   port?: number;
   host?: string;
@@ -39,6 +41,12 @@ export interface A2AConversationTurn {
     parts?: A2APart[];
     artifacts?: A2AArtifact[];
   };
+  /**
+   * Hold this turn's streamed reply before its one event until a test
+   * releases it. Only `SendStreamingMessage` streams: a `SendMessage` that
+   * reaches a turn with `hold` gets JSON-RPC error -32000.
+   */
+  hold?: FixtureHold;
 }
 
 export type A2AStreamEvent =
