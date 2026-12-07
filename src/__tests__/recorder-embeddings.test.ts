@@ -9,6 +9,12 @@ import type { Fixture, RecordProviderKey } from "../types.js";
 
 type Json = Record<string, unknown>;
 
+function float32Base64(values: number[]): string {
+  const buf = Buffer.alloc(values.length * 4);
+  values.forEach((value, i) => buf.writeFloatLE(value, i * 4));
+  return buf.toString("base64");
+}
+
 const GEMINI_PATH = "/v1beta/models/text-embedding-004:embedContent";
 const geminiRequest = { content: { parts: [{ text: "hello" }] } };
 const cohereRequest = (texts: string[], types: string[]) => ({
@@ -126,11 +132,49 @@ describe("recorder: Cohere v2 embed", () => {
     expect(((await replayed.json()) as Json).embeddings).toEqual({ float: [[0.1], [0.1]] });
   });
 
-  it("still saves an error for a base64 only reply it cannot replay", async () => {
+  it("decodes a base64 only reply to floats and replays the same string", async () => {
     const request = cohereRequest(["hello"], ["base64"]);
-    const body = cohereBody({ base64: ["zczMPQ=="] });
-    const { fixtures } = await roundTrip("cohere", "/v2/embed", request, body);
+    const base64 = float32Base64([0.1, -0.5, 0.25]);
+    const body = cohereBody({ base64: [base64] });
+    const { fixtures, replayed } = await roundTrip("cohere", "/v2/embed", request, body);
 
-    expect(fixtures[0].response).toMatchObject({ error: { type: "proxy_error" } });
+    expect(fixtures.map((f) => f.response)).toEqual([
+      { embedding: [0.1, -0.5, 0.25].map(Math.fround) },
+    ]);
+    expect(replayed.status).toBe(200);
+    expect(((await replayed.json()) as Json).embeddings).toEqual({ base64: [base64] });
   });
+
+  it("prefers float over base64, and base64 over an integer type", async () => {
+    const floatFirst = await roundTrip(
+      "cohere",
+      "/v2/embed",
+      cohereRequest(["hello"], ["base64", "float"]),
+      cohereBody({ base64: [float32Base64([0.5])], float: [[0.1]] }),
+    );
+    expect(floatFirst.fixtures.map((f) => f.response)).toEqual([{ embedding: [0.1] }]);
+
+    const base64First = await roundTrip(
+      "cohere",
+      "/v2/embed",
+      cohereRequest(["hello"], ["int8", "base64"]),
+      cohereBody({ int8: [[12]], base64: [float32Base64([0.5])] }),
+    );
+    expect(base64First.fixtures.map((f) => f.response)).toEqual([{ embedding: [0.5] }]);
+  });
+
+  for (const [name, value] of [
+    ["not base64", "not base64!"],
+    ["a byte length that is not a multiple of 4", Buffer.from([1, 2, 3]).toString("base64")],
+    ["a non-finite value", float32Base64([Number.NaN])],
+    ["a non-string entry", 7],
+  ] as const) {
+    it(`still saves an error for a base64 reply with ${name}`, async () => {
+      const request = cohereRequest(["hello"], ["base64"]);
+      const body = cohereBody({ base64: [value] });
+      const { fixtures } = await roundTrip("cohere", "/v2/embed", request, body);
+
+      expect(fixtures[0].response).toMatchObject({ error: { type: "proxy_error" } });
+    });
+  }
 });

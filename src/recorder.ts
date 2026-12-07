@@ -38,6 +38,7 @@ import {
   slugifyContext,
   hasMintedRequestId,
   isPlainObject,
+  decodeFloat32Base64,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { captureUsage } from "./response/usage/recording.js";
@@ -1988,12 +1989,17 @@ function buildFixtureResponse(
     return { embedding: geminiEmbedding.values as number[] };
   }
 
-  // cohere
+  // cohere: float wins, then base64 (little-endian float32) decoded back to
+  // floats, then the first array-valued type (an integer-only reply).
   if (typeof obj.embeddings === "object" && obj.embeddings !== null) {
     const byType = obj.embeddings as Record<string, unknown>;
-    const vector = [byType.float, ...Object.values(byType)]
-      .map((vectors) => (Array.isArray(vectors) ? vectors[0] : undefined))
-      .find(Array.isArray);
+    const first = (vectors: unknown) => (Array.isArray(vectors) ? vectors[0] : undefined);
+    const float = first(byType.float);
+    const base64 = first(byType.base64);
+    const decoded = typeof base64 === "string" ? decodeFloat32Base64(base64) : null;
+    const vector = Array.isArray(float)
+      ? float
+      : (decoded ?? Object.values(byType).map(first).find(Array.isArray));
     if (vector) return { embedding: vector as number[] };
   }
 
