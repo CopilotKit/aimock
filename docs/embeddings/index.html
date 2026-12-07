@@ -70,6 +70,11 @@
               <td>/v1/embeddings</td>
               <td>JSON</td>
             </tr>
+            <tr>
+              <td>POST</td>
+              <td>/v2/embed</td>
+              <td>JSON (Cohere, see <a href="#cohere-embedding-types">below</a>)</td>
+            </tr>
           </tbody>
         </table>
 
@@ -117,6 +122,7 @@
           empty outer array (<code>[]</code>) produces an empty data list. These forms remain
           accepted with an explicit model, alongside string batches and token arrays.
         </p>
+        <h2 id="cohere-embedding-types">Cohere Embedding Types</h2>
         <p>
           For Cohere embedding output, <code>embedding_types</code> must be an array of strings.
           Omitted, <code>null</code>, and empty-array values retain the default float output. String
@@ -134,8 +140,42 @@
           packs one sign bit per value (1 when the value is above 0), 8 per byte, most significant
           bit first, so its length is one eighth of the float length, rounded up.
           <code>binary</code> is <code>ubinary - 128</code>. These values do not match a real
-          model's quantization. Other type names return the floats. Integer-valued fixture
-          embeddings (for example from recordings) are served unchanged for the integer types.
+          model's quantization. Other type names return the floats.
+        </p>
+        <p>
+          When every value of <code>embedding</code> is an integer (for example a recording of an
+          <code>int8</code>-only reply), the integer types serve it unchanged. An optional
+          <code>embeddingsByType</code> holds exact <code>int8</code>, <code>uint8</code>,
+          <code>binary</code> and <code>ubinary</code> vectors next to the floats; each one it holds
+          is served as is, and the other types are derived as above. <code>float</code> and
+          <code>base64</code> always come from <code>embedding</code>. Like <code>embedding</code>,
+          each entry is one vector that every text in the request gets.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            fixtures/cohere-embed.json <span class="lang-tag">json</span>
+          </div>
+          <pre><code>{
+  <span class="key">"fixtures"</span>: [
+    {
+      <span class="key">"match"</span>: { <span class="key">"inputText"</span>: <span class="str">"hello"</span> },
+      <span class="key">"response"</span>: {
+        <span class="key">"embedding"</span>: [<span class="num">0.1</span>, -<span class="num">0.5</span>, <span class="num">0.25</span>],
+        <span class="key">"embeddingsByType"</span>: { <span class="key">"int8"</span>: [<span class="num">12</span>, -<span class="num">7</span>, <span class="num">80</span>] }
+      }
+    }
+  ]
+}</code></pre>
+        </div>
+
+        <p>
+          When recording a Cohere reply, the recorder saves the first text's
+          <code>float</code> vector as <code>embedding</code>. Without <code>float</code>, it
+          decodes the <code>base64</code> string back into floats, so <code>base64</code> replays
+          the same string. With neither, it saves the first integer vector. Integer types that come
+          with <code>float</code> or <code>base64</code> are saved in <code>embeddingsByType</code>,
+          so they replay exactly. An integer-only reply records <code>embedding</code> alone.
         </p>
 
         <h2>Unit Test: Fixture-based Embedding</h2>
