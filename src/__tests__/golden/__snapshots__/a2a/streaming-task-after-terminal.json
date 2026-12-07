@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "headers": {
+    "a2a-version": "1.0",
+    "cache-control": "no-cache",
+    "content-type": "text/event-stream"
+  },
+  "frames": [
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\",\"status\":{\"state\":\"TASK_STATE_FAILED\",\"timestamp\":\"<iso-date>\"}}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\",\"status\":{\"state\":\"TASK_STATE_FAILED\",\"timestamp\":\"<iso-date>\"}},\"artifact\":{\"parts\":[{\"text\":\"Late part.\"}]}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"timestamp\":\"<iso-date>\"}}}}"
+  ]
+}

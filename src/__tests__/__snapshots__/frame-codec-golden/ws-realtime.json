@@ -503,5 +503,586 @@
       "interrupted": true,
       "interruptReason": "truncateAfterChunks"
     }
+  },
+  "loop:text-1674": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"type\":\"session.created\",\"session\":{\"id\":\"<masked>\",\"object\":\"realtime.session\",\"model\":\"gpt-4o-realtime-preview\",\"expires_at\":1767326645,\"modalities\":[\"text\"],\"instructions\":\"\",\"tools\":[],\"tool_choice\":\"auto\",\"temperature\":0.8,\"max_response_output_tokens\":\"inf\",\"audio\":{\"input\":{\"format\":null,\"noise_reduction\":null,\"transcription\":null,\"turn_detection\":null},\"output\":{\"format\":null,\"voice\":null}},\"type\":\"realtime\",\"reasoning\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.added\",\"previous_item_id\":null,\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"golden probe\"}],\"id\":\"<masked>\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"in_progress\",\"status_details\":null,\"output\":[],\"usage\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.added\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"Checkin\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 11
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"g now.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"text\":\"Checking now.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Checking now.\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Checking now.\"}],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Checking now.\"}]},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g2\",\"name\":\"get_weather\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 13
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g2\",\"delta\":\"{\\\"city\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 17
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g2\",\"delta\":\":\\\"SF\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g2\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.done\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"completed\",\"output\":[{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Checking now.\"}]},{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"SF\\\"}\"}],\"usage\":{\"total_tokens\":0,\"input_tokens\":0,\"output_tokens\":0}},\"event_id\":\"<masked>\"}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
+  },
+  "loop:args-1845": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"type\":\"session.created\",\"session\":{\"id\":\"<masked>\",\"object\":\"realtime.session\",\"model\":\"gpt-4o-realtime-preview\",\"expires_at\":1767326645,\"modalities\":[\"text\"],\"instructions\":\"\",\"tools\":[],\"tool_choice\":\"auto\",\"temperature\":0.8,\"max_response_output_tokens\":\"inf\",\"audio\":{\"input\":{\"format\":null,\"noise_reduction\":null,\"transcription\":null,\"turn_detection\":null},\"output\":{\"format\":null,\"voice\":null}},\"type\":\"realtime\",\"reasoning\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.added\",\"previous_item_id\":null,\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"golden probe\"}],\"id\":\"<masked>\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"in_progress\",\"status_details\":null,\"output\":[],\"usage\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.added\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"Two cal\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 11
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"ls.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"text\":\"Two calls.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Two calls.\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Two calls.\"}],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Two calls.\"}]},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 13
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g1\",\"delta\":\"{\\\"city\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 17
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g1\",\"delta\":\":\\\"Paris\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 19
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g1\",\"delta\":\"\\\",\\\"unit\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 23
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g1\",\"delta\":\"s\\\":\\\"c\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g1\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\",\\\"units\\\":\\\"c\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\",\\\"units\\\":\\\"c\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\",\\\"units\\\":\\\"c\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g2\",\"name\":\"get_time\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 29
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g2\",\"delta\":\"{\\\"zone\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 31
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g2\",\"delta\":\":\\\"Europ\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 37
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g2\",\"delta\":\"e/Paris\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 41
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g2\",\"delta\":\"\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g2\",\"arguments\":\"{\\\"zone\\\":\\\"Europe/Paris\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"Europe/Paris\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"Europe/Paris\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.done\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"completed\",\"output\":[{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Two calls.\"}]},{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Paris\\\",\\\"units\\\":\\\"c\\\"}\"},{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g2\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"Europe/Paris\\\"}\"}],\"usage\":{\"total_tokens\":0,\"input_tokens\":0,\"output_tokens\":0}},\"event_id\":\"<masked>\"}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
+  },
+  "loop:args-2273": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"type\":\"session.created\",\"session\":{\"id\":\"<masked>\",\"object\":\"realtime.session\",\"model\":\"gpt-4o-realtime-preview\",\"expires_at\":1767326645,\"modalities\":[\"text\"],\"instructions\":\"\",\"tools\":[],\"tool_choice\":\"auto\",\"temperature\":0.8,\"max_response_output_tokens\":\"inf\",\"audio\":{\"input\":{\"format\":null,\"noise_reduction\":null,\"transcription\":null,\"turn_detection\":null},\"output\":{\"format\":null,\"voice\":null}},\"type\":\"realtime\",\"reasoning\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.added\",\"previous_item_id\":null,\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"golden probe\"}],\"id\":\"<masked>\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"in_progress\",\"status_details\":null,\"output\":[],\"usage\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"delta\":\"{\\\"city\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 11
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"delta\":\":\\\"NYC\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"arguments\":\"{\\\"city\\\":\\\"NYC\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"NYC\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"NYC\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.done\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"completed\",\"output\":[{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"NYC\\\"}\"}],\"usage\":{\"total_tokens\":0,\"input_tokens\":0,\"output_tokens\":0}},\"event_id\":\"<masked>\"}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
+  },
+  "loop:block-text-2518": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"type\":\"session.created\",\"session\":{\"id\":\"<masked>\",\"object\":\"realtime.session\",\"model\":\"gpt-4o-realtime-preview\",\"expires_at\":1767326645,\"modalities\":[\"text\"],\"instructions\":\"\",\"tools\":[],\"tool_choice\":\"auto\",\"temperature\":0.8,\"max_response_output_tokens\":\"inf\",\"audio\":{\"input\":{\"format\":null,\"noise_reduction\":null,\"transcription\":null,\"turn_detection\":null},\"output\":{\"format\":null,\"voice\":null}},\"type\":\"realtime\",\"reasoning\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.added\",\"previous_item_id\":null,\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"golden probe\"}],\"id\":\"<masked>\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"in_progress\",\"status_details\":null,\"output\":[],\"usage\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.added\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"Lead te\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 11
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"delta\":\"xt.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"text\":\"Lead text.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Lead text.\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Lead text.\"}],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Lead text.\"}]},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 13
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g3\",\"delta\":\"{}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"call_id\":\"call_g3\",\"arguments\":\"{}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.added\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 17
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"content_index\":0,\"delta\":\"Tail te\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 19
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"content_index\":0,\"delta\":\"xt.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"content_index\":0,\"text\":\"Tail text.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Tail text.\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Tail text.\"}],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Tail text.\"}]},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.done\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"completed\",\"output\":[{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Lead text.\"}]},{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{}\"},{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Tail text.\"}]}],\"usage\":{\"total_tokens\":0,\"input_tokens\":0,\"output_tokens\":0}},\"event_id\":\"<masked>\"}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
+  },
+  "loop:block-args-2658": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"type\":\"session.created\",\"session\":{\"id\":\"<masked>\",\"object\":\"realtime.session\",\"model\":\"gpt-4o-realtime-preview\",\"expires_at\":1767326645,\"modalities\":[\"text\"],\"instructions\":\"\",\"tools\":[],\"tool_choice\":\"auto\",\"temperature\":0.8,\"max_response_output_tokens\":\"inf\",\"audio\":{\"input\":{\"format\":null,\"noise_reduction\":null,\"transcription\":null,\"turn_detection\":null},\"output\":{\"format\":null,\"voice\":null}},\"type\":\"realtime\",\"reasoning\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.added\",\"previous_item_id\":null,\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"golden probe\"}],\"id\":\"<masked>\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"in_progress\",\"status_details\":null,\"output\":[],\"usage\":null},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"delta\":\"{\\\"city\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 11
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"delta\":\":\\\"Oslo\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 13
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"delta\":\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":0,\"call_id\":\"call_g1\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":0,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.added\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 17
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"content_index\":0,\"delta\":\"Between\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 19
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"content_index\":0,\"delta\":\".\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_text.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"content_index\":0,\"text\":\"Between.\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.content_part.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":1,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"Between.\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":1,\"item\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Between.\"}],\"phase\":\"commentary\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Between.\"}]},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.added\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"in_progress\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 23
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g3\",\"delta\":\"{\\\"zone\\\"\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "timer",
+        "ms": 29
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.delta\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g3\",\"delta\":\":\\\"CET\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.function_call_arguments.done\",\"response_id\":\"<masked>\",\"item_id\":\"<masked>\",\"output_index\":2,\"call_id\":\"call_g3\",\"arguments\":\"{\\\"zone\\\":\\\"CET\\\"}\",\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.output_item.done\",\"response_id\":\"<masked>\",\"output_index\":2,\"item\":{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"CET\\\"}\",\"phase\":\"final_answer\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"conversation.item.done\",\"item\":{\"id\":\"<masked>\",\"object\":\"realtime.item\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"CET\\\"}\"},\"event_id\":\"<masked>\"}"
+      },
+      {
+        "op": "send",
+        "data": "{\"type\":\"response.done\",\"response\":{\"id\":\"<masked>\",\"object\":\"realtime.response\",\"status\":\"completed\",\"output\":[{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g1\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\"},{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Between.\"}]},{\"id\":\"<masked>\",\"type\":\"function_call\",\"status\":\"completed\",\"call_id\":\"call_g3\",\"name\":\"get_time\",\"arguments\":\"{\\\"zone\\\":\\\"CET\\\"}\"}],\"usage\":{\"total_tokens\":0,\"input_tokens\":0,\"output_tokens\":0}},\"event_id\":\"<masked>\"}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
   }
 }

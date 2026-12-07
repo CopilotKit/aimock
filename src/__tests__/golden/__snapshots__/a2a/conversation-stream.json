@@ -1,0 +1,11 @@
+{
+  "status": 200,
+  "headers": {
+    "a2a-version": "1.0",
+    "cache-control": "no-cache",
+    "content-type": "text/event-stream"
+  },
+  "frames": [
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\",\"status\":{\"state\":\"TASK_STATE_INPUT_REQUIRED\",\"message\":{\"messageId\":\"msg-<#2>\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"Which city?\"}],\"taskId\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\"},\"timestamp\":\"<iso-date>\"},\"history\":[{\"role\":\"ROLE_USER\",\"messageId\":\"user-conversation-stream\",\"parts\":[{\"text\":\"talk stream\"}],\"taskId\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\"},{\"messageId\":\"msg-<#2>\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"Which city?\"}],\"taskId\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\"}],\"artifacts\":[{\"name\":\"question\",\"parts\":[{\"data\":{\"field\":\"city\"}}]}]}}}"
+  ]
+}
