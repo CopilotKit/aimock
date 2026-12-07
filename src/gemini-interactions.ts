@@ -782,6 +782,8 @@ export function buildInteractionsContentWithToolCallsSSEEvents(
 const interactionsCodec: FrameCodec<InteractionsSSEEvent> = {
   ...sseCodec<InteractionsSSEEvent>({ done: false }),
   counts: (event) => event.event_type === "step.delta",
+  // Stream hold only: `interaction.completed` is the completion frame.
+  completes: (event) => event.event_type === "interaction.completed",
 };
 
 interface InteractionsStreamOptions {
