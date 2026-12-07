@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { StreamGate } from "./response/hold.js";
 import type {
   LiveBinding,
   LiveFailureCategory,
@@ -15,6 +16,12 @@ export interface LiveReplayOptions {
   replaySpeed: number;
   timing: "recorded" | "immediate";
   limits: Required<LiveOptions>;
+  /**
+   * Stream hold only. Gated before each replayed server event and, for the
+   * terminal event (whose send closes the session), before that close. Every
+   * server event but the terminal one is a counted frame.
+   */
+  gate?: StreamGate;
 }
 // Inspect descriptors before serialization: in-process callers must not smuggle
 // getters, cycles, prototypes, or unbounded nesting into the receive path.
@@ -183,6 +190,17 @@ export function createLiveReplay(
   const created = Date.now();
   let lastActivity = created,
     missingSince = created;
+  // Stream hold: event deadlines run from scheduleOrigin, which a release
+  // moves forward by the time held. Without a hold it always equals start.
+  let scheduleOrigin: number | undefined;
+  let held = false;
+  options.gate?.onHeldChange((isHeld, heldMs) => {
+    held = isHeld;
+    if (isHeld || scheduleOrigin === undefined) return;
+    scheduleOrigin += heldMs;
+    lastActivity = Date.now();
+    missingSince = Date.now();
+  });
   function close() {
     if (stopped) return;
     stopped = true;
@@ -225,14 +243,13 @@ export function createLiveReplay(
     if (stopped) return;
     if (timer !== undefined) clearTimeout(timer);
     const now = Date.now();
-    const deadlines = [
-      (start ?? created) + limits.maxDurationMs,
-      lastActivity + limits.idleTimeoutMs,
-    ];
-    if (cursor < tape.length && (next >= servers.length || !eligible()))
+    const deadlines = [(start ?? created) + limits.maxDurationMs];
+    // A held replay is idle on purpose: no idle or mismatch deadline.
+    if (!held) deadlines.push(lastActivity + limits.idleTimeoutMs);
+    if (!held && cursor < tape.length && (next >= servers.length || !eligible()))
       deadlines.push(missingSince + limits.mismatchTimeoutMs);
-    if (!sending && start !== undefined && next < servers.length && eligible())
-      deadlines.push(start + due());
+    if (!sending && scheduleOrigin !== undefined && next < servers.length && eligible())
+      deadlines.push(scheduleOrigin + due());
     timer = setTimeout(tick, Math.max(0, Math.min(2_147_483_647, Math.min(...deadlines) - now)));
   }
   function tick() {
@@ -241,12 +258,13 @@ export function createLiveReplay(
     const now = Date.now();
     if (
       now >= (start ?? created) + limits.maxDurationMs ||
-      now >= lastActivity + limits.idleTimeoutMs
+      (!held && now >= lastActivity + limits.idleTimeoutMs)
     ) {
       fail("timeout", "live replay deadline exceeded");
       return;
     }
     if (
+      !held &&
       cursor < tape.length &&
       (next >= servers.length || !eligible()) &&
       now >= missingSince + limits.mismatchTimeoutMs
@@ -256,10 +274,10 @@ export function createLiveReplay(
     }
     if (
       !sending &&
-      start !== undefined &&
+      scheduleOrigin !== undefined &&
       next < servers.length &&
       eligible() &&
-      now >= start + due()
+      now >= scheduleOrigin + due()
     )
       void pump();
     schedule();
@@ -269,10 +287,10 @@ export function createLiveReplay(
     try {
       while (
         !stopped &&
-        start !== undefined &&
+        scheduleOrigin !== undefined &&
         next < servers.length &&
         eligible() &&
-        Date.now() >= start + due()
+        Date.now() >= scheduleOrigin + due()
       ) {
         const index = servers[next];
         const event = structuredClone(transcript.entries[index].event);
@@ -286,7 +304,13 @@ export function createLiveReplay(
           fail("resource-limit", "live output exceeds write limit");
           break;
         }
+        const gate = options.gate;
+        // The terminal event is the replay's close: it is never counted.
+        const terminal = next === servers.length - 1;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) break;
+        if (stopped) break;
         await options.send(event);
+        if (!terminal) gate?.frameWritten();
         if (stopped) break;
         next++;
         lastActivity = Date.now();
@@ -359,6 +383,7 @@ export function createLiveReplay(
         cursor++;
       }
       start ??= Date.now();
+      scheduleOrigin ??= start;
       lastActivity = Date.now();
       missingSince = Date.now();
       schedule();

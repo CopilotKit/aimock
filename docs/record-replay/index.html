@@ -676,6 +676,44 @@ try {
           live-provider compatibility.
         </p>
 
+        <h3 id="live-stream-hold">Stream hold on replay</h3>
+        <p>
+          A Live fixture with <a href="/streaming-physics#stream-hold"><code>hold</code></a> pauses
+          the replay after <code>afterFrames</code> replayed server events, until the test releases
+          it through <a href="/control-api#streams"><code>/__aimock/streams</code></a> or
+          <code>releaseStream()</code>. Each session gets one stream record, with
+          <code>surface: "openai-live"</code> and the session&rsquo;s test id.
+        </p>
+        <ul>
+          <li>
+            Every replayed server event is a counted frame except the final
+            <code>session.closed</code>, whose send closes the session. A replay has no completion
+            frame: the final <code>session.closed</code> is treated like a trailer, and the last
+            hold point is before it. So at the clamp the client has every event but
+            <code>session.closed</code>, and the socket is still open. On release, the replay closes
+            as usual.
+          </li>
+          <li>
+            On release, the event schedule moves forward by the time held, so the gap from the
+            release to the next event is its recorded gap.
+          </li>
+          <li>
+            <code>idleTimeoutMs</code> and <code>mismatchTimeoutMs</code> do not run while the
+            replay is held, and they restart from the release. <code>maxDurationMs</code> still runs
+            from the session start.
+          </li>
+          <li>
+            A hold timeout, a reset or a shutdown fails the session: the client gets an
+            <code>aimock.error</code> with category <code>timeout</code> and the socket closes with
+            code 1008. The stream ends as <code>interrupted</code> with <code>hold timeout</code> or
+            <code>hold aborted</code>.
+          </li>
+          <li>
+            A response function that returns a reply that cannot stream fails the session with the
+            usual <code>protocol-divergence</code> failure.
+          </li>
+        </ul>
+
         <h3>Test Cleanup</h3>
         <p>
           Always close client sockets and await <code>mock.stop()</code> in a

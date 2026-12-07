@@ -378,5 +378,30 @@
       "interrupted": null,
       "interruptReason": null
     }
+  },
+  "loop:misbehavior-empty-response-644": {
+    "log": [
+      {
+        "op": "send",
+        "data": "{\"setupComplete\":{}}"
+      },
+      {
+        "op": "timer",
+        "ms": 7
+      },
+      {
+        "op": "send",
+        "data": "{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"text\":\"\"}]}}}"
+      },
+      {
+        "op": "send",
+        "data": "{\"serverContent\":{\"turnComplete\":true}}"
+      }
+    ],
+    "journal": {
+      "status": 200,
+      "interrupted": null,
+      "interruptReason": null
+    }
   }
 }

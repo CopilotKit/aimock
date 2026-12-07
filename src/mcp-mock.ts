@@ -1,5 +1,11 @@
 import * as http from "node:http";
-import type { McpFakeSource, McpRecordConfig, Mountable } from "./types.js";
+import type {
+  McpFakeSource,
+  McpRecordConfig,
+  Mountable,
+  StreamFilter,
+  StreamInfo,
+} from "./types.js";
 import type { Journal } from "./journal.js";
 import type { MetricsRegistry } from "./metrics.js";
 import type { Logger } from "./logger.js";
@@ -37,6 +43,8 @@ import { build, fixed, msg, plainText, quote } from "./message-text.js";
 import { flattenHeaders, readBody } from "./helpers.js";
 import { McpRecorder, mcpRecordEnv, type RecorderHost } from "./mcp-recorder.js";
 import { validateSecretValues } from "./record-sanitize.js";
+import { StreamHoldControls, StreamHoldRegistry, handleStreamControl } from "./response/hold.js";
+import { markInterrupted } from "./response/lifecycle.js";
 
 export class MCPMock implements Mountable {
   private tools: Map<
@@ -74,6 +82,15 @@ export class MCPMock implements Mountable {
   private recorder: McpRecorder | null = null;
   private options: MCPMockOptions;
   private requestHandler: ReturnType<typeof createMCPRequestHandler>;
+  /**
+   * Stream hold (spec 4.5): the mock's own registry until a host hands it
+   * its own through `setStreamHoldRegistry`.
+   */
+  private streamHoldRegistry = new StreamHoldRegistry();
+  private ownsRegistry = true;
+  /** Whether `start()` or a host bound the registry (`holdRegistry()`). */
+  private holdRegistryBound = false;
+  private readonly holdControls = new StreamHoldControls(() => this.streamHoldRegistry);
 
   constructor(options?: MCPMockOptions) {
     this.options = options ?? {};
@@ -345,12 +362,68 @@ export class MCPMock implements Mountable {
     this.registry = registry;
   }
 
+  /** Use the host's stream hold registry, so held calls are listed on the host. */
+  setStreamHoldRegistry(registry: StreamHoldRegistry): void {
+    this.streamHoldRegistry = registry;
+    this.ownsRegistry = false;
+    this.holdRegistryBound = true;
+  }
+
+  // ---- Stream hold ----
+
+  /** Snapshots of the held fake calls (on the host's registry when mounted), oldest first. */
+  streams(filter?: StreamFilter): StreamInfo[] {
+    return this.holdControls.streams(filter);
+  }
+
+  /**
+   * Resolve with the first matching stream that is held, at once if one
+   * already is. `filter.state` is ignored. Rejects when `timeoutMs` (default
+   * 5000) passes, when `filter.id` names a stream that finished, or on a
+   * reset or shutdown.
+   */
+  waitForHeld(filter?: StreamFilter & { timeoutMs?: number }): Promise<StreamInfo> {
+    return this.holdControls.waitForHeld(filter);
+  }
+
+  /**
+   * Release a held stream by `frames` more counted frames, or `all` of the
+   * rest. Throws an `Error` whose `code` is `unknown_stream`, `not_held` or
+   * `finished`, as the HTTP route answers 404, 409 or 410.
+   */
+  releaseStream(id: string, release: { frames: number } | { all: true }): StreamInfo {
+    return this.holdControls.releaseStream(id, release);
+  }
+
+  /** @internal The stream hold registry in use: the mock's own, or the host's when mounted. */
+  holdRegistry(): StreamHoldRegistry | undefined {
+    return this.holdRegistryBound ? this.streamHoldRegistry : undefined;
+  }
+
+  /**
+   * Abort this mock's held streams: all of its own registry, or only its
+   * records on a host's. With `forget` (reset), its own registry then
+   * forgets every record, as LLMock's reset does; stop keeps them, as
+   * LLMock's stop does. A host's records are never forgotten here.
+   */
+  private abortHolds(forget: boolean): void {
+    if (this.ownsRegistry) {
+      this.streamHoldRegistry.abortAll();
+      if (forget) this.streamHoldRegistry.clear();
+    } else {
+      this.streamHoldRegistry.abortOwnedBy(this);
+    }
+  }
+
   // ---- Standalone mode ----
 
   async start(): Promise<string> {
     if (this.server) {
       throw new Error("Server already started");
     }
+    // Each standalone run gets a new registry, as each LLMock server does.
+    if (this.ownsRegistry) this.streamHoldRegistry = new StreamHoldRegistry();
+    this.holdRegistryBound = true;
 
     const host = this.options.host ?? "127.0.0.1";
     const port = this.options.port ?? 0;
@@ -361,26 +434,13 @@ export class MCPMock implements Mountable {
       // path is 405 (`Allow: POST, DELETE`) and journaled, so the SDK's
       // optional GET SSE stream is declined, not mishandled.
       const srv = http.createServer((req, res) => {
-        // AM1 (b): in record mode the recorder takes every request first. A
-        // standalone server serves every path as its root, so every request
-        // maps to the upstream endpoint itself (review r2 N3).
-        if (this.recorder) {
-          this.recorder.handle(req, res, "/", "/").catch((err: unknown) => {
-            console.error("MCPMock request error:", err);
-            if (!res.writableEnded) res.end();
-          });
+        // Spec 4.5: the standalone server answers the stream hold routes.
+        const pathname = new URL(req.url ?? "/", "http://mcp.invalid").pathname;
+        if (pathname === "/__aimock/streams" || pathname.startsWith("/__aimock/streams/")) {
+          this.serveStreamControl(req, res, pathname.slice("/__aimock".length));
           return;
         }
-        if (req.method === "GET") {
-          this.answerMethodNotAllowed(req, res);
-          return;
-        }
-        // serve() catches the request's own errors; this is only a logger
-        // that threw while reporting one.
-        this.serve(req, res, "/", true).catch((err: unknown) => {
-          console.error("MCPMock request error:", err);
-          if (!res.writableEnded) res.end();
-        });
+        this.serveStandalone(req, res).catch((err: unknown) => failStandaloneRequest(res, err));
       });
 
       srv.listen(port, host, () => {
@@ -403,9 +463,50 @@ export class MCPMock implements Mountable {
     }
     const srv = this.server;
     this.server = null;
+    this.abortHolds(false);
+    // Close its own registry so a later waitForHeld fails at once; a host's stays open.
+    if (this.ownsRegistry) this.streamHoldRegistry.close();
     await new Promise<void>((resolve, reject) => {
       srv.close((err) => (err ? reject(err) : resolve()));
     });
+  }
+
+  /**
+   * One standalone request that is not a stream hold route. AM1 (b): in
+   * record mode the recorder takes it first; a standalone server serves
+   * every path as its root, so every request maps to the upstream endpoint
+   * itself (review r2 N3). Else a GET is 405 (B1), and any other method is
+   * served; serve() catches the request's own errors.
+   */
+  private async serveStandalone(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    if (this.recorder) {
+      await this.recorder.handle(req, res, "/", "/");
+      return;
+    }
+    if (req.method === "GET") {
+      this.answerMethodNotAllowed(req, res);
+      return;
+    }
+    await this.serve(req, res, "/", true);
+  }
+
+  /**
+   * A stream hold route on the standalone server; a request it does not
+   * handle is served as any other standalone request, as before.
+   */
+  private serveStreamControl(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    subPath: string,
+  ): void {
+    handleStreamControl(req, res, subPath, this.streamHoldRegistry)
+      .then((handled) => {
+        if (!handled) return this.serveStandalone(req, res);
+      })
+      .catch((err: unknown) => failStandaloneRequest(res, err));
   }
 
   // ---- Inspection ----
@@ -420,6 +521,7 @@ export class MCPMock implements Mountable {
   }
 
   reset(): this {
+    this.abortHolds(true);
     this.tools.clear();
     this.resources.clear();
     this.prompts.clear();
@@ -451,7 +553,7 @@ export class MCPMock implements Mountable {
       : [{ body: null, mcpFake: null, error: null }];
     for (const message of messages) {
       const failed = message.error ?? error;
-      this.journal.add({
+      const entry = this.journal.add({
         method: req.method ?? "POST",
         path: req.url ?? "/",
         headers: flattenHeaders(req.headers),
@@ -470,6 +572,12 @@ export class MCPMock implements Mountable {
           ...(failed !== undefined && failed !== null ? { error: failed } : {}),
         },
       });
+      // Spec 5.4: a held answer's entry carries its stream, and its reason when cut.
+      const held = record?.held;
+      if (held) {
+        held.record.setJournalId(entry.id);
+        if (held.interrupted) markInterrupted(entry, held.reason);
+      }
     }
   }
 
@@ -566,6 +674,8 @@ export class MCPMock implements Mountable {
       onSessionClosed: (sessionId) => void this.decodeWarned.delete(sessionId),
       onUnfaked: (evt) => this.logUnfaked(evt),
       replaySpeed: () => this.replaySpeed,
+      holdRegistry: () => this.streamHoldRegistry,
+      holdOwner: this,
     };
     return createMCPRequestHandler(state);
   }
@@ -577,6 +687,20 @@ function toReportEvent(evt: McpFakeEvent): McpFakeReportEventInput {
   return evt.kind === "answered"
     ? { ...base, outcome: "answered", entryId: evt.entryId }
     : { ...base, outcome: evt.kind, code: evt.code };
+}
+
+/**
+ * A standalone request whose handling threw: log it, and answer 500 when
+ * nothing was sent yet, else end what was sent.
+ */
+function failStandaloneRequest(res: http.ServerResponse, err: unknown): void {
+  console.error("MCPMock request error:", err);
+  if (!res.headersSent) {
+    res.writeHead(500);
+    res.end("Internal server error");
+  } else if (!res.writableEnded) {
+    res.end();
+  }
 }
 
 /** B1: the only methods the mounted mount root serves; every other one is 405. */

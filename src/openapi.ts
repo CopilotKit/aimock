@@ -60,6 +60,35 @@ function pathParams(openApiPath: string): Record<string, unknown>[] {
   return params;
 }
 
+/** The stream hold enums, shared by the schemas and the query params. */
+const STREAM_STATE_VALUES = ["streaming", "held", "completed", "interrupted"] as const;
+const STREAM_SURFACE_VALUES = [
+  "openai-chat",
+  "openai-responses",
+  "openai-responses-ws",
+  "anthropic-messages",
+  "gemini",
+  "gemini-interactions",
+  "bedrock-invoke",
+  "bedrock-converse",
+  "cohere",
+  "ollama",
+  "transcription",
+  "raw",
+  "openai-realtime",
+  "gemini-live",
+  "openai-live",
+  "a2a",
+  "mcp",
+] as const;
+
+/** Descriptions of the statuses an operation lists in `errorResponses`. */
+const ERROR_STATUS_DESCRIPTIONS: Record<string, string> = {
+  "404": "Unknown stream",
+  "409": "Stream is not held",
+  "410": "Stream already finished",
+};
+
 const COMPONENTS: Record<string, unknown> = {
   ChatCompletionRequest: {
     type: "object",
@@ -2426,6 +2455,71 @@ const COMPONENTS: Record<string, unknown> = {
     required: ["error"],
     properties: { error: { type: "string" } },
   },
+  StreamRecord: {
+    type: "object",
+    description: "One stream that has a hold (stream hold).",
+    required: [
+      "id",
+      "journalId",
+      "surface",
+      "testId",
+      "method",
+      "path",
+      "state",
+      "framesSent",
+      "totalFrames",
+      "holdCount",
+      "heldSince",
+      "timeoutMs",
+    ],
+    properties: {
+      id: { type: "string" },
+      journalId: { type: ["string", "null"] },
+      surface: { type: "string", enum: [...STREAM_SURFACE_VALUES] },
+      testId: { type: "string" },
+      method: { type: "string" },
+      path: { type: "string" },
+      state: { type: "string", enum: [...STREAM_STATE_VALUES] },
+      framesSent: { type: "integer" },
+      totalFrames: { type: "integer" },
+      holdCount: { type: "integer" },
+      heldSince: { type: ["integer", "null"] },
+      timeoutMs: { type: "integer" },
+      interruptReason: { type: "string" },
+    },
+  },
+  StreamsListResponse: {
+    type: "object",
+    required: ["streams"],
+    properties: {
+      streams: { type: "array", items: { $ref: "#/components/schemas/StreamRecord" } },
+    },
+  },
+  StreamReleaseRequest: {
+    type: "object",
+    description: "Exactly one of `frames` or `all`.",
+    properties: {
+      frames: { type: "integer", minimum: 1, maximum: 1000000 },
+      all: { type: "boolean", enum: [true] },
+    },
+  },
+  StreamReleaseResponse: {
+    type: "object",
+    required: ["released", "stream"],
+    properties: {
+      released: { oneOf: [{ type: "integer" }, { type: "string", enum: ["all"] }] },
+      stream: { $ref: "#/components/schemas/StreamRecord" },
+    },
+  },
+  StreamErrorResponse: {
+    type: "object",
+    required: ["error"],
+    properties: {
+      error: { type: "string" },
+      code: { type: "string", enum: ["unknown_stream", "not_held", "finished"] },
+      stream: { $ref: "#/components/schemas/StreamRecord" },
+    },
+  },
   FixtureValidationErrorResponse: {
     type: "object",
     required: ["error"],
@@ -2476,6 +2570,11 @@ interface OperationSchemas {
   /** Schema for this operation's 400 response; provider errors remain the default. */
   invalidRequest?: string;
   query?: QueryParam[];
+  /**
+   * Error statuses → schema names. When set, these replace the default 404
+   * "No fixture match"; the 400 (`invalidRequest`) is still written.
+   */
+  errorResponses?: Record<string, string>;
 }
 
 const JSON = "application/json";
@@ -2913,6 +3012,51 @@ const SCHEMA_REFS: Record<string, OperationSchemas> = {
   },
   "GET /__aimock/openapi.json": { response: "OpenApiDocument" },
   "GET /__aimock/routes": { response: "RoutesListResponse" },
+  "GET /__aimock/streams": {
+    response: "StreamsListResponse",
+    invalidRequest: "ControlErrorResponse",
+    errorResponses: {},
+    query: [
+      {
+        name: "testId",
+        description: "Only this test's streams (also X-Test-Id; the query param wins)",
+        schema: { type: "string" },
+      },
+      {
+        name: "state",
+        description: "Only streams in this state",
+        schema: { type: "string", enum: [...STREAM_STATE_VALUES] },
+      },
+      { name: "id", description: "One stream", schema: { type: "string" } },
+      {
+        name: "surface",
+        description: "Only streams on this surface",
+        schema: { type: "string", enum: [...STREAM_SURFACE_VALUES] },
+      },
+      {
+        name: "waitMs",
+        description: "Long poll: wait up to this long for a match",
+        schema: { type: "integer", minimum: 0, maximum: 30000 },
+      },
+    ],
+  },
+  "POST /__aimock/streams/{id}/release": {
+    request: "StreamReleaseRequest",
+    response: "StreamReleaseResponse",
+    invalidRequest: "ControlErrorResponse",
+    errorResponses: {
+      "404": "StreamErrorResponse",
+      "409": "StreamErrorResponse",
+      "410": "StreamErrorResponse",
+    },
+    query: [
+      {
+        name: "testId",
+        description: "Only this test's streams (also X-Test-Id; the query param wins)",
+        schema: { type: "string" },
+      },
+    ],
+  },
 };
 
 function operationFor(
@@ -2997,12 +3141,24 @@ function operationFor(
               },
             },
           },
-          "404": {
-            description: "No fixture match",
-            content: {
-              [JSON]: { schema: { $ref: "#/components/schemas/ErrorResponse" } },
-            },
-          },
+          ...(refs?.errorResponses === undefined
+            ? {
+                "404": {
+                  description: "No fixture match",
+                  content: {
+                    [JSON]: { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+                  },
+                },
+              }
+            : Object.fromEntries(
+                Object.entries(refs.errorResponses).map(([status, schema]) => [
+                  status,
+                  {
+                    description: ERROR_STATUS_DESCRIPTIONS[status] ?? "Error",
+                    content: { [JSON]: { schema: { $ref: `#/components/schemas/${schema}` } } },
+                  },
+                ]),
+              )),
         }
       : undefined),
   };

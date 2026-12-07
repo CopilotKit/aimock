@@ -10,6 +10,7 @@ import type {
   AimockPolicy,
   ApiKeyAuthConfig,
   ChaosConfig,
+  FixtureHold,
   McpRecordConfig,
   MisbehaviorConfig,
   MisbehaviorFaultId,
@@ -33,6 +34,7 @@ import type { QueryResult } from "./vector-types.js";
 import { Logger } from "./logger.js";
 import { wireMcpRecording } from "./mcp-recorder.js";
 import { assignPolicyEntry, parsePolicy, parsePolicyEntry } from "./response/policy.js";
+import { validateHold } from "./response/hold.js";
 
 export interface MCPConfigTool extends MCPToolDefinition {
   result?: string;
@@ -69,6 +71,11 @@ export interface A2AConfigPattern {
   delayMs?: number;
 }
 
+/** A streaming task pattern, which may also hold its stream. */
+export interface A2AConfigStreamingPattern extends A2AConfigPattern {
+  hold?: FixtureHold;
+}
+
 export interface A2AConfigAgent extends A2AAgentDefinition {
   conversations?: Array<{
     turns: Array<Omit<A2AConversationTurn, "pattern"> & { pattern: string }>;
@@ -76,7 +83,7 @@ export interface A2AConfigAgent extends A2AAgentDefinition {
   }>;
   messages?: A2AConfigPattern[];
   tasks?: A2AConfigPattern[];
-  streamingTasks?: A2AConfigPattern[];
+  streamingTasks?: A2AConfigStreamingPattern[];
 }
 
 export interface A2AConfig {
@@ -395,6 +402,41 @@ export async function startFromConfig(
     const a2a = new A2AMock();
 
     if (a2aConfig.agents) {
+      // Stream hold: an error throws a TypeError, an unknown key inside it warns.
+      const checkHold = (hold: unknown, at: string): void => {
+        const issues = validateHold(hold, at);
+        const errors = issues.filter((issue) => issue.severity === "error");
+        if (errors.length > 0) {
+          throw new TypeError(errors.map((issue) => issue.message).join("; "));
+        }
+        for (const issue of issues) logger.warn(issue.message);
+      };
+      a2aConfig.agents.forEach((agentConfig, a) => {
+        const at = `a2a.agents[${a}]`;
+        // Message and task replies never stream (spec 5.6).
+        for (const [key, patterns] of [
+          ["messages", agentConfig.messages],
+          ["tasks", agentConfig.tasks],
+        ] as const) {
+          (patterns ?? []).forEach((p, i) => {
+            if (typeof p === "object" && p !== null && "hold" in p) {
+              throw new TypeError(
+                `${at}.${key}[${i}].hold is not supported: only streamingTasks and conversation turns stream`,
+              );
+            }
+          });
+        }
+        (agentConfig.streamingTasks ?? []).forEach((s, i) => {
+          if (s.hold !== undefined) checkHold(s.hold, `${at}.streamingTasks[${i}].hold`);
+        });
+        (agentConfig.conversations ?? []).forEach((c, i) => {
+          (c.turns ?? []).forEach((t, j) => {
+            if (t.hold !== undefined) {
+              checkHold(t.hold, `${at}.conversations[${i}].turns[${j}].hold`);
+            }
+          });
+        });
+      });
       for (const agentConfig of a2aConfig.agents) {
         const { messages, tasks, streamingTasks, conversations, ...def } = agentConfig;
         a2a.registerAgent(def);
@@ -413,7 +455,13 @@ export async function startFromConfig(
 
         if (streamingTasks) {
           for (const s of streamingTasks) {
-            a2a.onStreamingTask(def.name, s.pattern, s.events ?? [], s.delayMs);
+            a2a.onStreamingTask(
+              def.name,
+              s.pattern,
+              s.events ?? [],
+              s.delayMs,
+              s.hold !== undefined ? { hold: s.hold } : undefined,
+            );
           }
         }
         for (const conversation of conversations ?? []) {
@@ -434,6 +482,14 @@ export async function startFromConfig(
   if (config.agui) {
     const aguiConfig = config.agui;
     const agui = new AGUIMock();
+
+    (aguiConfig.fixtures ?? []).forEach((f, i) => {
+      if (typeof f === "object" && f !== null && "hold" in f) {
+        throw new TypeError(
+          `agui.fixtures[${i}].hold is not supported: AG-UI does not support stream hold`,
+        );
+      }
+    });
 
     if (aguiConfig.fixtures) {
       for (const f of aguiConfig.fixtures) {

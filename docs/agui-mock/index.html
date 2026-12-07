@@ -292,6 +292,19 @@ agui.<span class="fn">enableRecording</span>({
 }</code></pre>
         </div>
 
+        <h2 id="stream-hold">Not supported: stream hold</h2>
+        <p>
+          AG-UI does not support <a href="/streaming-physics#stream-hold">stream hold</a>. Its event
+          writer has no abort signal to build a hold on. A <code>hold</code> key is rejected, never
+          ignored: <code>agui.addFixture()</code> throws
+          <code>TypeError("hold is not supported on AG-UI fixtures")</code>, and a config file with
+          <code>hold</code> on an <code>agui.fixtures[]</code> entry fails at startup with
+          <code
+            >TypeError("agui.fixtures[&lt;i&gt;].hold is not supported: AG-UI does not support
+            stream hold")</code
+          >. Use <code>delayMs</code> to pace AG-UI events instead.
+        </p>
+
         <h2>Mounting</h2>
         <p>
           AGUIMock implements <code>Mountable</code> and can be mounted at any path on an LLMock

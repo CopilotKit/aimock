@@ -191,14 +191,18 @@ const SSE_HEADERS: Record<string, string> = {
 // last frame (OpenAI chat); `done: false` writes no trailer.
 // `openRouterProcessing` writes the OpenRouter keepalive comment first. Line
 // comments, not JSDoc: see calculateTotalDelay.
+// `completes` (stream hold only) names the completion frame, for a wire whose
+// completion is a frame rather than the `[DONE]` trailer (Gemini).
 export function sseCodec<F = SSEChunk>(opts: {
   done: boolean;
   usageChunk?: SSEChunk;
   openRouterProcessing?: boolean;
+  completes?: (frame: F) => boolean;
 }): FrameCodec<F> {
   return {
     headers: SSE_HEADERS,
     ...(opts.openRouterProcessing ? { prelude: () => OPENROUTER_PROCESSING_COMMENT } : {}),
+    ...(opts.completes ? { completes: opts.completes } : {}),
     encode: (frame) => `data: ${JSON.stringify(frame)}\n\n`,
     trailer: () => {
       if (!opts.done) return [];
@@ -210,6 +214,15 @@ export function sseCodec<F = SSEChunk>(opts: {
   };
 }
 
+// Stream hold only: the completion frames of the typed SSE wires (Responses,
+// Anthropic, Cohere). Read only when a delivery has a hold.
+const TYPED_SSE_COMPLETION_TYPES: ReadonlySet<string> = new Set([
+  "response.completed",
+  "response.incomplete",
+  "message_stop",
+  "message-end",
+]);
+
 // Internal: typed SSE (`event: <type>\ndata: <json>\n\n`), used by Anthropic.
 // `terminalSentinel` writes `data: [DONE]` after the last frame, only when the
 // stream was not aborted.
@@ -219,6 +232,7 @@ export function typedSseCodec<F extends { type: string }>(opts?: {
   return {
     headers: SSE_HEADERS,
     encode: (frame) => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`,
+    completes: (frame) => TYPED_SSE_COMPLETION_TYPES.has(frame.type),
     trailer: () => (opts?.terminalSentinel ? ["data: [DONE]\n\n"] : []),
   };
 }

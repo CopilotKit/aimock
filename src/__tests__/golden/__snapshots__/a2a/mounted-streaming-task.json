@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "headers": {
+    "a2a-version": "1.0",
+    "cache-control": "no-cache",
+    "content-type": "text/event-stream",
+    "x-request-id": "req-<#0>"
+  },
+  "frames": [
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#1>\",\"contextId\":\"ctx-<#2>\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"timestamp\":\"<iso-date>\"}}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#1>\",\"contextId\":\"ctx-<#2>\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"timestamp\":\"<iso-date>\"}},\"artifact\":{\"parts\":[{\"text\":\"First part.\"}],\"name\":\"draft\"}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#1>\",\"contextId\":\"ctx-<#2>\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"timestamp\":\"<iso-date>\"}},\"artifact\":{\"parts\":[{\"text\":\" Second part.\"}],\"name\":\"draft\",\"append\":true,\"lastChunk\":true}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#1>\",\"contextId\":\"ctx-<#2>\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"timestamp\":\"<iso-date>\"}},\"artifact\":{\"parts\":[{\"data\":{\"score\":0.5,\"tags\":[\"a\",\"b\"]}}]}}}",
+    "data: {\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#1>\",\"contextId\":\"ctx-<#2>\",\"status\":{\"state\":\"TASK_STATE_COMPLETED\",\"timestamp\":\"<iso-date>\"}}}}"
+  ]
+}

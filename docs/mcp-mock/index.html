@@ -261,6 +261,14 @@ mcp.onToolCall(<span class="str">"rich-tool"</span>, () =&gt; [
               <td><code>id</code></td>
               <td>Optional name for the entry, used in errors, the journal and inspection.</td>
             </tr>
+            <tr>
+              <td><code>hold</code></td>
+              <td>
+                Optional. <code>{ afterFrames, timeoutMs? }</code>: hold the call&rsquo;s SSE answer
+                until a test releases it. Only with <code>result</code>. See
+                <a href="#stream-hold">Stream hold</a>.
+              </td>
+            </tr>
           </tbody>
         </table>
         <p>
@@ -1204,6 +1212,122 @@ mcp.onToolCall(<span class="str">"rich-tool"</span>, () =&gt; [
           <code>logging</code>, and <code>logging/setLevel</code> gets <code>-32601</code>. While
           recording, <code>logging/setLevel</code> goes to the upstream, so a call that a fake
           answers during a recording session sends no log notifications.
+        </p>
+
+        <h3 id="stream-hold">Stream hold</h3>
+        <p>
+          A call entry with <code>hold</code> pauses its answer until the test releases it. This is
+          the same <a href="/streaming-physics#stream-hold">stream hold</a> as on LLM fixtures.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            fixtures/mcp-held.json <span class="lang-tag">json</span>
+          </div>
+          <pre><code>{
+  <span class="prop">"mcpFakes"</span>: {
+    <span class="prop">"scope"</span>: <span class="str">"shared"</span>,
+    <span class="prop">"tools"</span>: [
+      {
+        <span class="prop">"name"</span>: <span class="str">"research"</span>,
+        <span class="prop">"calls"</span>: [
+          {
+            <span class="prop">"anyArgs"</span>: <span class="kw">true</span>,
+            <span class="prop">"result"</span>: <span class="str">"done"</span>,
+            <span class="prop">"notifications"</span>: [
+              { <span class="prop">"atMs"</span>: <span class="num">0</span>, <span class="prop">"method"</span>: <span class="str">"notifications/progress"</span>, <span class="prop">"params"</span>: { <span class="prop">"progressToken"</span>: <span class="str">"t"</span>, <span class="prop">"progress"</span>: <span class="num">1</span>, <span class="prop">"total"</span>: <span class="num">2</span> } },
+              { <span class="prop">"atMs"</span>: <span class="num">50</span>, <span class="prop">"method"</span>: <span class="str">"notifications/progress"</span>, <span class="prop">"params"</span>: { <span class="prop">"progressToken"</span>: <span class="str">"t"</span>, <span class="prop">"progress"</span>: <span class="num">2</span>, <span class="prop">"total"</span>: <span class="num">2</span> } }
+            ],
+            <span class="prop">"hold"</span>: { <span class="prop">"afterFrames"</span>: <span class="num">1</span> }
+          }
+        ]
+      }
+    ]
+  }
+}</code></pre>
+        </div>
+        <ul>
+          <li>
+            Each replayed notification is a counted frame. The result event is the completion frame,
+            so the last hold point is before it.
+          </li>
+          <li>
+            A held call always answers over SSE, also when it has no notifications: it then holds
+            before its result event with <code>framesSent: 0</code>.
+          </li>
+          <li>
+            On release, the recorded notification times move forward by the time held, so the gaps
+            after a release match the recording.
+          </li>
+          <li>
+            The stream&rsquo;s test id is the MCP session&rsquo;s test id: an
+            <code>X-Test-Id</code> header or query value, or the one bound at
+            <code>initialize</code>. The stream record gets its <code>journalId</code> when the call
+            is journaled, after the answer.
+          </li>
+          <li>
+            A client disconnect, hold timeout, reset or shutdown while held ends the stream as
+            <code>interrupted</code>, and the call is journaled interrupted with the reason.
+          </li>
+        </ul>
+        <p>A <code>hold</code> is never ignored. These are errors:</p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                an invalid <code>hold</code>, or <code>hold</code> together with <code>error</code>
+              </td>
+              <td>
+                load error <code>record-replay/fa-hold</code> (an error answer is not streamed)
+              </td>
+            </tr>
+            <tr>
+              <td>
+                the request&rsquo;s <code>Accept</code> does not list <code>text/event-stream</code>
+              </td>
+              <td>
+                JSON-RPC error <code>-32000</code>:
+                <code>aimock: fixture has hold, but this request is not streamed</code>
+              </td>
+            </tr>
+            <tr>
+              <td>the call is inside a JSON-RPC batch</td>
+              <td>
+                JSON-RPC error <code>-32000</code> on that message:
+                <code>aimock: fixture has hold, but a batched tools/call is not streamed</code>. The
+                other messages are answered as usual.
+              </td>
+            </tr>
+            <tr>
+              <td>the fake answers in <a href="/record-replay#mcp-recording">record mode</a></td>
+              <td>
+                JSON-RPC error <code>-32000</code>:
+                <code>aimock: fixture has hold, but record mode does not hold streams</code>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          <strong>Standalone and mounted.</strong> A standalone <code>MCPMock</code> serves
+          <a href="/control-api#streams"
+            ><code>GET /__aimock/streams</code> and
+            <code>POST /__aimock/streams/{id}/release</code></a
+          >
+          on its own server, and has <code>streams()</code>, <code>waitForHeld()</code> and
+          <code>releaseStream()</code>. Its <code>reset()</code> and <code>stop()</code> abort all
+          of its held streams. Mounted on LLMock, by <code>llmock.mount()</code>, a config file, or
+          fakes added after <code>start()</code>, it shares LLMock&rsquo;s
+          <code>/__aimock/streams</code> and the same records, and its <code>reset()</code> and
+          <code>stop()</code> abort only its own held streams.
+        </p>
+        <p>
+          <strong>Older versions.</strong> aimock 1.49 and earlier reject <code>hold</code> on a
+          fake call as an unknown key, so a fakes file with <code>hold</code> fails to load there.
         </p>
 
         <h3 id="fakes-report">Reports</h3>

@@ -227,7 +227,7 @@ function errorObjectClass(
   if (
     path === "src/mcp-recorder.ts" &&
     scope === "answerByFake" &&
-    keys === "code,data,message" &&
+    ["code,data,message", "code,message"].includes(keys) &&
     literal(outer.get("jsonrpc")) === "2.0"
   )
     return "MCP JSON-RPC envelope";
@@ -384,6 +384,12 @@ function nonObjectErrorClass(
     ["error", "error,message,rule", "details,error"].includes(keys)
   )
     return "native control API text envelope";
+  if (
+    path === "src/response/hold.ts" &&
+    ["handleStreamControl", "listStreams", "releaseStreamRoute", "callerScope"].includes(scope) &&
+    ["error", "code,error"].includes(keys)
+  )
+    return "native stream-hold control API text envelope";
   if (path === "src/server.ts" && scope === "startServer/handleUpgradeRequest" && keys === "error")
     return "native websocket handshake";
   if (
@@ -448,7 +454,7 @@ function nonObjectErrorClass(
       "createMCPRequestHandler/rejectIdentity",
       "createMCPRequestHandler/messageOf",
     ],
-    "src/mcp-recorder.ts": ["handle", "forward", "relay"],
+    "src/mcp-recorder.ts": ["handle", "forward", "relay", "journal"],
     "src/mcp-mock.ts": ["answerMethodNotAllowed", "journalRequest"],
     "src/mcp-fakes-report.ts": ["handleFakesReportRoute"],
     "src/vector-handler.ts": ["handleQdrant", "handleChromaDB"],

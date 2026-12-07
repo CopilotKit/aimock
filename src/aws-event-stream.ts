@@ -161,5 +161,7 @@ export function eventStreamCodec<F extends { eventType: string; payload: object 
       "Transfer-Encoding": "chunked",
     },
     encode: encode ?? ((event) => encodeEventStreamMessage(event.eventType, event.payload)),
+    // Stream hold only: Bedrock converse's `messageStop` is the completion frame.
+    completes: (event) => event.eventType === "messageStop",
   };
 }
