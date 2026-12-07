@@ -134,7 +134,8 @@
           packs one sign bit per value (1 when the value is above 0), 8 per byte, most significant
           bit first, so its length is one eighth of the float length, rounded up.
           <code>binary</code> is <code>ubinary - 128</code>. These values do not match a real
-          model's quantization. Other type names return the floats.
+          model's quantization. Other type names return the floats. Integer-valued fixture
+          embeddings (for example from recordings) are served unchanged for the integer types.
         </p>
 
         <h2>Unit Test: Fixture-based Embedding</h2>

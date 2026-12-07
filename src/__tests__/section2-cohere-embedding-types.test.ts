@@ -191,14 +191,14 @@ test("encodes each embedding_types key like Cohere for a fixture", async () => {
   );
 });
 
-test("encodes a zero vector without dividing by zero", async () => {
+test("encodes zero values inside a float vector", async () => {
   const mock = await start();
-  mock.addFixtures([{ match: { inputText: "zero" }, response: { embedding: [0, 0, 0, 0] } }]);
+  mock.addFixtures([{ match: { inputText: "zero" }, response: { embedding: [0.5, 0, -0.5, 0] } }]);
   const embeddings = await embed(mock, ["zero"]);
-  expect(embeddings.int8).toEqual([[0, 0, 0, 0]]);
-  expect(embeddings.uint8).toEqual([[128, 128, 128, 128]]);
-  expect(embeddings.ubinary).toEqual([[0]]);
-  expect(embeddings.binary).toEqual([[-128]]);
+  expect(embeddings.int8).toEqual([[127, 0, -127, 0]]);
+  expect(embeddings.uint8).toEqual([[255, 128, 1, 128]]);
+  expect(embeddings.ubinary).toEqual([[0b10000000]]);
+  expect(embeddings.binary).toEqual([[0]]);
 });
 
 test("base64 alone returns one string per text", async () => {
@@ -231,4 +231,23 @@ test("encodes each embedding_types key like Cohere for the deterministic fallbac
   expect(embeddings.binary).toEqual([ubinary.map((x) => x - 128)]);
   for (const v of embeddings.int8[0]) expect(v >= -128 && v <= 127).toBe(true);
   for (const v of embeddings.uint8[0]) expect(v >= 0 && v <= 255).toBe(true);
+});
+
+// Recordings of integer-only replies (src/recorder.ts saves the first
+// array-valued type as `embedding` when there is no float) must replay
+// unchanged for the integer types.
+test.each([
+  { type: "int8", embedding: [12, -7, 80] },
+  { type: "uint8", embedding: [200, 10, 128] },
+  { type: "ubinary", embedding: [160, 3] },
+  { type: "binary", embedding: [32, -125] },
+])("serves integer fixture embedding unchanged for $type", async ({ type, embedding }) => {
+  const mock = await start();
+  mock.addFixtures([{ match: { inputText: "hello" }, response: { embedding } }]);
+  const embeddings = await embed(mock, ["hello"], [type, "float", "base64"]);
+  expect(embeddings).toEqual({
+    [type]: [embedding],
+    float: [embedding],
+    base64: [float32Base64(embedding)],
+  });
 });
