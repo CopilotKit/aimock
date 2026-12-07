@@ -84,7 +84,10 @@ describe("recorder: Gemini embedContent", () => {
 });
 
 describe("recorder: Cohere v2 embed", () => {
-  const cases: Array<[string, string[], Json, number[]]> = [
+  // The optional last entry is the replayed `embeddings` when it differs
+  // from the recorded vector under every type: a float vector replays int8
+  // as round(x / maxAbs * 127).
+  const cases: Array<[string, string[], Json, number[], Json?]> = [
     ["a float vector", ["float"], { float: [[0.1, 0.2]] }, [0.1, 0.2]],
     ["an int8 vector", ["int8"], { int8: [[12, -7]] }, [12, -7]],
     [
@@ -92,10 +95,11 @@ describe("recorder: Cohere v2 embed", () => {
       ["int8", "float"],
       { int8: [[12]], float: [[0.1]] },
       [0.1],
+      { int8: [[127]], float: [[0.1]] },
     ],
     ["an empty vector", ["float"], { float: [[]] }, []],
   ];
-  for (const [name, types, embeddings, vector] of cases) {
+  for (const [name, types, embeddings, vector, replayedEmbeddings] of cases) {
     it(`records ${name} and replays it`, async () => {
       const request = cohereRequest(["hello"], types);
       const { fixtures, replayed } = await roundTrip(
@@ -108,7 +112,7 @@ describe("recorder: Cohere v2 embed", () => {
       expect(fixtures.map((f) => f.response)).toEqual([{ embedding: vector }]);
       expect(replayed.status).toBe(200);
       expect(((await replayed.json()) as Json).embeddings).toEqual(
-        Object.fromEntries(types.map((type) => [type, [vector]])),
+        replayedEmbeddings ?? Object.fromEntries(types.map((type) => [type, [vector]])),
       );
     });
   }

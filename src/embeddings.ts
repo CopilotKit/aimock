@@ -21,6 +21,7 @@ import {
   isErrorResponse,
   serializeErrorResponse,
   generateDeterministicEmbedding,
+  encodeFloat32Base64,
   buildEmbeddingResponse,
   flattenHeaders,
   getTestId,
@@ -62,12 +63,10 @@ function serializeEmbeddingBody(body: object, encodingFormat: unknown): string {
   const list = body as { data: { embedding: number[] | string }[] };
   return JSON.stringify({
     ...body,
-    data: list.data.map((item) => {
-      const embedding = item.embedding as number[];
-      const buf = Buffer.alloc(embedding.length * 4);
-      embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
-      return { ...item, embedding: buf.toString("base64") };
-    }),
+    data: list.data.map((item) => ({
+      ...item,
+      embedding: encodeFloat32Base64(item.embedding as number[]),
+    })),
   });
 }
 

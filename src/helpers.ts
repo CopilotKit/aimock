@@ -3741,6 +3741,17 @@ export function normalizeTextInput(raw: unknown): string | null {
 }
 
 /**
+ * Encode an embedding as a base64 string of little-endian float32 values.
+ * This is the wire form OpenAI (`encoding_format: "base64"`) and Cohere
+ * (`embedding_types: ["base64"]`) use for base64 embeddings.
+ */
+export function encodeFloat32Base64(embedding: number[]): string {
+  const buf = Buffer.alloc(embedding.length * 4);
+  embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
+  return buf.toString("base64");
+}
+
+/**
  * Generate a deterministic embedding vector from input text.
  * Hashes the input with SHA-256 and spreads the hash bytes across
  * the requested number of dimensions, producing values in [-1, 1].

@@ -124,6 +124,19 @@
           when aimock builds embedding output from a fixture or deterministic fallback. Error
           fixtures, strict-mode errors, and proxy responses retain their existing behavior.
         </p>
+        <p>
+          Each Cohere <code>embedding_types</code> key is derived from the float embedding (fixture
+          or deterministic fallback). <code>float</code> returns the floats.
+          <code>base64</code> returns one string per text of little-endian float32 values.
+          <code>int8</code> scales each vector by its largest absolute value:
+          <code>round(x / maxAbs * 127)</code>; a zero vector gives zeros. <code>uint8</code> is
+          <code>int8 + 128</code>. <code>ubinary</code>
+          packs one sign bit per value (1 when the value is above 0), 8 per byte, most significant
+          bit first, so its length is one eighth of the float length, rounded up.
+          <code>binary</code> is <code>ubinary - 128</code>. These values do not match a real
+          model's quantization. Other type names return the floats. Integer-valued fixture
+          embeddings (for example from recordings) are served unchanged for the integer types.
+        </p>
 
         <h2>Unit Test: Fixture-based Embedding</h2>
 
