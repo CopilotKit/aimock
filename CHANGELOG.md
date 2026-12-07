@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match
+- Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match (#672)
 
 ## [1.49.3] - 2026-12-06
 
