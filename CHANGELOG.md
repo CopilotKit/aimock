@@ -2,6 +2,10 @@
 
 ## [1.50.0] - 2026-12-07
 
+### Changed
+
+- `aimock-pytest` 0.7.9 defaults to `@copilotkit/aimock` 1.50.0
+
 ### Added
 
 - Fixture `hold: { afterFrames }` pauses a stream mid-reply until the test releases it (#680)
