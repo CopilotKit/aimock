@@ -65,20 +65,33 @@ export function fakesTarget(url: string, testId: string, opts: FakesForOptions =
   return { testId, mcpUrl: `${url}${mount}?${query.toString()}`, headers };
 }
 
+/** How long RP6 waits for the report before failing the test hook instead of hanging it. */
+const FAKES_REPORT_TIMEOUT_MS = 10_000;
+
 /** RP6: read `GET /__aimock/mcp/fakes/report` for one identity. */
 export async function fetchFakesReport(
   url: string,
   testId: string | null,
   context: string | null,
+  timeoutMs: number = FAKES_REPORT_TIMEOUT_MS,
 ): Promise<McpFakesReport> {
   const query = new URLSearchParams();
   if (testId !== null) query.set("testId", testId);
   if (context !== null) query.set("context", context);
-  const res = await fetch(`${url}/__aimock/mcp/fakes/report?${query.toString()}`);
-  if (!res.ok) {
-    throw new Error(`aimock fakes report: HTTP ${res.status} ${await res.text()}`);
+  try {
+    const res = await fetch(`${url}/__aimock/mcp/fakes/report?${query.toString()}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`aimock fakes report: HTTP ${res.status} ${await res.text()}`);
+    }
+    return (await res.json()) as McpFakesReport;
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(`aimock fakes report: no response from ${url} within ${timeoutMs}ms`);
+    }
+    throw error;
   }
-  return (await res.json()) as McpFakesReport;
 }
 
 /** One identity the report checks; `null` means none supplied. */
