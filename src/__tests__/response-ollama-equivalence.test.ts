@@ -64,7 +64,7 @@ describe("Ollama count source ownership", () => {
             ),
         ),
     );
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     const ordinaryCalls = calls.filter(
       (call) => call.arguments[0]?.getText(file) === '{ kind: "ordinary-zero" }',
     );
@@ -80,6 +80,13 @@ describe("Ollama count source ownership", () => {
     expect(applied).toBeDefined();
     expect(applied && ts.findAncestor(applied, ts.isFunctionDeclaration)?.name?.text).toBe(
       "prepareOllamaMisbehavior",
+    );
+    const fixture = calls.find((call) =>
+      call.arguments[0]?.getText(file).includes('kind: "fixture"'),
+    );
+    expect(fixture).toBeDefined();
+    expect(fixture && ts.findAncestor(fixture, ts.isFunctionDeclaration)?.name?.text).toBe(
+      "withFixtureUsage",
     );
     expect(
       nodes.filter(
@@ -213,6 +220,12 @@ async function observe(id: string, path: "chat" | "generate", stream: boolean, a
     expect(final?.prompt_eval_count).toBe(Math.max(1, Math.ceil(id.length / 4)));
     expect(final?.eval_count).toBeGreaterThan(0);
     expect(final?.eval_count).not.toBe(fixtureCounts.completion_tokens);
+  } else if (id.endsWith("-supplied")) {
+    // #686: fixture usage maps prompt_tokens/completion_tokens onto the counts.
+    expect(final).toMatchObject({
+      prompt_eval_count: fixtureCounts.prompt_tokens,
+      eval_count: fixtureCounts.completion_tokens,
+    });
   } else {
     expect(final).toMatchObject({ prompt_eval_count: 0, eval_count: 0 });
   }
@@ -233,11 +246,11 @@ async function observe(id: string, path: "chat" | "generate", stream: boolean, a
 
 describe("Ollama real HTTP equivalence", () => {
   for (const stream of [false, true]) {
-    it.each(ordinaryCases)(`chat stream=${stream} $id ignores fixture counts`, async ({ id }) => {
+    it.each(ordinaryCases)(`chat stream=${stream} $id serves fixture counts`, async ({ id }) => {
       await observe(id, "chat", stream);
     });
     it.each(Object.keys(usages))(
-      `generate stream=${stream} text-%s ignores fixture counts`,
+      `generate stream=${stream} text-%s serves fixture counts`,
       async (usageId) => {
         await observe(`text-${usageId}`, "generate", stream);
       },
