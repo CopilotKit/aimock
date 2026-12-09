@@ -183,6 +183,8 @@ interface Exchange {
   recordSkipped?: string;
   mcpFake?: JournalEntry["response"]["mcpFake"];
   proxied: boolean;
+  /** Why the call failed before it was answered (a held fake, spec 5.6). */
+  error?: string;
   /** X-AIMock-Record-Error text, when the response is not yet sent. */
   recordError?: string;
 }
@@ -392,20 +394,33 @@ export class McpRecorder {
     const event = { identity, tool: name, mount: x.mount, args };
     let claim: McpFakeClaim;
     try {
-      claim = this.host.fakes.claim(name, args, identity);
+      // Record mode does not hold, so an entry with a hold stays unclaimed.
+      claim = this.host.fakes.claim(name, args, identity, { keepHeld: true });
     } catch {
       // A claim that throws is an aimock defect: forward, never guess.
       return false;
     }
     if (claim.kind === "answer") {
+      if (claim.entry.hold !== undefined) {
+        // Spec 5.6: a hold is never ignored. Record mode does not hold, so
+        // the call fails loudly before it is answered: journaled with the
+        // error, and the entry is left unclaimed.
+        x.error = "aimock: fixture has hold, but record mode does not hold streams";
+        x.res.writeHead(200, { "Content-Type": "application/json" });
+        x.res.end(
+          JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: x.error } }),
+        );
+        return true;
+      }
       x.mcpFake = { id: claim.entry.id, outcome: "answered" };
       this.host.onFakeEvent({ ...event, kind: "answered", entryId: claim.entry.id });
+      const replay = this.host.fakes.replayOf(claim.entry.id);
       await writeFakeToolAnswer(
         x.req,
         x.res,
         id,
         claim.result,
-        this.host.fakes.replayOf(claim.entry.id),
+        replay,
         params,
         this.host.replaySpeed(),
         null,
@@ -1170,6 +1185,7 @@ export class McpRecorder {
         ...(x.proxied ? { source: "proxy" as const } : {}),
         ...(x.recordSkipped !== undefined ? { recordSkipped: x.recordSkipped } : {}),
         ...(x.mcpFake ? { mcpFake: x.mcpFake } : {}),
+        ...(x.error !== undefined ? { error: x.error } : {}),
       },
     });
   }

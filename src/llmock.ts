@@ -20,6 +20,8 @@ import type {
   Mountable,
   RecordConfig,
   ResponseFactory,
+  StreamFilter,
+  StreamInfo,
   TranscriptionResponse,
   VideoResponse,
   VoiceDesignResponse,
@@ -44,6 +46,8 @@ import {
   markFixtureResponsesToolsExtended,
   markFixtureMisbehaviorEnabled,
   MisbehaviorConfigError,
+  holdStreamIssues,
+  holdValueIssues,
 } from "./fixture-loader.js";
 import {
   loadFixtureFileWithServices,
@@ -62,6 +66,7 @@ import { imageResponseToFalJson, videoResponseToFalJson } from "./fal.js";
 import { voiceDesignToJson } from "./elevenlabs-voice.js";
 import { Logger } from "./logger.js";
 import { parsePolicy } from "./response/policy.js";
+import { hostHoldRegistry, StreamHoldControls, type StreamHoldRegistry } from "./response/hold.js";
 
 import {
   getFixtureMisbehaviorPosition,
@@ -90,6 +95,9 @@ export class LLMock {
   private serverInstance: ServerInstance | null = null;
   private options: MockServerOptions;
   private readonly resolvedInboundAuth?: ResolvedInboundAuth;
+  /** The stream hold registry of the last server started (kept after `stop()`). */
+  private streamHoldRegistry: StreamHoldRegistry | undefined;
+  private readonly holdControls = new StreamHoldControls(() => this.streamHoldRegistry);
 
   constructor(options?: MockServerOptions, resolvedInboundAuth?: ResolvedInboundAuth) {
     // Only this LLMock's server reads its array, so fixtures it makes may be marked in place.
@@ -114,6 +122,10 @@ export class LLMock {
   // ---- Fixture management ----
 
   private normalizeFixture(fixture: Fixture): Fixture {
+    // Spec 5.6: an invalid hold, or one that can never apply, is rejected at
+    // add time, never ignored.
+    const holdIssues = [...holdValueIssues(fixture), ...holdStreamIssues(fixture)];
+    if (holdIssues.length > 0) throw new TypeError(holdIssues.join("; "));
     const misbehaviorEnabled = this.misbehaviorEnabled;
     // A fixture loaded from a file holds its `misbehavior` key until enabled.
     if (misbehaviorEnabled) enableHeldFixtureMisbehavior(fixture);
@@ -266,6 +278,7 @@ export class LLMock {
           ...(registry ? { registry } : {}),
           logger,
           replaySpeed: server.defaults.replaySpeed,
+          streamHoldRegistry: hostHoldRegistry(server.defaults),
         },
         logger,
       );
@@ -601,6 +614,7 @@ export class LLMock {
     // immediately so late mounts behave identically to pre-start mounts.
     if (this.serverInstance) {
       if (handler.setJournal) handler.setJournal(this.serverInstance.journal);
+      handler.setStreamHoldRegistry?.(hostHoldRegistry(this.serverInstance.defaults));
       if (handler.setBaseUrl) handler.setBaseUrl(this.serverInstance.url + path);
       const registry = this.serverInstance.defaults.registry;
       if (registry && handler.setRegistry) handler.setRegistry(registry);
@@ -784,12 +798,47 @@ export class LLMock {
           serviceFixtures,
         )
       : createServer(this.fixtures, this.options, this.mounts, serviceFixtures));
+    this.streamHoldRegistry = hostHoldRegistry(this.serverInstance.defaults);
     const countIdentity = (fixture: Fixture) => this.fixtureCountOrigins.get(fixture) ?? fixture;
     this.serverInstance.journal.configureFixtureCountIdentity(countIdentity);
     // The server holds the buffered fakes now (W2). A start that rejects took
     // its hand-off back, so the buffer is kept for a retry.
     this.mcpFakeBuffer.length = 0;
     return this.serverInstance.url;
+  }
+
+  // ---- Stream hold ----
+
+  /** Snapshots of the streams that have a hold, oldest first. `[]` before `start()`. */
+  streams(filter?: StreamFilter): StreamInfo[] {
+    return this.holdControls.streams(filter);
+  }
+
+  /**
+   * Resolve with the first matching stream that is held, at once if one
+   * already is. `filter.state` is ignored. Rejects when `timeoutMs` (default
+   * 5000) passes, when `filter.id` names a stream that finished, on a reset or
+   * shutdown, and before `start()`.
+   */
+  waitForHeld(filter?: StreamFilter & { timeoutMs?: number }): Promise<StreamInfo> {
+    return this.holdControls.waitForHeld(filter);
+  }
+
+  /**
+   * Release a held stream by `frames` more counted frames, or `all` of the
+   * rest. Throws an `Error` whose `code` is `unknown_stream`, `not_held` or
+   * `finished`, as the HTTP route answers 404, 409 or 410.
+   */
+  releaseStream(id: string, release: { frames: number } | { all: true }): StreamInfo {
+    return this.holdControls.releaseStream(id, release);
+  }
+
+  /**
+   * @internal The stream hold registry of the running server, or of the last
+   * one stopped; `undefined` before the first `start()`.
+   */
+  holdRegistry(): StreamHoldRegistry | undefined {
+    return this.streamHoldRegistry;
   }
 
   closeLiveSessions(testId?: string): this {

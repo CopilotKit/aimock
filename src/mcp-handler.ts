@@ -13,6 +13,7 @@ import type {
 import type { McpFakeClaim, McpFakeStore } from "./mcp-fakes.js";
 import {
   MCP_FAKE_ERROR_CODES,
+  type FixtureHold,
   type McpFakeErrorCode,
   type McpFakeIdentity,
   type McpFakeNotification,
@@ -20,6 +21,9 @@ import {
 } from "./types.js";
 import { decodeMcpHeaderValue, resolveMcpIdentity, type McpIdentityResolution } from "./helpers.js";
 import { Message, build, fixed, jsonText, msg, plainText, quote } from "./message-text.js";
+import { DEFAULT_TEST_ID } from "./constants.js";
+import type { HoldRecord, StreamHoldRegistry } from "./response/hold.js";
+import { httpLifecycle } from "./response/lifecycle.js";
 
 /**
  * `data.aimock.code` of a `tools/call` whose fake claim threw: an aimock
@@ -95,7 +99,27 @@ export interface MCPMessageRecord {
 export interface MCPRequestRecord {
   identity: McpFakeIdentity | null;
   messages: MCPMessageRecord[];
+  /** The stream hold of a held fake answer: the journal entry gets its id and, if cut, its reason. */
+  held?: HeldAnswer;
 }
+
+/** How a held fake answer ended (spec 5.4): the record, and the reason when it was cut. */
+export interface HeldAnswer {
+  record: HoldRecord;
+  interrupted: boolean;
+  reason: string | undefined;
+}
+
+/** Where a fake answer registers its stream hold, and the test id it is listed under. */
+export interface FakeHoldContext {
+  registry: StreamHoldRegistry;
+  owner: object;
+  testId: string;
+}
+
+/** A request for a fake with `hold` that cannot stream (spec 5.6). */
+const HOLD_NOT_STREAMED = "aimock: fixture has hold, but this request is not streamed";
+const HOLD_BATCHED = "aimock: fixture has hold, but a batched tools/call is not streamed";
 
 /** An empty record, for the caller to pass in and read even if the handler throws. */
 export function newMCPRequestRecord(): MCPRequestRecord {
@@ -138,6 +162,10 @@ export interface MCPState {
   }): void;
   /** T1: the replay speed recorded timing plays at (`value / speed`). */
   replaySpeed(): number;
+  /** The stream hold registry held fake answers register in (the host's when mounted). */
+  holdRegistry(): StreamHoldRegistry;
+  /** The owner tag of this mount's hold records (`abortOwnedBy`). */
+  holdOwner: object;
 }
 
 /**
@@ -214,6 +242,8 @@ interface FakeRequestContext {
    */
   notifications: boolean[];
   calls: CallOutcome[];
+  /** True when the request body is a JSON-RPC batch. */
+  batch?: boolean;
   /**
    * Set by the outer handler for a single `tools/call` it already claimed
    * (MR15 interception), so the method does not claim twice: `reply` is the
@@ -339,7 +369,9 @@ export function createMCPRequestHandler(state: MCPState) {
 
   /**
    * Spec 10 steps 1-2 for `tools/call`: a fake answer or fake failure, or
-   * `null` to fall through to today's behavior (step 3).
+   * `null` to fall through to today's behavior (step 3). `canStream` is
+   * whether a held answer can be streamed for this call; when not, an
+   * entry with a hold fails the call (spec 5.6) and stays unclaimed.
    */
   const callFake = (
     ctx: FakeRequestContext,
@@ -347,11 +379,12 @@ export function createMCPRequestHandler(state: MCPState) {
     tool: string,
     args: unknown,
     id: string | number,
+    canStream: boolean,
   ): ReturnType<typeof jsonRpcResult> | ReturnType<typeof jsonRpcError> | null => {
     const event = { identity: ctx.identity, tool, mount: ctx.mount, args };
     let claim: McpFakeClaim;
     try {
-      claim = state.fakes.claim(tool, args, ctx.identity);
+      claim = state.fakes.claim(tool, args, ctx.identity, { keepHeld: !canStream });
     } catch (err) {
       // A validated entry whose result cannot be built or sent: an aimock
       // defect. Fail loud on every side channel, never a generic -32603.
@@ -378,6 +411,14 @@ export function createMCPRequestHandler(state: MCPState) {
       });
     }
     if (claim.kind === "answer") {
+      if (!canStream && claim.entry.hold !== undefined) {
+        // Spec 5.6: a held answer is never sent unheld. The call fails
+        // before it is answered, as a claim that throws does: journaled
+        // with the error, and the entry is left for a call that streams.
+        const message = ctx.batch ? HOLD_BATCHED : HOLD_NOT_STREAMED;
+        outcome.error = message;
+        return jsonRpcError(id, -32000, message);
+      }
       outcome.mcpFake = { id: claim.entry.id, outcome: "answered" };
       state.onFakeEvent({ ...event, kind: "answered", entryId: claim.entry.id });
       return jsonRpcResult(id, claim.result);
@@ -532,7 +573,9 @@ export function createMCPRequestHandler(state: MCPState) {
         // after a fake failure.
         if (precomputed?.kind === "reply") return precomputed.value;
         if (ctx && !isNotification && !precomputed) {
-          const fake = callFake(ctx, outcome, name, args, id);
+          // Spec 5.6: only a single call the outer handler claimed can
+          // stream, so a held answer is never claimed here.
+          const fake = callFake(ctx, outcome, name, args, id, false);
           if (fake) return fake;
         }
         const entry = state.tools.get(name);
@@ -860,6 +903,7 @@ export function createMCPRequestHandler(state: MCPState) {
       mount,
       notifications,
       calls: [],
+      batch: Array.isArray(parsed),
     };
     contexts.set(req, ctx);
     // MR15 / T1: a single tools/call is claimed here, before the dispatcher,
@@ -871,7 +915,9 @@ export function createMCPRequestHandler(state: MCPState) {
     if (single) {
       const outcome: CallOutcome = { mcpFake: null, error: null };
       ctx.calls.push(outcome);
-      const fake = callFake(ctx, outcome, single.name, single.args, single.id);
+      // Spec 5.6: a held answer streams only when Accept lists SSE.
+      const canStream = (req.headers.accept ?? "").includes("text/event-stream");
+      const fake = callFake(ctx, outcome, single.name, single.args, single.id, canStream);
       const replay =
         fake && outcome.mcpFake?.outcome === "answered" && outcome.mcpFake.id !== null
           ? state.fakes.replayOf(outcome.mcpFake.id)
@@ -881,9 +927,10 @@ export function createMCPRequestHandler(state: MCPState) {
         "result" in fake &&
         replay &&
         (replay.notifications.length > 0 ||
-          (replay.timing === "recorded" && replay.durationMs !== undefined))
+          (replay.timing === "recorded" && replay.durationMs !== undefined) ||
+          replay.hold !== undefined)
       ) {
-        await writeFakeToolAnswer(
+        const held = await writeFakeToolAnswer(
           req,
           res,
           single.id,
@@ -893,10 +940,17 @@ export function createMCPRequestHandler(state: MCPState) {
           state.replaySpeed(),
           logLevels.get(sessionId) ?? null,
           arrivedAt,
+          {
+            registry: state.holdRegistry(),
+            owner: state.holdOwner,
+            // Spec 4.7: the test id the mount journals this call under.
+            testId: resolution.identity.testId ?? DEFAULT_TEST_ID,
+          },
         );
         record.messages = [
           { body: single.message, mcpFake: outcome.mcpFake, error: outcome.error },
         ];
+        if (held) record.held = held;
         return record;
       }
       ctx.precomputed = fake ? { kind: "reply", value: fake } : { kind: "none" };
@@ -982,6 +1036,10 @@ function replayedParams(
  * (value / speed) unless the block's timing is "immediate". `logLevel` is the
  * session's `logging/setLevel` level (C7), `arrivedAt` the `performance.now()`
  * of the request's arrival, which `atMs` and `durationMs` are measured from.
+ * With `holdCtx` and an entry that has a `hold`, the answer is always SSE and
+ * held (spec 5.1: each notification is a counted frame, the result event the
+ * completion frame); without SSE accepted it is a JSON-RPC error (spec 5.6).
+ * Resolves with how a held answer ended, else `undefined`.
  */
 export async function writeFakeToolAnswer(
   req: http.IncomingMessage,
@@ -993,7 +1051,8 @@ export async function writeFakeToolAnswer(
   speed: number,
   logLevel: string | null = null,
   arrivedAt: number = performance.now(),
-): Promise<void> {
+  holdCtx?: FakeHoldContext,
+): Promise<HeldAnswer | undefined> {
   const timed = replay !== null && replay.timing === "recorded";
   const waitUntil = (atMs: number): Promise<void> =>
     timed ? sleep(atMs / speed - (performance.now() - arrivedAt)) : Promise.resolve();
@@ -1006,25 +1065,134 @@ export async function writeFakeToolAnswer(
     });
   const accept = req.headers.accept ?? "";
   const answer = { jsonrpc: "2.0" as const, id, result };
+  const hold = holdCtx !== undefined ? replay?.hold : undefined;
+  if (hold !== undefined && holdCtx !== undefined) {
+    if (!accept.includes("text/event-stream")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(jsonRpcError(id, -32000, HOLD_NOT_STREAMED)));
+      return undefined;
+    }
+    return writeHeldFakeAnswer(req, res, answer, notifications, {
+      hold,
+      holdCtx,
+      timed,
+      speed,
+      arrivedAt,
+      durationMs: replay?.durationMs,
+    });
+  }
   if (notifications.length > 0 && accept.includes("text/event-stream")) {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
     res.flushHeaders();
     for (const n of notifications) {
       await waitUntil(n.atMs);
-      if (res.destroyed) return;
+      if (res.destroyed) return undefined;
       res.write(
         `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: n.method, params: n.params })}\n\n`,
       );
     }
     if (replay?.durationMs !== undefined) await waitUntil(replay.durationMs);
-    if (res.destroyed) return;
+    if (res.destroyed) return undefined;
     res.end(`event: message\ndata: ${JSON.stringify(answer)}\n\n`);
-    return;
+    return undefined;
   }
   if (replay?.durationMs !== undefined) await waitUntil(replay.durationMs);
-  if (res.destroyed) return;
+  if (res.destroyed) return undefined;
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(JSON.stringify(answer));
+  return undefined;
+}
+
+/**
+ * The held SSE answer of a fake (spec 5.1, 5.3, 5.4, 6.2). The same frames as
+ * the unheld SSE answer, with a gate before each notification and before the
+ * result event. The hold has its own lifecycle (client close, hold timeout,
+ * reset), and `arrivedAt` moves forward by the time spent held, so the gaps
+ * after a release match the recording.
+ */
+async function writeHeldFakeAnswer(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  answer: { jsonrpc: "2.0"; id: string | number | null; result: unknown },
+  notifications: Array<{ atMs: number; method: string; params: Record<string, unknown> }>,
+  opts: {
+    hold: FixtureHold;
+    holdCtx: FakeHoldContext;
+    timed: boolean;
+    speed: number;
+    arrivedAt: number;
+    durationMs: number | undefined;
+  },
+): Promise<HeldAnswer> {
+  const lifecycle = httpLifecycle(res, null, { streaming: true });
+  const record = opts.holdCtx.registry.register({
+    surface: "mcp",
+    testId: opts.holdCtx.testId,
+    method: req.method ?? "POST",
+    path: req.url ?? "/",
+    hold: opts.hold,
+    totalFrames: notifications.length,
+    preCompletionFrames: notifications.length,
+    hasCompletion: true,
+    owner: opts.holdCtx.owner,
+    lifecycle,
+  });
+  const gate = record.gate;
+  const signal = lifecycle.signal;
+  let origin = opts.arrivedAt;
+  gate.onHeldChange((held, heldMs) => {
+    if (!held) origin += heldMs;
+  });
+  const waitUntil = (atMs: number): Promise<void> =>
+    opts.timed
+      ? sleepUnless(atMs / opts.speed - (performance.now() - origin), signal)
+      : Promise.resolve();
+  /** Pass a gate position: false when the stream was cut (the response is destroyed). */
+  const pass = async (): Promise<boolean> => {
+    if (!signal.aborted && !res.destroyed && gate.mustWait()) await gate.wait();
+    if (!signal.aborted && !res.destroyed) return true;
+    res.destroy();
+    return false;
+  };
+  let completed = false;
+  try {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    res.flushHeaders();
+    for (const n of notifications) {
+      await waitUntil(n.atMs);
+      if (!(await pass())) break;
+      res.write(
+        `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: n.method, params: n.params })}\n\n`,
+      );
+      gate.frameWritten();
+    }
+    if (!signal.aborted && !res.destroyed) {
+      if (opts.durationMs !== undefined) await waitUntil(opts.durationMs);
+      if (await pass()) {
+        res.end(`event: message\ndata: ${JSON.stringify(answer)}\n\n`);
+        gate.completionWritten();
+        completed = true;
+      }
+    }
+  } finally {
+    record.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+    lifecycle.dispose();
+  }
+  return { record, interrupted: !completed, reason: completed ? undefined : lifecycle.reason() };
+}
+
+/** Resolve after `ms`, or as soon as `signal` aborts. */
+function sleepUnless(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
 }
 
 /** The identity header of each field whose value can fall back (H1). */

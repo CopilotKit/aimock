@@ -1049,7 +1049,10 @@ function buildGeminiAudioStreamChunks(
 
 // Gemini streams data-only SSE frames (no `event:` prefix) and sends no
 // `[DONE]` trailer.
-const GEMINI_SSE = sseCodec<GeminiResponseChunk>({ done: false });
+const GEMINI_SSE = sseCodec<GeminiResponseChunk>({
+  done: false,
+  completes: (frame) => frame.candidates?.some((c) => c.finishReason !== undefined) === true,
+});
 
 const SILENT_LOGGER = new Logger("silent");
 

@@ -113,6 +113,29 @@
           Configured patterns are strings, and conversations are registered after that agent's
           messages, tasks, and streaming tasks. Existing one-shot fixtures remain supported.
         </p>
+        <h2 id="stream-hold">Stream hold on a turn</h2>
+        <p>
+          Set <code>hold: { afterFrames: 0 }</code> on a turn to pause its streamed reply until the
+          test releases it (see <a href="/a2a-mock#stream-hold">A2A Mock: Stream hold</a>). A
+          streamed turn sends one event, and the stream always holds before it, whatever
+          <code>afterFrames</code> is. Only <code>SendStreamingMessage</code> streams: a
+          <code>SendMessage</code> that reaches a turn with <code>hold</code>, or a
+          <code>SendStreamingMessage</code> inside a JSON-RPC batch, gets JSON-RPC error
+          <code>-32000</code> with
+          <code>aimock: fixture has hold, but this request is not streamed</code>, and the task does
+          not advance. In JSON configuration, set <code>hold</code> on the turn inside
+          <code>conversations[].turns[]</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Held turn <span class="lang-tag">typescript</span></div>
+          <pre><code>a2a.onConversation("assistant", [
+  {
+    pattern: "book a trip",
+    response: { state: "TASK_STATE_COMPLETED", parts: [{ text: "Booked." }] },
+    hold: { afterFrames: 0 },
+  },
+]);</code></pre>
+        </div>
         <h2 id="retries">Recovering accepted responses</h2>
         <p>
           Pass <code>{ replayLimit: 2 }</code> as the third argument to

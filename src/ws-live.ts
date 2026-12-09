@@ -20,6 +20,13 @@ import {
   DEFAULT_MAX_PROXY_BUFFER_FRAMES,
 } from "./recorder.js";
 import { createLiveReplay } from "./live-replay.js";
+import { boundHoldRegistry, holdRegistryForWs, type HoldRecord } from "./response/hold.js";
+import {
+  AIMOCK_DISCONNECTED,
+  CLIENT_ABORTED,
+  wsLifecycle,
+  type DeliveryLifecycle,
+} from "./response/lifecycle.js";
 import type {
   LiveFailureCategory,
   LiveJson,
@@ -138,6 +145,10 @@ export function handleLiveSession(
   let recordingJournaled = false;
   let upstreamIdle: (() => void) | undefined;
   let replay: ReturnType<typeof createLiveReplay> | undefined;
+  // Stream hold: one record per session (spec 5.5).
+  let hold: { record: HoldRecord; lifecycle: DeliveryLifecycle } | undefined;
+  let replayCompleted = false;
+  let endReason: string | undefined;
   const deadline = scheduleLiveTimeout(
     () => fail("timeout", "Live session duration exceeded"),
     limits.maxDurationMs,
@@ -182,6 +193,13 @@ export function handleLiveSession(
     pendingBytes = 0;
     replay?.close();
     controller.abort();
+    if (hold) {
+      hold.record.finish(
+        replayCompleted ? "completed" : "interrupted",
+        hold.lifecycle.reason() ?? endReason ?? CLIENT_ABORTED,
+      );
+      hold.lifecycle.dispose();
+    }
     ws.removeListener("message", receive);
     ws.removeListener("close", cleanup);
     ws.removeListener("error", cleanup);
@@ -189,12 +207,14 @@ export function handleLiveSession(
   }
   function dispose() {
     if (state === "closed") return;
+    endReason ??= AIMOCK_DISCONNECTED;
     ws.close(1001, "Live session disposed");
     cleanup();
   }
   function fail(category: LiveFailureCategory, message: string) {
     if (state === "closed" || state === "closing") return;
     state = "closing";
+    endReason ??= category;
     recorder?.abort(category);
     recordJournal(category);
     // The safe diagnostic contains no caller payload, fixture data or credential.
@@ -374,15 +394,50 @@ export function handleLiveSession(
     try {
       if (!isLiveResponse(raw)) throw new Error("not a Live fixture");
       const response = normalizeLiveFixture(raw, limits);
+      const registry = boundHoldRegistry(fixture.hold, holdRegistryForWs(ws));
+      if (registry !== undefined && fixture.hold !== undefined) {
+        // Every replayed server event is counted except the terminal one,
+        // whose send closes the session: the clamp holds before it (5.1).
+        const servers = response.live.entries.filter((e) => e.direction === "server").length;
+        const totalFrames = Math.max(0, servers - 1);
+        const lifecycle = wsLifecycle(ws, null);
+        const record = registry.register({
+          surface: "openai-live",
+          testId,
+          method: "WS",
+          path: "/v1/live/sessions",
+          hold: fixture.hold,
+          totalFrames,
+          preCompletionFrames: totalFrames,
+          hasCompletion: false,
+          owner: registry,
+          lifecycle,
+        });
+        hold = { record, lifecycle };
+        // A hold timeout, reset or shutdown closes the session (5.4). Only
+        // the timeout is a failure; a reset or shutdown disposes the session.
+        lifecycle.signal.addEventListener(
+          "abort",
+          () => {
+            if (lifecycle.cause() !== "hold") return;
+            if (lifecycle.reason() === "hold timeout")
+              fail("timeout", "Live stream hold timed out");
+            else dispose();
+          },
+          { once: true },
+        );
+      }
       replay = createLiveReplay(response.live, {
         limits,
         signal: controller.signal,
         timing: response.liveTiming ?? "recorded",
         replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
         fail,
+        gate: hold?.record.gate,
         send: async (output) => {
           await ws.sendAsync(JSON.stringify(output), controller.signal);
           if (output.type === "session.closed" && !controller.signal.aborted) {
+            replayCompleted = true;
             ws.close(1000, "Live session complete");
             cleanup();
           }
@@ -392,7 +447,7 @@ export function handleLiveSession(
       fail("protocol-divergence", "Invalid Live replay configuration");
       return;
     }
-    journal.add(
+    const entry = journal.add(
       liveJournalSnapshot(
         {
           method: "WS",
@@ -405,6 +460,7 @@ export function handleLiveSession(
       ),
       fixture,
     );
+    hold?.record.setJournalId(entry.id);
     startup();
     starting = false;
     state = "active";

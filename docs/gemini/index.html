@@ -311,6 +311,13 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           Gemini Live uses WebSocket at <code>/ws/google.ai.generativelanguage.*</code> for
           bidirectional streaming. See the <a href="/websocket">WebSocket APIs</a> page for details.
         </p>
+        <p>
+          Gemini SSE and Gemini Live both support
+          <a href="/streaming-physics#stream-hold">stream hold</a>. On SSE the completion frame is
+          the last chunk (the one with <code>finishReason</code>), so at the clamp the client has
+          every chunk but the last. For Gemini Live turns, see
+          <a href="/websocket#stream-hold">WebSocket APIs: Stream hold</a>.
+        </p>
 
         <div class="info-box">
           <p>
