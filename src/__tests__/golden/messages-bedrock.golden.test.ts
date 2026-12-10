@@ -190,7 +190,11 @@ describe("pinned quirks", () => {
       (f as { decodedBytes?: string }).decodedBytes?.includes('"message_delta"'),
     ) as { decodedBytes: string } | undefined;
     expect(delta).toBeDefined();
-    expect(JSON.parse(delta!.decodedBytes).usage).toEqual({ output_tokens: 42 });
+    expect(JSON.parse(delta!.decodedBytes).usage).toEqual({
+      output_tokens: 42,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
     expectGolden(SUITE, "bedrock-stream-usage-output-tokens-set", got);
   });
 
@@ -211,6 +215,8 @@ describe("pinned quirks", () => {
     expect((JSON.parse(data) as { usage?: unknown }).usage).toEqual({
       input_tokens: 0,
       output_tokens: 42,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
     });
     expectGolden(SUITE, "messages-stream-usage-output-tokens-set", got);
   });

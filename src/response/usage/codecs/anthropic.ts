@@ -42,7 +42,13 @@ export function render(
   position: FinalPosition | DeltaPosition,
   variant: Variant = "ordinary",
 ): AnthropicUsage | AnthropicDeltaUsage {
-  const cache: CacheUsage = {};
+  // The real API always reports both cache counts, 0 when nothing was cached.
+  // Send them when the fixture or a fault set the counts; a fixture with no
+  // usage keeps its exact bytes.
+  const fullUsage = resolved.native != null || variant === "applied-misbehavior";
+  const cache: CacheUsage = fullUsage
+    ? { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+    : {};
   if (variant === "ordinary") {
     const native = resolved.native;
     if (native?.cache_read_input_tokens !== undefined)
@@ -74,9 +80,8 @@ export function render(
     // The real API repeats input_tokens in message_delta.usage (#688). Send
     // it when the fixture or a fault set the counts; a fixture with no usage
     // keeps its exact bytes.
-    const repeatInput = resolved.native != null || variant === "applied-misbehavior";
     return {
-      ...(repeatInput ? { input_tokens: resolved.inputTokens } : {}),
+      ...(fullUsage ? { input_tokens: resolved.inputTokens } : {}),
       output_tokens: resolved.outputTokens,
       ...cache,
     };

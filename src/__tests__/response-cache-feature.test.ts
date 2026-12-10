@@ -19,6 +19,8 @@ type Wire = (typeof wires)[number];
 const flat = { cache_read_input_tokens: 500, cache_creation_input_tokens: 40 };
 const counts = { input_tokens: 10, output_tokens: 2 };
 const ttl = { ephemeral_5m_input_tokens: 40, ephemeral_1h_input_tokens: 0 };
+// Supplied usage always reports both cache counts, 0 when the fixture omits them.
+const zeroCache = { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
 
 function save(id: string, value: unknown) {
   const directory = process.env.F1_CAPTURE_DIR;
@@ -99,9 +101,11 @@ function assertUsage(got: CapturedExchange, wire: Wire, expected: object) {
   const events = envelopes(got);
   if (wire.endsWith("stream")) {
     expect(events.find((event) => event.type === "message_start")?.message.usage).toEqual(expected);
+    const { cache_creation_input_tokens, cache_read_input_tokens } = expected as typeof flat;
     expect(events.find((event) => event.type === "message_delta")?.usage).toEqual({
       ...(wire === "bedrock-stream" ? { output_tokens: 2 } : counts),
-      ...("cache_read_input_tokens" in expected ? flat : {}),
+      cache_creation_input_tokens,
+      cache_read_input_tokens,
     });
   } else expect(events[0].usage).toEqual(expected);
 }
@@ -120,7 +124,7 @@ describe("Anthropic cache usage on actual serving surfaces", () => {
     async (shape) => {
       const got = await serve("bedrock-stream", counts, false, shape);
       save(`control-bedrock-stream-${shape}`, got);
-      assertUsage(got, "bedrock-stream", counts);
+      assertUsage(got, "bedrock-stream", { ...counts, ...zeroCache });
     },
   );
   it.each(wires)("cache-$0", async (wire) => {
@@ -137,19 +141,22 @@ describe("Anthropic cache usage on actual serving surfaces", () => {
     save(`nested-${wire}`, got);
     assertUsage(got, wire, { ...counts, ...flat, cache_creation: ttl });
   });
-  it.each(wires)("control-$0 no cache preserves bytes", async (wire) => {
+  it.each(wires)("control-$0 no cache reports zero cache counts", async (wire) => {
     const got = await serve(wire, counts);
     save(`control-${wire}`, got);
-    assertUsage(got, wire, counts);
+    assertUsage(got, wire, { ...counts, ...zeroCache });
   });
   it.each(wires)("numeric cache_creation remains accepted and unrendered-$0", async (wire) => {
     const got = await serve(wire, { ...counts, cache_creation: 40 });
-    assertUsage(got, wire, counts);
+    assertUsage(got, wire, { ...counts, ...zeroCache });
   });
   it.each(wires)("applied misbehavior drops fixture cache-$0", async (wire) => {
     const got = await serve(wire, { ...counts, ...flat, cache_creation: ttl }, true);
     expect(got.status).toBe(200);
-    expect(serializeGolden(got)).not.toContain("cache_");
+    const bytes = serializeGolden(got);
+    expect(bytes).not.toContain('cache_creation\\":{');
+    expect(bytes).not.toMatch(/cache_(read|creation)_input_tokens\\":[1-9]/);
+    expect(bytes).toContain('cache_creation_input_tokens\\":0,\\"cache_read_input_tokens\\":0');
   });
   it.each([{}, { ephemeral_1h_input_tokens: 40 }])("fills omitted TTL member %j", async (cache) => {
     const got = await serve("messages-final", { ...counts, cache_creation: cache });
