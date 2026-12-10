@@ -581,10 +581,10 @@ describe("POST /v1/messages (streaming)", () => {
       });
 
       const events = parseClaudeSSEEvents(res.body);
-      const start = events.find((e) => e.type === "message_start") as {
+      const start = events.find((e) => e.type === "message_start") as SSEEvent & {
         message: { usage: unknown };
       };
-      const delta = events.find((e) => e.type === "message_delta") as { usage: unknown };
+      const delta = events.find((e) => e.type === "message_delta") as SSEEvent & { usage: unknown };
       expect(start.message.usage).toEqual(expected);
       expect(delta.usage).toEqual(expected);
     },
