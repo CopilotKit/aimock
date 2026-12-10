@@ -7,6 +7,7 @@ import { geminiInteractionsToCompletionRequest } from "../gemini-interactions.js
 import { bedrockToCompletionRequest } from "../bedrock.js";
 import { converseToCompletionRequest } from "../bedrock-converse.js";
 import { cohereToCompletionRequest } from "../cohere.js";
+import { ollamaToCompletionRequest } from "../ollama.js";
 
 const PROMPT = "what is in this image";
 const PNG = "iVBORw0KGgo=";
@@ -89,6 +90,14 @@ const wires: Wire[] = [
     text: (text) => ({ role: "user", content: [{ type: "text", text }] }),
     image: { role: "user", content: [{ type: "image_url", image_url: { url: DATA_URL } }] },
     convert: cohereToCompletionRequest,
+  },
+  {
+    name: "Ollama chat",
+    path: "/api/chat",
+    body: (...messages) => ({ model: "llava", stream: false, messages }),
+    text: (text) => ({ role: "user", content: text }),
+    image: { role: "user", content: "", images: [PNG] },
+    convert: ollamaToCompletionRequest,
   },
 ];
 

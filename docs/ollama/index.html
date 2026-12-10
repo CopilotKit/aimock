@@ -155,7 +155,9 @@
           <li>
             <strong>Duration metadata.</strong> Responses include <code>done_reason</code>,
             <code>total_duration</code>, <code>eval_count</code>, etc. on the final chunk. aimock
-            sends zeroed values.
+            sends zeroed durations. <code>prompt_eval_count</code> and <code>eval_count</code> come
+            from the fixture's <code>usage.prompt_tokens</code> and
+            <code>usage.completion_tokens</code>; without <code>usage</code> they are 0.
           </li>
         </ul>
 

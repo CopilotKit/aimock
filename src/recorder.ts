@@ -38,11 +38,26 @@ import {
   slugifyContext,
   hasMintedRequestId,
   isPlainObject,
+  decodeFloat32Base64,
+  COHERE_INTEGER_EMBEDDING_TYPES,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
+
+/**
+ * The event types that end an OpenAI stream which sends no `[DONE]`: a transcription's, and the
+ * Responses API's, which ends on exactly one of `response.completed`, `response.failed` or
+ * `response.incomplete` and then closes. A client that stops reading at that event (the Vercel AI
+ * SDK and TanStack AI do) closes before upstream's `end`, and the response must still be recorded.
+ */
+const TERMINAL_EVENT_TYPES = new Set([
+  "transcript.text.done",
+  "response.completed",
+  "response.failed",
+  "response.incomplete",
+]);
 
 /** True when an SSE frame completes an OpenAI stream. */
 function isTerminalSSEFrame(frame: string): boolean {
@@ -56,7 +71,8 @@ function isTerminalSSEFrame(frame: string): boolean {
   if (data === "[DONE]") return true;
 
   try {
-    return (JSON.parse(data) as { type?: unknown }).type === "transcript.text.done";
+    const type = (JSON.parse(data) as { type?: unknown }).type;
+    return typeof type === "string" && TERMINAL_EVENT_TYPES.has(type);
   } catch {
     return false;
   }
@@ -1988,13 +2004,31 @@ function buildFixtureResponse(
     return { embedding: geminiEmbedding.values as number[] };
   }
 
-  // cohere
+  // cohere: float wins, then base64 (little-endian float32) decoded back to
+  // floats, then the first array-valued type (an integer-only reply). Next
+  // to float or base64, the integer types are kept exactly in
+  // embeddingsByType; an integer-only reply records `embedding` alone.
   if (typeof obj.embeddings === "object" && obj.embeddings !== null) {
     const byType = obj.embeddings as Record<string, unknown>;
-    const vector = [byType.float, ...Object.values(byType)]
-      .map((vectors) => (Array.isArray(vectors) ? vectors[0] : undefined))
-      .find(Array.isArray);
-    if (vector) return { embedding: vector as number[] };
+    const first = (vectors: unknown) => (Array.isArray(vectors) ? vectors[0] : undefined);
+    const float = first(byType.float);
+    const base64 = first(byType.base64);
+    const decoded = typeof base64 === "string" ? decodeFloat32Base64(base64) : null;
+    const vector = Array.isArray(float)
+      ? float
+      : (decoded ?? Object.values(byType).map(first).find(Array.isArray));
+    if (vector) {
+      const exact =
+        Array.isArray(float) || decoded
+          ? COHERE_INTEGER_EMBEDDING_TYPES.flatMap((type) => {
+              const values = first(byType[type]);
+              return Array.isArray(values) ? [[type, values as number[]] as const] : [];
+            })
+          : [];
+      return exact.length > 0
+        ? { embedding: vector as number[], embeddingsByType: Object.fromEntries(exact) }
+        : { embedding: vector as number[] };
+    }
   }
 
   // OpenAI chat completion: { choices: [{ message: { content, tool_calls } }] }

@@ -1215,6 +1215,22 @@ export function withoutResponsesToolKeys<T extends FixtureResponse>(response: T)
   return copy as unknown as T;
 }
 
+/**
+ * @internal The kind of a response that can never stream (spec 5.6): error,
+ * image, audio, video, embedding or raw JSON. `undefined` for any other
+ * response. Uses the response-shape guards the router uses.
+ */
+export function unstreamableResponseKind(r: FixtureResponse): string | undefined {
+  if (typeof r !== "object" || r === null) return undefined;
+  if (isErrorResponse(r)) return "error";
+  if (isImageResponse(r)) return "image";
+  if (isAudioResponse(r)) return "audio";
+  if (isVideoResponse(r)) return "video";
+  if (isEmbeddingResponse(r)) return "embedding";
+  if (isJSONResponse(r)) return "json";
+  return undefined;
+}
+
 export async function resolveResponse(
   fixture: Fixture,
   request: ChatCompletionRequest,
@@ -1231,6 +1247,14 @@ export async function resolveResponse(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`Response factory threw: ${msg}`, { cause: err });
+    }
+    // Spec 5.6: a held fixture whose factory resolves to a reply that cannot
+    // stream is rejected here, the factory choke point for every surface.
+    const kind = fixture.hold !== undefined ? unstreamableResponseKind(normalized) : undefined;
+    if (kind !== undefined) {
+      throw new Error(
+        `aimock: fixture has hold, but its response factory returned a reply that cannot stream (${kind})`,
+      );
     }
     return served(normalized);
   }
@@ -3199,6 +3223,26 @@ export function resolveTestId(headers: IncomingHttpHeaders, url: string | undefi
   return DEFAULT_TEST_ID;
 }
 
+/**
+ * The testId a journal entry was scoped under — `resolveTestId` applied to the
+ * journaled headers and path, i.e. the SAME function that scoped the request
+ * (fixture match-counts, chaos) when it arrived. Node folds a repeated
+ * `X-Test-Id` into one string ("a, a") before either side sees it, and the
+ * request is counted and chaos-evaluated under that folded string, so the
+ * `?testId=` filter matches it verbatim too: no token-splitting here that the
+ * scoping path does not also do. (Splitting on "," additionally broke every
+ * legitimately comma-bearing id.) A raw `path.includes("testId=t1")` both
+ * prefix-collides with `t10` and matches unrelated params like `notTestId`.
+ *
+ * An MCP mount records the test id it resolved on the entry (I9, B3): a
+ * decoded header or query value, or the one bound to the session at
+ * `initialize`. That value wins; LLM entries carry none and are attributed as
+ * before.
+ */
+export function journalEntryTestId(entry: JournalEntry): string {
+  return entry.testId ?? resolveTestId(entry.headers, entry.path);
+}
+
 export function getTestId(req: http.IncomingMessage): string {
   return resolveTestId(req.headers, req.url);
 }
@@ -3749,6 +3793,26 @@ export function encodeFloat32Base64(embedding: number[]): string {
   const buf = Buffer.alloc(embedding.length * 4);
   embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
   return buf.toString("base64");
+}
+
+/** The Cohere `embedding_types` whose values are integers. */
+export const COHERE_INTEGER_EMBEDDING_TYPES = ["int8", "uint8", "binary", "ubinary"] as const;
+
+const PADDED_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * Decode a base64 string of little-endian float32 values, the inverse of
+ * encodeFloat32Base64. Returns null for a value that is not padded base64,
+ * that is empty, whose byte length is not a multiple of 4, or that holds a
+ * non-finite value.
+ */
+export function decodeFloat32Base64(value: string): number[] | null {
+  if (value === "" || !PADDED_BASE64.test(value)) return null;
+  const buf = Buffer.from(value, "base64");
+  if (buf.length % 4 !== 0) return null;
+  const embedding: number[] = [];
+  for (let i = 0; i < buf.length; i += 4) embedding.push(buf.readFloatLE(i));
+  return embedding.every(Number.isFinite) ? embedding : null;
 }
 
 /**

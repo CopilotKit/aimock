@@ -551,6 +551,83 @@ send({ type: &quot;response.create&quot;, event_id: &quot;continue-1&quot; });</
 }));</code></pre>
         </div>
 
+        <h2 id="stream-hold">Stream hold</h2>
+        <p>
+          A fixture with <a href="/streaming-physics#stream-hold"><code>hold</code></a> pauses a
+          WebSocket turn after <code>afterFrames</code> counted frames, until the test releases it
+          through <a href="/control-api#streams"><code>/__aimock/streams</code></a> or
+          <code>releaseStream()</code>. Each turn gets one stream record.
+        </p>
+        <div style="overflow-x: auto">
+          <table class="endpoint-table">
+            <thead>
+              <tr>
+                <th>Endpoint (<code>surface</code>)</th>
+                <th>Counted frame</th>
+                <th>The last hold point is before</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>OpenAI Responses WS (<code>openai-responses-ws</code>)</td>
+                <td>each typed event, as over HTTP</td>
+                <td><code>response.completed</code></td>
+              </tr>
+              <tr>
+                <td>OpenAI Realtime (<code>openai-realtime</code>)</td>
+                <td>
+                  each <code>response.output_text.delta</code> and
+                  <code>response.function_call_arguments.delta</code>; for live transcription, each
+                  <code>conversation.item.input_audio_transcription.delta</code>
+                </td>
+                <td>
+                  <code>response.done</code>; for transcription,
+                  <code>conversation.item.input_audio_transcription.completed</code>
+                </td>
+              </tr>
+              <tr>
+                <td>Gemini Live (<code>gemini-live</code>)</td>
+                <td>
+                  each <code>serverContent.modelTurn</code> part message and each
+                  <code>toolCall</code> message
+                </td>
+                <td>
+                  the <code>turnComplete</code> message. On the <code>tool-args-invalid-json</code>
+                  misbehavior, the one message is both counted and the completion frame, so the turn
+                  holds before it.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li>
+            The stream&rsquo;s test id is the one on the upgrade request (<code>?testId=</code> or
+            <code>X-Test-Id</code>).
+          </li>
+          <li>
+            Messages are processed in order on each connection, so while a turn is held, later
+            messages on that connection wait behind it.
+          </li>
+          <li>
+            A <strong>hold timeout closes the connection</strong>, and the stream ends as
+            <code>interrupted</code> with <code>hold timeout</code>. A reset or shutdown does the
+            same with <code>hold aborted</code>. A client close ends it with
+            <code>client aborted</code>.
+          </li>
+          <li>
+            Gemini Live audio replies and empty-text replies send no counted frame, so a fixture
+            with
+            <code>hold</code> there fails the turn with an <code>INTERNAL</code> error (code 13). A
+            response function that returns a reply that cannot stream fails through the
+            connection&rsquo;s usual error event.
+          </li>
+        </ul>
+        <p>
+          OpenAI GPT-Live sessions replay a recording and hold differently; see
+          <a href="/record-replay#live-stream-hold">GPT-Live: stream hold</a>.
+        </p>
+
         <h2>Implementation Details</h2>
         <ul>
           <li>Built on raw RFC 6455 WebSocket framing &mdash; zero external dependencies</li>

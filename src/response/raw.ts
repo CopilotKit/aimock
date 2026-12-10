@@ -34,6 +34,7 @@ import type { Fixture, HandlerDefaults, JournalEntry, RawResponse, RawWireId } f
 import { deliverJson, deliverStream } from "./deliver.js";
 import { renderError } from "./errors.js";
 import type { FrameCodec } from "./frame-loop.js";
+import { markRawCodec } from "./hold.js";
 import type { ErrorWire } from "./profiles.js";
 
 /** The streaming Content-Type each wire's typed handler sends. */
@@ -182,14 +183,15 @@ export function rawCodec(
   wire: RawWireId,
   raw: RawResponse["raw"],
 ): FrameCodec<Record<string, unknown>> {
-  return {
+  // Marked so a held delivery reports `surface: "raw"` and has no completion frame.
+  return markRawCodec({
     headers: overrideHeaders(rawStreamHeaders(wire), raw.headers),
     encode: (event) => encodeRawFrame(wire, event),
     trailer: (aborted) => {
       const trailer = rawTrailer(wire, raw, aborted);
       return trailer === undefined ? [] : [trailer];
     },
-  };
+  });
 }
 
 /**

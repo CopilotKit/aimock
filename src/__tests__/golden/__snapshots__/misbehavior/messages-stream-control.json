@@ -17,7 +17,7 @@
     "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_fixed_1\",\"name\":\"lookup\",\"input\":{}}}",
     "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\":\\\"Paris\\\"}\"}}",
     "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}",
-    "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":7,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":3}}",
+    "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":11,\"output_tokens\":7,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":3}}",
     "event: message_stop\ndata: {\"type\":\"message_stop\"}"
   ]
 }

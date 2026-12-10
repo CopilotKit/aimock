@@ -1,5 +1,52 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match (#672)
+
+## [1.50.1] - 2026-12-09
+
+### Changed
+
+- `aimock-pytest` 0.7.10 defaults to `@copilotkit/aimock` 1.50.1
+
+### Fixed
+
+- Ollama `/api/chat` and `/api/generate` report `usage` as `prompt_eval_count`/`eval_count` (#687)
+
+## [1.50.0] - 2026-12-07
+
+### Changed
+
+- `aimock-pytest` 0.7.9 defaults to `@copilotkit/aimock` 1.50.0
+
+### Added
+
+- Fixture `hold: { afterFrames }` pauses a stream mid-reply until the test releases it (#680)
+- `/__aimock/streams` control API, plus `streams()`, `waitForHeld()` and `releaseStream()` (#680)
+- Hold covers HTTP SSE/NDJSON, Realtime, Responses WS, Gemini Live, live replay, A2A, MCP (#680)
+- An unreleased hold aborts after `timeoutMs` (default 30s), so a forgotten hold fails (#680)
+- A hold that cannot apply (non-streaming endpoint, AG-UI) fails loudly, never silently (#680)
+
+## [1.49.4] - 2026-12-07
+
+### Changed
+
+- `aimock-pytest` 0.7.8 defaults to `@copilotkit/aimock` 1.49.4
+
+### Added
+
+- Optional `embeddingsByType` on embedding fixtures keeps exact recorded Cohere int embeddings (#675)
+
+### Fixed
+
+- Cohere `/v2/embed` encodes each `embedding_types` key as Cohere does (base64, int8, binary…) (#674)
+- Recorder keeps base64-only Cohere embed replies instead of writing an error fixture (#675)
+
+Thanks to [@abhiramshaji-cyber](https://github.com/abhiramshaji-cyber) for the detailed report in #673.
+
 ## [1.49.3] - 2026-12-06
 
 ### Changed

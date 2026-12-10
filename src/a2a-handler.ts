@@ -1,3 +1,4 @@
+import { errorResponse } from "./jsonrpc.js";
 import type { JsonRpcResponse, MethodHandler } from "./jsonrpc.js";
 import type {
   A2AAgentDefinition,
@@ -98,10 +99,19 @@ export function buildAgentCard(
 
 // ---- Method handlers ----
 
+/** The answer to a held fixture reached by a non-streamed send (spec 5.6). */
+export const HOLD_NOT_STREAMED = "aimock: fixture has hold, but this request is not streamed";
+
+/**
+ * `isHeld` says whether a streaming task has a hold. Such a task is only
+ * served by a single streamed `SendStreamingMessage`: `SendMessage` and a
+ * batched `SendStreamingMessage` that reach it answer JSON-RPC -32000.
+ */
 export function createA2AMethods(
   agents: Map<string, { def: A2AAgentDefinition; patterns: PatternEntry[] }>,
   tasks: Map<string, A2ATask>,
   conversations = new ConversationStore(tasks),
+  isHeld: (entry: StreamingTaskPatternEntry) => boolean = () => false,
 ): Record<string, MethodHandler> {
   function findMatch(text: string): PatternEntry | null {
     for (const agent of agents.values()) {
@@ -197,6 +207,7 @@ export function createA2AMethods(
 
       // streamingTask patterns matched via SendMessage just return task
       if (entry.kind === "streamingTask") {
+        if (isHeld(entry)) return errorResponse(-32000, HOLD_NOT_STREAMED, id);
         const artifacts: A2AArtifact[] = [];
         for (const evt of entry.events) {
           if (evt.type === "artifact") {
@@ -226,8 +237,8 @@ export function createA2AMethods(
     },
 
     // Single SendStreamingMessage requests are served as SSE by A2AMock.handleStreamingMessage.
-    // Batched ones arrive here: conversations are handled in full, and other matches return
-    // a null result.
+    // Batched ones arrive here: conversations are handled in full, a held streaming task
+    // answers -32000, and other matches return a null result.
     SendStreamingMessage: async (
       params: unknown,
       id: string | number,
@@ -240,6 +251,8 @@ export function createA2AMethods(
         return conversations.send(params, id, text, streaming);
       }
       extractText(params); // Non-conversation fixtures keep the legacy throw on null parts.
+      // A single request would stream this held task: a batch cannot hold it.
+      if (streaming && isHeld(streaming)) return errorResponse(-32000, HOLD_NOT_STREAMED, id);
       const entry = findMatch(text);
       if (!entry) {
         return {

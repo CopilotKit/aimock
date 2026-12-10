@@ -52,6 +52,8 @@ import {
   markFixtureResponsesToolsExtended,
   responsesToolsExtendedView,
   responsesToolsViewSource,
+  holdStreamIssues,
+  holdValueIssues,
 } from "./fixture-loader.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -95,7 +97,7 @@ import {
   isJsonObject,
   validateToolsField,
   getTestId,
-  resolveTestId,
+  journalEntryTestId,
   readBody,
   readBodyBufferBounded,
   readBodyBuffer,
@@ -394,6 +396,13 @@ import { handleFakesReportRoute } from "./mcp-fakes-report.js";
 import { MCP_FAKES_DEFAULT_MOUNT, McpFakeStore, McpFakesAddError, blockIdOf } from "./mcp-fakes.js";
 import { MCPMock } from "./mcp-mock.js";
 import { build, msg, quote } from "./message-text.js";
+import {
+  bindResponseHoldRegistry,
+  bindWsHoldRegistry,
+  existingHostHoldRegistry,
+  handleStreamControl,
+  hostHoldRegistry,
+} from "./response/hold.js";
 
 const liveClosers = new WeakMap<HandlerDefaults, (testId?: string) => void>();
 
@@ -570,6 +579,10 @@ export function performFullReset(fixtures: Fixture[], targets: FullResetTargets 
   resetEventIdCounter();
   if (!targets) return;
   liveClosers.get(targets.defaults)?.();
+  // Abort every held stream (and answer every parked long poll), then forget them.
+  const holds = existingHostHoldRegistry(targets.defaults);
+  holds?.abortAll();
+  holds?.clear();
   targets.journal.clear();
   // Chaos warning latches are per-server state too: a suite that resets between
   // tests must see a bad static chaos value reported again, not inherit the
@@ -640,26 +653,6 @@ function fixtureResponseKind(response: Fixture["response"]): string {
   if (isTextResponse(response)) return "text";
   if (isRawResponse(response)) return "raw";
   return "unknown";
-}
-
-/**
- * The testId a journal entry was scoped under — `resolveTestId` applied to the
- * journaled headers and path, i.e. the SAME function that scoped the request
- * (fixture match-counts, chaos) when it arrived. Node folds a repeated
- * `X-Test-Id` into one string ("a, a") before either side sees it, and the
- * request is counted and chaos-evaluated under that folded string, so the
- * `?testId=` filter matches it verbatim too: no token-splitting here that the
- * scoping path does not also do. (Splitting on "," additionally broke every
- * legitimately comma-bearing id.) A raw `path.includes("testId=t1")` both
- * prefix-collides with `t10` and matches unrelated params like `notTestId`.
- *
- * An MCP mount records the test id it resolved on the entry (I9, B3): a
- * decoded header or query value, or the one bound to the session at
- * `initialize`. That value wins; LLM entries carry none and are attributed as
- * before.
- */
-function journalEntryTestId(entry: JournalEntry): string {
-  return entry.testId ?? resolveTestId(entry.headers, entry.path);
 }
 
 /**
@@ -838,6 +831,7 @@ function planControlApiFakes(
             registry: wiring.defaults.registry,
             logger: wiring.defaults.logger,
             replaySpeed: wiring.defaults.replaySpeed,
+            streamHoldRegistry: hostHoldRegistry(wiring.defaults),
           },
           wiring.defaults.logger,
         );
@@ -940,6 +934,14 @@ async function handleControlAPI(
 
   const subPath = pathname.slice(CONTROL_PREFIX.length);
   setCorsHeaders(res);
+
+  // GET /__aimock/streams, POST /__aimock/streams/{id}/release — stream hold.
+  if (
+    (subPath === "/streams" || subPath.startsWith("/streams/")) &&
+    (await handleStreamControl(req, res, subPath, hostHoldRegistry(defaults)))
+  ) {
+    return true;
+  }
 
   // GET /__aimock/health
   if (subPath === "/health" && req.method === "GET") {
@@ -2980,6 +2982,10 @@ export async function createServer(
   mounts?: Array<{ path: string; handler: Mountable }>,
   serviceFixtures?: ServiceFixtures,
 ): Promise<ServerInstance> {
+  // Spec 5.6: an invalid hold, or one that can never apply, is rejected
+  // before the server starts.
+  const holdIssues = fixtures.flatMap((f) => [...holdValueIssues(f), ...holdStreamIssues(f)]);
+  if (holdIssues.length > 0) throw new TypeError(holdIssues.join("; "));
   const resolvedAuth = resolveInboundAuth({ value: options?.auth, label: "options.auth" });
   return createServerWithResolvedAuth(fixtures, options, resolvedAuth, mounts, serviceFixtures);
 }
@@ -3673,9 +3679,13 @@ async function startServer(
     }
   }
 
+  // One stream hold registry per server, keyed by its defaults.
+  const streamHolds = hostHoldRegistry(defaults);
+
   // Share journal and metrics registry with mounted services
   for (const { handler } of mountList) {
     if (handler.setJournal) handler.setJournal(journal);
+    handler.setStreamHoldRegistry?.(streamHolds);
     if (registry && handler.setRegistry) handler.setRegistry(registry);
     if (handler.setLogger) handler.setLogger(logger);
     // B11/R12: only aimock's own MCPMock takes the replay speed; a custom
@@ -3691,6 +3701,7 @@ async function startServer(
     // Delegate to async handler — catch unhandled rejections to prevent Node.js crashes.
     // Run inside the request scope so every journal write made while serving
     // this request (in any handler module) is attributed back to it.
+    bindResponseHoldRegistry(res, streamHolds);
     requestScope.run(req, () => {
       // Per-request seeded-chaos state (the jitter source); empty when unseeded.
       runInChaosRequestScope(() =>
@@ -6003,6 +6014,8 @@ async function startServer(
       activeConnections.delete(ws);
     });
 
+    bindWsHoldRegistry(ws, streamHolds);
+
     // Route to handler
     const wsTestId = getTestId(req);
     if (pathname === LIVE_PATH && liveId !== undefined) {
@@ -6061,6 +6074,7 @@ async function startServer(
   const originalClose = server.close.bind(server);
   server.close = function (this: http.Server, callback?: (err?: Error) => void) {
     closeLiveSessions();
+    streamHolds.close();
     for (const ws of activeConnections) {
       ws.close(1001, "Server shutting down");
     }

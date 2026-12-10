@@ -40,3 +40,4 @@ export type {
   McpFakeBlockSnapshot,
   McpFakeDeclaredEntry,
 } from "./mcp-fakes.js";
+export type { StreamInfo, StreamFilter, StreamState, StreamSurface, FixtureHold } from "./types.js";

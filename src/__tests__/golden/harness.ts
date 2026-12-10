@@ -211,6 +211,7 @@ export const ID_PREFIXES = [
   "resp",
   "rs",
   "sess",
+  "stream",
   "task",
   "toolu",
   "vs",

@@ -48,6 +48,12 @@ import { resolveRequestDecisions, strictOverrideField } from "./response/policy.
 import { buildOpenAIError } from "./response/errors.js";
 import { markWsTurnStopped, watchWsClose, wsLifecycle } from "./response/lifecycle.js";
 import { runFrameLoop, wsSink, type FrameCodec } from "./response/frame-loop.js";
+import {
+  countHoldFrames,
+  boundHoldRegistry,
+  holdRegistryForWs,
+  type HoldRecord,
+} from "./response/hold.js";
 import { extendRecordedTimings } from "./response/timing.js";
 import { RAW_MODE_UNAVAILABLE } from "./response/raw.js";
 
@@ -70,6 +76,8 @@ interface ResponseCreateMessage {
   stream?: boolean;
   temperature?: number;
   max_output_tokens?: number;
+  response_format?: { type: string; [key: string]: unknown };
+  text?: { format?: { type: string; [key: string]: unknown }; [key: string]: unknown };
   [key: string]: unknown;
 }
 
@@ -167,6 +175,8 @@ async function processMessage(
     stream: parsed.stream,
     temperature: parsed.temperature,
     max_output_tokens: parsed.max_output_tokens,
+    response_format: parsed.response_format,
+    text: parsed.text,
     include: (parsed as { include?: string[] }).include,
     store: (parsed as { store?: boolean }).store,
   };
@@ -323,11 +333,18 @@ async function processMessage(
       output.events.length,
       !!prepared.duplicateId,
     );
-    await deliverTurn(ws, entry, fixture, output.events, {
-      latency,
-      recordedTimings: appliedTimings,
-      replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
-    });
+    await deliverTurn(
+      ws,
+      entry,
+      fixture,
+      output.events,
+      {
+        latency,
+        recordedTimings: appliedTimings,
+        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
+      },
+      testId,
+    );
     return;
   }
 
@@ -414,11 +431,18 @@ async function processMessage(
       throw error;
     }
 
-    await deliverTurn(ws, journalEntry, fixture, events, {
-      latency,
-      recordedTimings: fixture.recordedTimings,
-      replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
-    });
+    await deliverTurn(
+      ws,
+      journalEntry,
+      fixture,
+      events,
+      {
+        latency,
+        recordedTimings: fixture.recordedTimings,
+        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
+      },
+      testId,
+    );
     return;
   }
 
@@ -452,11 +476,18 @@ async function processMessage(
         synthesizeSummarylessReasoning,
       ),
     );
-    await deliverTurn(ws, journalEntry, fixture, events, {
-      latency,
-      recordedTimings: fixture.recordedTimings,
-      replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
-    });
+    await deliverTurn(
+      ws,
+      journalEntry,
+      fixture,
+      events,
+      {
+        latency,
+        recordedTimings: fixture.recordedTimings,
+        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
+      },
+      testId,
+    );
     return;
   }
 
@@ -496,11 +527,18 @@ async function processMessage(
       if (isFixtureToolCallError(error)) journalEntry.response.error = error.message;
       throw error;
     }
-    await deliverTurn(ws, journalEntry, fixture, events, {
-      latency,
-      recordedTimings: fixture.recordedTimings,
-      replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
-    });
+    await deliverTurn(
+      ws,
+      journalEntry,
+      fixture,
+      events,
+      {
+        latency,
+        recordedTimings: fixture.recordedTimings,
+        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
+      },
+      testId,
+    );
     return;
   }
 
@@ -525,6 +563,8 @@ const wsEventCodec: FrameCodec<ResponsesSSEEvent> = {
   headers: {},
   encode: (event) => JSON.stringify(event),
   checkGoneBeforeDelay: true,
+  // Stream hold only: the terminal response event is the completion frame.
+  completes: (event) => event.type === "response.completed" || event.type === "response.incomplete",
 };
 
 /**
@@ -540,18 +580,40 @@ async function deliverTurn(
   fixture: Fixture,
   events: ResponsesSSEEvent[],
   timing: { latency: number; recordedTimings?: RecordedTimings; replaySpeed?: number },
+  testId: string,
 ): Promise<void> {
+  // Stream hold: one record per turn (an invalid programmatic `hold`, or a
+  // hold with no registry bound, throws into the connection's error event).
+  const holdRegistry = boundHoldRegistry(fixture.hold, holdRegistryForWs(ws));
   const lifecycle = wsLifecycle(ws, fixture);
+  let record: HoldRecord | undefined;
+  let completed = false;
   try {
-    const completed = await runFrameLoop(wsSink(ws), events, wsEventCodec, timing, {
+    if (holdRegistry !== undefined && fixture.hold !== undefined) {
+      record = holdRegistry.register({
+        surface: "openai-responses-ws",
+        testId,
+        method: entry.method,
+        path: entry.path,
+        hold: fixture.hold,
+        ...countHoldFrames(wsEventCodec, events),
+        hasCompletion: true,
+        owner: holdRegistry,
+        lifecycle,
+        journalId: entry.id,
+      });
+    }
+    completed = await runFrameLoop(wsSink(ws), events, wsEventCodec, timing, {
       lifecycle,
       onChunkSent: lifecycle.tick,
+      gate: record?.gate,
     });
     if (!completed) {
       markWsTurnStopped(entry, ws, lifecycle);
       ws.destroy();
     }
   } finally {
+    record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
     lifecycle.dispose();
   }
 }

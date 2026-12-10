@@ -61,7 +61,7 @@
         ":message-type": "event"
       },
       "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-      "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":0,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":3}}"
+      "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":3}}"
     },
     {
       "headers": {

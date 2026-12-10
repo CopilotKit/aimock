@@ -186,6 +186,13 @@
           </p>
         </div>
 
+        <p>
+          With <a href="/streaming-physics#stream-hold">stream hold</a>, each event above is a
+          counted frame, so the first text delta is frame 5, and the last hold point is before
+          <code>response.completed</code>. The same applies over WebSocket; see
+          <a href="/websocket#stream-hold">WebSocket APIs: Stream hold</a>.
+        </p>
+
         <h2>Ordered blocks (tool-first)</h2>
         <p>
           A combined <code>content</code> + <code>toolCalls</code> fixture accepts an optional

@@ -482,6 +482,72 @@ describe("POST /model/{modelId}/invoke-with-response-stream (missing messages)",
   });
 });
 
+// ─── invoke-with-response-stream: message_delta usage (#692) ────────────────
+
+describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage)", () => {
+  const MODEL_ID = "anthropic.claude-3-5-sonnet-20240620-v1:0";
+
+  async function usageOf(userMessage: string) {
+    const res = await postBinary(`${instance!.url}/model/${MODEL_ID}/invoke-with-response-stream`, {
+      anthropic_version: "bedrock-2023-05-31",
+      max_tokens: 100,
+      messages: [{ role: "user", content: userMessage }],
+    });
+    expect(res.status).toBe(200);
+    const payloads = parseFrames(res.body).map(
+      (f) => f.payload as { type?: string; usage?: unknown; message?: { usage?: unknown } },
+    );
+    return {
+      start: payloads.find((p) => p.type === "message_start")!.message!.usage,
+      delta: payloads.find((p) => p.type === "message_delta")!.usage,
+    };
+  }
+
+  it("carries the fixture's output_tokens on message_delta", async () => {
+    instance = await createServer([
+      {
+        match: { userMessage: "withusage" },
+        response: { content: "Hello world", usage: { input_tokens: 12, output_tokens: 34 } },
+      },
+    ]);
+    const { start, delta } = await usageOf("withusage");
+    expect(start).toEqual({ input_tokens: 12, output_tokens: 34 });
+    expect(delta).toEqual({ output_tokens: 34 });
+  });
+
+  it("keeps cache counts alongside output_tokens on message_delta", async () => {
+    instance = await createServer([
+      {
+        match: { userMessage: "cached" },
+        response: {
+          content: "Hello world",
+          usage: {
+            input_tokens: 5,
+            output_tokens: 7,
+            cache_read_input_tokens: 600,
+            cache_creation_input_tokens: 40,
+          },
+        },
+      },
+    ]);
+    const { delta } = await usageOf("cached");
+    expect(delta).toEqual({
+      output_tokens: 7,
+      cache_read_input_tokens: 600,
+      cache_creation_input_tokens: 40,
+    });
+  });
+
+  it("reports output_tokens 0 on message_delta when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "nousage" }, response: { content: "Hello world" } },
+    ]);
+    const { start, delta } = await usageOf("nousage");
+    expect(start).toEqual({ input_tokens: 0, output_tokens: 0 });
+    expect(delta).toEqual({ output_tokens: 0 });
+  });
+});
+
 // ─── invoke-with-response-stream: multiple tool calls ───────────────────────
 
 describe("POST /model/{modelId}/invoke-with-response-stream (multiple tool calls)", () => {

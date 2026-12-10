@@ -308,6 +308,468 @@
             <code>streamingProfile</code> field works across all of them.
           </p>
         </div>
+
+        <h2 id="stream-hold">Stream hold</h2>
+        <p>
+          Timing alone cannot reliably land a test &ldquo;in the middle&rdquo; of a stream: a fast
+          CI runner and a slow one see different gaps. A <strong>stream hold</strong> stops a
+          streamed reply after a set number of frames and keeps it stopped until the test releases
+          it. While the stream is held, the test can act on the app (for example, click
+          <strong>Stop</strong> after the first token) and check how many frames went out. It then
+          releases the stream one step at a time, or all at once.
+        </p>
+        <p>Set <code>hold</code> on the fixture:</p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>hold.afterFrames</code></td>
+              <td><code>number</code></td>
+              <td>
+                Required. The number of counted frames (see the table below) to send before the
+                first hold. <code>0</code> holds before the first counted frame. An integer &ge; 0.
+              </td>
+            </tr>
+            <tr>
+              <td><code>hold.timeoutMs</code></td>
+              <td><code>number</code></td>
+              <td>
+                How long each hold can last. When it expires, the stream is
+                <strong>aborted</strong>, not released. Default <code>30000</code>, an integer from
+                <code>1</code> to <code>600000</code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The same <code>hold</code> works on every streaming surface that aimock serves from
+          fixtures: all HTTP provider streams, the
+          <a href="/websocket">OpenAI Responses, OpenAI Realtime and Gemini Live WebSockets</a>,
+          <a href="/record-replay#live-stream-hold">OpenAI live-session replay</a>,
+          <a href="/a2a-mock#stream-hold">A2A streaming tasks and conversation turns</a>, and
+          <a href="/mcp-mock#stream-hold">MCP fake tool calls</a>.
+          <a href="/agui-mock#stream-hold">AG-UI does not support stream hold.</a> Every held stream
+          is listed on <a href="/control-api#streams"><code>GET /__aimock/streams</code></a> and
+          released through <code>POST /__aimock/streams/{id}/release</code> or the JS methods
+          <code>streams()</code>, <code>waitForHeld()</code> and <code>releaseStream()</code>.
+        </p>
+        <p>
+          A stream hold is not related to a &ldquo;held&rdquo; misbehavior fixture, where
+          &ldquo;held&rdquo; means stored and not yet applied.
+        </p>
+
+        <h3 id="stream-hold-example">Example: vitest</h3>
+        <div class="code-block" data-hold-sample="stream-hold-vitest">
+          <div class="code-block-header">stream-hold.test.ts <span class="lang-tag">ts</span></div>
+          <pre><code><span class="kw">import</span> { <span class="fn">it</span>, <span class="fn">expect</span> } <span class="kw">from</span> <span class="str">"vitest"</span>;
+<span class="kw">import</span> { <span class="type">LLMock</span> } <span class="kw">from</span> <span class="str">"@copilotkit/aimock"</span>;
+<span class="kw">import</span> <span class="type">OpenAI</span> <span class="kw">from</span> <span class="str">"openai"</span>;
+
+<span class="fn">it</span>(<span class="str">"pauses after the role chunk and steps one frame at a time"</span>, <span class="kw">async</span> () =&gt; {
+  <span class="kw">const</span> <span class="op">mock</span> = <span class="kw">await</span> <span class="type">LLMock</span>.<span class="fn">create</span>();
+  <span class="op">mock</span>.<span class="fn">on</span>({ <span class="prop">userMessage</span>: <span class="str">"hi"</span> }, { <span class="prop">content</span>: <span class="str">"Hello world!"</span> }, { <span class="prop">chunkSize</span>: <span class="num">6</span>, <span class="prop">hold</span>: { <span class="prop">afterFrames</span>: <span class="num">1</span> } });
+  <span class="kw">const</span> <span class="op">client</span> = <span class="kw">new</span> <span class="type">OpenAI</span>({ <span class="prop">baseURL</span>: <span class="op">mock</span>.<span class="prop">url</span> + <span class="str">"/v1"</span>, <span class="prop">apiKey</span>: <span class="str">"x"</span> });
+
+  <span class="kw">const</span> <span class="op">seen</span>: <span class="type">string</span>[] = [];
+  <span class="kw">const</span> <span class="op">consume</span> = (<span class="kw">async</span> () =&gt; {
+    <span class="kw">const</span> <span class="op">stream</span> = <span class="kw">await</span> <span class="op">client</span>.<span class="prop">chat</span>.<span class="prop">completions</span>.<span class="fn">create</span>({
+      <span class="prop">model</span>: <span class="str">"gpt-4o"</span>, <span class="prop">stream</span>: <span class="kw">true</span>, <span class="prop">messages</span>: [{ <span class="prop">role</span>: <span class="str">"user"</span>, <span class="prop">content</span>: <span class="str">"hi"</span> }],
+    });
+    <span class="kw">for await</span> (<span class="kw">const</span> <span class="op">c</span> <span class="kw">of</span> <span class="op">stream</span>) <span class="op">seen</span>.<span class="fn">push</span>(<span class="op">c</span>.<span class="prop">choices</span>[<span class="num">0</span>]?.<span class="prop">delta</span>?.<span class="prop">content</span> ?? <span class="str">""</span>);
+  })();
+
+  <span class="kw">const</span> <span class="op">held</span> = <span class="kw">await</span> <span class="op">mock</span>.<span class="fn">waitForHeld</span>();
+  <span class="fn">expect</span>(<span class="op">held</span>.<span class="prop">framesSent</span>).<span class="fn">toBe</span>(<span class="num">1</span>);
+  <span class="op">mock</span>.<span class="fn">releaseStream</span>(<span class="op">held</span>.<span class="prop">id</span>, { <span class="prop">frames</span>: <span class="num">1</span> });
+  <span class="kw">const</span> <span class="op">again</span> = <span class="kw">await</span> <span class="op">mock</span>.<span class="fn">waitForHeld</span>({ <span class="prop">id</span>: <span class="op">held</span>.<span class="prop">id</span> });
+  <span class="fn">expect</span>(<span class="op">again</span>.<span class="prop">framesSent</span>).<span class="fn">toBe</span>(<span class="num">2</span>);
+  <span class="op">mock</span>.<span class="fn">releaseStream</span>(<span class="op">held</span>.<span class="prop">id</span>, { <span class="prop">all</span>: <span class="kw">true</span> });
+  <span class="kw">await</span> <span class="op">consume</span>;
+  <span class="fn">expect</span>(<span class="op">seen</span>.<span class="fn">join</span>(<span class="str">""</span>)).<span class="fn">toBe</span>(<span class="str">"Hello world!"</span>);
+  <span class="kw">await</span> <span class="op">mock</span>.<span class="fn">stop</span>();
+});</code></pre>
+        </div>
+        <p>
+          The same in a fixture file, for the HTTP control API (see the
+          <a href="/control-api#streams">Playwright example</a>):
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">fixtures/held.json <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="key">"fixtures"</span>: [
+    {
+      <span class="key">"match"</span>: { <span class="key">"userMessage"</span>: <span class="str">"hi"</span> },
+      <span class="key">"response"</span>: { <span class="key">"content"</span>: <span class="str">"Hello world!"</span> },
+      <span class="key">"chunkSize"</span>: <span class="num">6</span>,
+      <span class="key">"hold"</span>: { <span class="key">"afterFrames"</span>: <span class="num">1</span>, <span class="key">"timeoutMs"</span>: <span class="num">10000</span> }
+    }
+  ]
+}</code></pre>
+        </div>
+
+        <h3 id="counted-frames">Counted frames and the completion frame</h3>
+        <p>
+          A <strong>counted frame</strong> is the unit the surface already counts for
+          <code>truncateAfterChunks</code> and timing. A frame is not the same as a visible token:
+          most protocols send a few frames before the first text. Each record on
+          <code>/__aimock/streams</code> shows <code>framesSent</code>, <code>totalFrames</code> and
+          <code>surface</code>, so you can check where a stream stopped.
+        </p>
+        <p>
+          The <strong>completion frame</strong> is the write by which the protocol tells the client
+          &ldquo;this reply is done&rdquo;. A client can finalize after it, even if the connection
+          is still open.
+        </p>
+        <div style="overflow-x: auto">
+          <table class="endpoint-table">
+            <thead>
+              <tr>
+                <th>Surface (<code>surface</code>)</th>
+                <th>Counted frame</th>
+                <th>Completion frame</th>
+                <th>First text is frame</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>OpenAI chat SSE (<code>openai-chat</code>)</td>
+                <td>each <code>chat.completion.chunk</code> (reasoning, then role, then text)</td>
+                <td>
+                  <code>data: [DONE]</code>. The hold is before the whole trailer: the usage chunk
+                  (when present) and <code>[DONE]</code> are held together. The usage chunk is not
+                  counted.
+                </td>
+                <td>2, or 2 + ceil(reasoning length / chunkSize)</td>
+              </tr>
+              <tr>
+                <td>
+                  OpenAI Responses SSE and WS (<code>openai-responses</code>,
+                  <code>openai-responses-ws</code>)
+                </td>
+                <td>each typed event</td>
+                <td>
+                  <code>response.completed</code> (or <code>response.incomplete</code> on the
+                  misbehavior path)
+                </td>
+                <td>5 for plain text</td>
+              </tr>
+              <tr>
+                <td>Anthropic Messages SSE (<code>anthropic-messages</code>)</td>
+                <td>each event</td>
+                <td><code>message_stop</code></td>
+                <td>3 for plain text</td>
+              </tr>
+              <tr>
+                <td>Gemini SSE (<code>gemini</code>)</td>
+                <td>each chunk</td>
+                <td>the chunk that carries <code>finishReason</code>, which is the last chunk</td>
+                <td>1, when the text spans more than one chunk</td>
+              </tr>
+              <tr>
+                <td>Gemini Interactions SSE (<code>gemini-interactions</code>)</td>
+                <td><code>step.delta</code> only</td>
+                <td><code>interaction.completed</code></td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <td>Bedrock invoke (<code>bedrock-invoke</code>)</td>
+                <td>each event-stream chunk</td>
+                <td>the chunk that wraps <code>message_stop</code></td>
+                <td>
+                  3 for plain text; with reasoning, 3 + 3 + ceil(reasoning length / chunkSize)
+                </td>
+              </tr>
+              <tr>
+                <td>Bedrock converse (<code>bedrock-converse</code>)</td>
+                <td>each event</td>
+                <td>
+                  <code>messageStop</code>. The <code>metadata</code> event after it is never held.
+                </td>
+                <td>
+                  3 for plain text; with reasoning, 3 + 2 + ceil(reasoning length / chunkSize)
+                </td>
+              </tr>
+              <tr>
+                <td>Cohere SSE (<code>cohere</code>)</td>
+                <td>each event</td>
+                <td><code>message-end</code></td>
+                <td>3</td>
+              </tr>
+              <tr>
+                <td>Ollama NDJSON (<code>ollama</code>)</td>
+                <td>each line</td>
+                <td>the <code>done: true</code> line</td>
+                <td>1, or 1 + ceil(reasoning length / chunkSize)</td>
+              </tr>
+              <tr>
+                <td>Streamed transcription (<code>transcription</code>)</td>
+                <td>each <code>transcript.text.delta</code></td>
+                <td><code>transcript.text.done</code></td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <td>Raw streamed fixture (<code>raw</code>)</td>
+                <td>each event</td>
+                <td>
+                  none: the bytes are yours. The last hold point is before the closing trailer and
+                  the end of the response. On <code>openai-chat</code> that trailer is
+                  <code>data: [DONE]</code>.
+                </td>
+                <td>&mdash;</td>
+              </tr>
+              <tr>
+                <td>OpenAI Realtime WS (<code>openai-realtime</code>)</td>
+                <td>
+                  each <code>response.output_text.delta</code> /
+                  <code>response.function_call_arguments.delta</code>; on transcription, each
+                  <code>&hellip;input_audio_transcription.delta</code>
+                </td>
+                <td>
+                  <code>response.done</code>; on transcription,
+                  <code>conversation.item.input_audio_transcription.completed</code>
+                </td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <td>Gemini Live WS (<code>gemini-live</code>)</td>
+                <td>
+                  each <code>serverContent.modelTurn</code> part message and each
+                  <code>toolCall</code> message
+                </td>
+                <td>the <code>turnComplete</code> message</td>
+                <td>1</td>
+              </tr>
+              <tr>
+                <td>OpenAI live-session replay (<code>openai-live</code>)</td>
+                <td>each replayed server event except the final <code>session.closed</code></td>
+                <td>
+                  none. The final <code>session.closed</code> is treated like a trailer: the last
+                  hold point is before it.
+                </td>
+                <td>
+                  depends on the recording: the first replayed server event that carries text.
+                  Events with no text (such as <code>session.started</code>) are counted too.
+                </td>
+              </tr>
+              <tr>
+                <td>A2A streaming task (<code>a2a</code>)</td>
+                <td>each event</td>
+                <td>
+                  the first <code>status</code> event with a terminal state. With none, the last
+                  hold point is before the response ends.
+                </td>
+                <td>
+                  depends on the event list: the first event that carries text. Events with no text
+                  (such as a <code>TASK_STATE_WORKING</code> status) are counted too.
+                </td>
+              </tr>
+              <tr>
+                <td>A2A conversation turn, streamed (<code>a2a</code>)</td>
+                <td>none</td>
+                <td>its one event: the stream always holds before it</td>
+                <td>&mdash;</td>
+              </tr>
+              <tr>
+                <td>MCP fake tool call (<code>mcp</code>)</td>
+                <td>each replayed notification</td>
+                <td>the result event</td>
+                <td>&mdash;</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Where a stream can hold:</p>
+        <ul>
+          <li>immediately before each counted frame;</li>
+          <li>immediately before the completion frame, counted or not;</li>
+          <li>
+            only for a reply with no completion frame (raw fixtures, an A2A task with no terminal
+            status, the live-session replay): before the closing trailer. On raw OpenAI chat, the
+            client therefore has not received <code>[DONE]</code> while the stream is held.
+          </li>
+        </ul>
+        <p>
+          <strong>Nothing is held after the completion frame.</strong> Every later frame (such as
+          Bedrock converse <code>metadata</code>, or A2A events after a terminal status), the
+          trailer and the end of the response go out freely, and any frames left from a
+          <code>{ frames: n }</code> release are dropped. Other events that are neither counted nor
+          the completion frame go out when the surface reaches them; they are never held on their
+          own.
+        </p>
+
+        <h3 id="stream-hold-clamp">The clamp</h3>
+        <p>
+          The first hold is clamped: when <code>afterFrames</code> is at least the number of counted
+          frames before the completion frame, the stream holds immediately before the completion
+          frame. While it is held there, the client has <strong>not</strong> received the completion
+          signal, so its SDK has not finalized the reply.
+        </p>
+        <ul>
+          <li>
+            Gemini SSE: the completion frame is the last chunk. At the clamp the client has every
+            chunk except the last one, and that last chunk can carry text. A reply that fits in one
+            chunk therefore holds with <code>framesSent: 0</code>.
+          </li>
+          <li>OpenAI chat: neither the usage chunk nor <code>[DONE]</code> has been sent.</li>
+          <li>
+            Raw fixtures and an A2A task with no terminal status: the response has not ended. Raw
+            OpenAI chat has not sent <code>data: [DONE]</code>.
+          </li>
+        </ul>
+
+        <h3 id="stream-hold-release">Stepping and release</h3>
+        <ul>
+          <li>
+            <code>{ "all": true }</code> sends the rest of the reply. The stream never holds again.
+          </li>
+          <li>
+            <code>{ "frames": n }</code> sets the budget to exactly <code>n</code> counted frames.
+            When the budget reaches 0 and a hold point remains, the stream holds again: a new
+            timeout starts, <code>heldSince</code> is set, and <code>holdCount</code> goes up by 1.
+          </li>
+          <li>
+            Only the first hold is clamped. A later step is not: if <code>n</code> is more than the
+            counted frames left before the completion frame, the stream does not hold before the
+            completion frame and completes.
+          </li>
+          <li>
+            When the completion frame is itself counted (Ollama <code>done: true</code>,
+            Gemini&rsquo;s <code>finishReason</code> chunk), <code>{ "frames": 1 }</code> at the
+            clamp sends it and the stream completes. <code>holdCount</code> stays 1.
+          </li>
+          <li>
+            A release answers at once. It does not wait for the released frames to be written. A
+            release while the stream is <code>streaming</code> is an error (409), not a queued
+            credit.
+          </li>
+          <li>
+            A hold at a point where nothing has been written on an HTTP response sends the response
+            head, so <code>fetch()</code> resolves.
+          </li>
+        </ul>
+
+        <h3 id="stream-hold-timing">Timing</h3>
+        <ul>
+          <li>
+            Per-frame delays (<code>latency</code>, <code>streamingProfile</code>,
+            <code>recordedTimings</code>, <code>replaySpeed</code>, A2A <code>delayMs</code>, the
+            WebSocket pacing) are paid before the hold point. On release, that frame is written at
+            once, and later frames keep their normal pacing.
+          </li>
+          <li>
+            Schedules measured from the start of the reply move forward by the time held: MCP
+            recorded notification times, and the live-session replay schedule (see
+            <a href="/record-replay#live-stream-hold">GPT-Live: stream hold</a>).
+          </li>
+          <li>
+            <code>disconnectAfterMs</code> is wall-clock time. It keeps running while the stream is
+            held, and it wins if it fires first.
+          </li>
+          <li>
+            <code>truncateAfterChunks</code> is unchanged. When it is &le; <code>afterFrames</code>,
+            the stream is truncated before it is held, and the loader warns. See
+            <a href="/chaos-testing#stream-hold">Chaos testing</a>.
+          </li>
+        </ul>
+
+        <h3 id="stream-hold-ending">How a held stream ends</h3>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th><code>interruptReason</code></th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>client disconnect or WebSocket close</td>
+              <td><code>client aborted</code></td>
+              <td>the surface&rsquo;s usual teardown</td>
+            </tr>
+            <tr>
+              <td><code>disconnectAfterMs</code> fires</td>
+              <td><code>disconnectAfterMs</code></td>
+              <td>the same</td>
+            </tr>
+            <tr>
+              <td><code>hold.timeoutMs</code> expires</td>
+              <td><code>hold timeout</code></td>
+              <td>
+                The stream is <strong>aborted</strong>, not released: no completion frame is sent.
+                HTTP: the response is destroyed. WebSocket: the connection is closed. Live session:
+                it fails with an <code>aimock.error</code> of category <code>timeout</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>POST /__aimock/reset</code>, or a server shutdown</td>
+              <td><code>hold aborted</code></td>
+              <td>the same as a timeout</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          An interrupted stream is journaled with <code>response.interrupted: true</code> and the
+          same <code>interruptReason</code>.
+        </p>
+
+        <h3 id="stream-hold-not-streamed">Replies that cannot stream</h3>
+        <p>
+          A stream hold is defined in frames, so <code>hold</code> on a reply that does not stream
+          is an error, never ignored:
+        </p>
+        <ul>
+          <li>
+            A fixture whose <code>match.endpoint</code> never streams (<code>image</code>,
+            <code>speech</code>, <code>translation</code>, <code>video</code>,
+            <code>embedding</code>, <code>audio-gen</code>, every <code>elevenlabs-*</code>,
+            <code>byteplus-tts</code>, <code>fal-audio</code>, <code>fal</code>) is a load error:
+            <code>hold is not supported on endpoint "image": its replies cannot stream</code>.
+          </li>
+          <li>
+            A fixture with a static reply that cannot stream (error, image, audio, video, embedding,
+            JSON) is a load error:
+            <code>hold is not supported on a error response: it cannot stream</code>.
+            <code>mock.on*()</code> and <code>addFixture()</code> throw a <code>TypeError</code>
+            with the same message.
+          </li>
+          <li>
+            A response function that returns one of those shapes fails the request:
+            <code
+              >aimock: fixture has hold, but its response factory returned a reply that cannot
+              stream (image)</code
+            >.
+          </li>
+          <li>
+            A fixture with <code>hold</code> matched by a request that is not streamed (<code
+              >stream: false</code
+            >, <code>whisper-1</code>, a JSON transcription) gets an HTTP 500 in the
+            provider&rsquo;s error shape with
+            <code>aimock: fixture has hold, but this request is not streamed</code>, and the message
+            is journaled as <code>response.error</code>.
+          </li>
+          <li>
+            Gemini Live audio replies and empty-text replies send no counted frame, so a fixture
+            with
+            <code>hold</code> there fails the turn with an <code>INTERNAL</code> error (code 13):
+            <code>aimock: fixture has hold, but this reply is not streamed</code>.
+          </li>
+          <li>
+            A2A and MCP have their own cases: see
+            <a href="/a2a-mock#stream-hold">A2A</a> and <a href="/mcp-mock#stream-hold">MCP</a>.
+          </li>
+        </ul>
+        <p>
+          On the WebSocket surfaces, a request-time rejection uses the connection&rsquo;s usual
+          error path: an error event on Responses WS and Realtime, an <code>INTERNAL</code> error on
+          Gemini Live, and <code>protocol-divergence</code> on a live session.
+        </p>
       </main>
       <aside class="page-toc" id="page-toc"></aside>
     </div>
