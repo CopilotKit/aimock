@@ -6,6 +6,16 @@
 
 - Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match (#672)
 
+## [1.50.1] - 2026-12-09
+
+### Changed
+
+- `aimock-pytest` 0.7.10 defaults to `@copilotkit/aimock` 1.50.1
+
+### Fixed
+
+- Ollama `/api/chat` and `/api/generate` report `usage` as `prompt_eval_count`/`eval_count` (#687)
+
 ## [1.50.0] - 2026-12-07
 
 ### Changed

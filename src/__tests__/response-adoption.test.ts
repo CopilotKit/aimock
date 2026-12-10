@@ -1160,7 +1160,7 @@ const codecCallInventory = [
   ["gemini.ts", "gemini", "render", 4],
   ["gemini-interactions.ts", "interactions", "render", 2],
   ["cohere.ts", "cohere", "render", 1],
-  ["ollama.ts", "ollama", "render", 3],
+  ["ollama.ts", "ollama", "render", 4],
   ["ws-realtime.ts", "realtime", "render", 8],
 ] as const;
 
