@@ -74,6 +74,42 @@ describe("resolveUpstreamUrl origin pin", () => {
   });
 });
 
+describe("resolveUpstreamUrl base-path pin", () => {
+  it.each([
+    ["https://api.openai.com", "/v1/..//evil.example/v1/chat/completions"],
+    ["https://api.openai.com", "/v1/%2e%2e//evil.example/v1/chat/completions"],
+    ["https://api.openai.com", "/././/evil.example/v1"],
+    ["https://gw.example/openai", "/../anthropic/v1/messages"],
+    ["https://gw.example/openai", "/v1/../../anthropic/v1/messages"],
+    ["https://gw.example/openai/", "/%2e%2e/anthropic/v1/messages"],
+    ["https://gw.example/openai", "/.%2e/anthropic/v1/messages"],
+  ])("rejects a path that leaves the base path: %s + %s", (base, path) => {
+    expect(() => resolveUpstreamUrl(base, path)).toThrow(UnsafeUpstreamPathError);
+  });
+
+  it.each([
+    [
+      "https://gw.example/openai",
+      "/v1/chat/completions",
+      "https://gw.example/openai/v1/chat/completions",
+    ],
+    [
+      "https://gw.example/openai",
+      "/v1/x/../chat/completions",
+      "https://gw.example/openai/v1/chat/completions",
+    ],
+    [
+      "https://api.openai.com",
+      "/v1/./chat/completions",
+      "https://api.openai.com/v1/chat/completions",
+    ],
+    ["https://api.openai.com", "/", "https://api.openai.com/"],
+    ["https://api.openai.com", "/v1/models/a..b", "https://api.openai.com/v1/models/a..b"],
+  ])("keeps a path inside the base path: %s + %s", (base, path, expected) => {
+    expect(resolveUpstreamUrl(base, path).href).toBe(expected);
+  });
+});
+
 describe("isUnsafeUpstreamPath decode depth", () => {
   // "/" percent-encoded n times: %2F, %252F, %25252F, ...
   const encodeSlash = (n: number): string => "%" + "25".repeat(n - 1) + "2F";

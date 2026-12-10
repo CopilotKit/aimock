@@ -76,10 +76,12 @@ export function isUnsafeUpstreamPath(pathname: string): boolean {
  * Without this, `new URL("/v1/chat/completions", "https://openrouter.ai/api")`
  * resolves to `https://openrouter.ai/v1/chat/completions` — losing the `/api` prefix.
  *
- * The result is pinned to the base's origin. A pathname that is absolute or
- * protocol-relative (in any spelling) throws `UnsafeUpstreamPathError`, and so
- * does any result whose origin differs from the base's. This fails closed, so
- * a request path can never send a provider credential to another host.
+ * The result is pinned to the base's origin and base path. A pathname that is
+ * absolute or protocol-relative (in any spelling) throws
+ * `UnsafeUpstreamPathError`, and so does any result whose origin differs from
+ * the base's, or whose path leaves the base path (dot segments) or begins
+ * with an empty segment (`//host`). This fails closed, so a request path can
+ * never send a provider credential to another host or another base path.
  */
 export function resolveUpstreamUrl(base: string, pathname: string): URL {
   const baseOrigin = new URL(base).origin;
@@ -95,6 +97,13 @@ export function resolveUpstreamUrl(base: string, pathname: string): URL {
     throw new UnsafeUpstreamPathError(
       `Resolved upstream origin ${resolved.origin} differs from the configured upstream origin ${baseOrigin}`,
     );
+  }
+  // Dot segments are resolved above, so this checks the normalized path. It
+  // must stay under the base path, and what follows the base path must not
+  // start with another "/" (a `//host` request-target).
+  const basePath = new URL(normalizedBase).pathname;
+  if (!resolved.pathname.startsWith(basePath) || resolved.pathname[basePath.length] === "/") {
+    throw new UnsafeUpstreamPathError("Request path leaves the configured upstream base path");
   }
   return resolved;
 }

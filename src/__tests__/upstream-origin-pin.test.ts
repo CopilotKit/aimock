@@ -154,10 +154,10 @@ afterEach(async () => {
   tmpDir = undefined;
 });
 
-async function startProxy(opts: { auth: boolean }): Promise<number> {
+async function startProxy(opts: { auth: boolean; openaiBase?: string }): Promise<number> {
   const record: RecordConfig = {
     providers: {
-      openai: upstream!.origin,
+      openai: opts.openaiBase ?? upstream!.origin,
       anthropic: upstream!.origin,
       fal: upstream!.origin,
     },
@@ -257,6 +257,39 @@ describe.each([{ auth: false }, { auth: true }])(
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect(res.status).toBeLessThan(500);
       expect(upstream!.hits).toEqual([]);
+    });
+
+    it.each([
+      "/v1/..//@A/v1/chat/completions",
+      "/v1/%2e%2e//@A/v1/chat/completions",
+      "/././/@A/v1/chat/completions",
+    ])(
+      "chat completions: dot-segment path %s is rejected before any upstream contact",
+      async (vector) => {
+        const port = await startProxy({ auth });
+        const res = await rawRequest(port, expand(vector), chatReq, clientHeaders());
+        expect(res.status, res.body).toBe(400);
+        expect(upstream!.hits, `upstream received: ${JSON.stringify(upstream!.hits)}`).toEqual([]);
+        expect(attacker!.hits).toEqual([]);
+      },
+    );
+
+    it.each(["/v1/../../other/v1/chat/completions", "/../other/v1/chat/completions"])(
+      "chat completions: %s cannot leave a path-prefixed upstream base",
+      async (vector) => {
+        const port = await startProxy({ auth, openaiBase: `${upstream!.origin}/openai` });
+        const res = await rawRequest(port, vector, chatReq, clientHeaders());
+        expect(res.status, res.body).toBe(400);
+        expect(upstream!.hits, `upstream received: ${JSON.stringify(upstream!.hits)}`).toEqual([]);
+      },
+    );
+
+    it("chat completions: a path-prefixed upstream base still proxies a normal path", async () => {
+      const port = await startProxy({ auth, openaiBase: `${upstream!.origin}/openai` });
+      const res = await rawRequest(port, "/v1/chat/completions", chatReq, clientHeaders());
+      expect(res.status, res.body).toBe(200);
+      expect(upstream!.hits.map((h) => h.url)).toEqual(["/openai/v1/chat/completions"]);
+      expect(upstream!.hits[0].authorization).toBe(`Bearer ${PROVIDER_KEY}`);
     });
 
     it.each([5, 6])(
