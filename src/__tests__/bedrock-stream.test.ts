@@ -511,8 +511,17 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
       },
     ]);
     const { start, delta } = await usageOf("withusage");
-    expect(start).toEqual({ input_tokens: 12, output_tokens: 34 });
-    expect(delta).toEqual({ output_tokens: 34 });
+    expect(start).toEqual({
+      input_tokens: 12,
+      output_tokens: 34,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+    expect(delta).toEqual({
+      output_tokens: 34,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
   });
 
   it("keeps cache counts alongside output_tokens on message_delta", async () => {
@@ -533,8 +542,8 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
     const { delta } = await usageOf("cached");
     expect(delta).toEqual({
       output_tokens: 7,
-      cache_read_input_tokens: 600,
       cache_creation_input_tokens: 40,
+      cache_read_input_tokens: 600,
     });
   });
 

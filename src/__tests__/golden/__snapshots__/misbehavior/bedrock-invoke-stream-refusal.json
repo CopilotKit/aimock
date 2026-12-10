@@ -16,7 +16,7 @@
         ":message-type": "event"
       },
       "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-      "decodedBytes": "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"anthropic.claude-3-sonnet-20240229-v1:0\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":7,\"output_tokens\":1}}}"
+      "decodedBytes": "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"anthropic.claude-3-sonnet-20240229-v1:0\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":7,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}}"
     },
     {
       "headers": {
@@ -25,7 +25,7 @@
         ":message-type": "event"
       },
       "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-      "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_sequence\":null,\"stop_details\":{\"type\":\"refusal\",\"category\":null,\"explanation\":\"No.\"}},\"usage\":{\"output_tokens\":1}}"
+      "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_sequence\":null,\"stop_details\":{\"type\":\"refusal\",\"category\":null,\"explanation\":\"No.\"}},\"usage\":{\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}"
     },
     {
       "headers": {

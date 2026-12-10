@@ -622,7 +622,12 @@ test.each(reasoningCases.flatMap((cell) => [false, true].map((stream) => ({ ...c
           expect(result.events.filter((event) => event.type === "content_block_stop")).toEqual([
             { type: "content_block_stop", index: 0 },
           ]);
+          const delta = result.events.find((event) => event.type === "message_delta");
           expect(result.events.at(-1)).toEqual({ type: "message_stop" });
+          expect(delta?.type === "message_delta" ? delta.usage : undefined).toMatchObject({
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          });
           expect(result.events.filter((event) => event.type === "message_delta")).toHaveLength(1);
         } else {
           expect(result.message?.content).toHaveLength(1);

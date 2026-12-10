@@ -121,7 +121,13 @@ describe("Anthropic codec boundary", () => {
     expect(renderUsage(resolved, "messages-final")).toEqual({
       input_tokens: 0,
       output_tokens: 9,
+      cache_creation_input_tokens: 0,
       cache_read_input_tokens: 3,
+    });
+    // No supplied usage and no fault: no cache counts, so the bytes stay as before.
+    expect(renderUsage(resolveUsage(), "messages-final")).toEqual({
+      input_tokens: 0,
+      output_tokens: 0,
     });
     expect(resolveUsage().supplied).toBe(false);
     expect(resolveUsage().native).toBeUndefined();
@@ -132,18 +138,26 @@ describe("Anthropic codec boundary", () => {
       { usage: { input_tokens: 111, output_tokens: 77 } },
       { inputTokens: 5, outputTokens: 6 },
     );
+    const zeroCache = { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     expect(renderUsage(resolved, "messages-start", "applied-misbehavior")).toEqual({
       input_tokens: 5,
       output_tokens: 6,
+      ...zeroCache,
     });
-    expect(renderUsage(resolved, "messages-delta")).toEqual({ input_tokens: 5, output_tokens: 6 });
+    expect(renderUsage(resolved, "messages-delta")).toEqual({
+      input_tokens: 5,
+      output_tokens: 6,
+      ...zeroCache,
+    });
     expect(renderUsage(resolved, "messages-delta", "applied-misbehavior")).toEqual({
       input_tokens: 5,
       output_tokens: 6,
+      ...zeroCache,
     });
-    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 6 });
+    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 6, ...zeroCache });
     expect(renderUsage(resolved, "bedrock-delta", "applied-misbehavior")).toEqual({
       output_tokens: 6,
+      ...zeroCache,
     });
     expect(captureUsage(resolved.native, { input_tokens: 12 })).toEqual({
       input_tokens: 12,
@@ -277,22 +291,25 @@ describe("actual Anthropic usage and finish equivalence", () => {
           expect(got.tail).toBeUndefined();
           const input = usage === "conflicts" ? 6 : usage === "null-members" ? 4 : 0;
           const output = usage === "conflicts" ? 9 : usage === "null-members" ? 8 : 0;
-          const cache =
-            usage === "conflicts"
-              ? ',\\"cache_read_input_tokens\\":3,\\"cache_creation_input_tokens\\":2'
-              : "";
+          // Supplied usage always reports both cache counts (0 unless set);
+          // absent or null usage keeps the input/output-only shape.
+          const supplied = usage !== "absent" && usage !== "null";
+          const [creation, read] = usage === "conflicts" ? [2, 3] : [0, 0];
+          const cache = supplied
+            ? `,\\"cache_creation_input_tokens\\":${creation},\\"cache_read_input_tokens\\":${read}`
+            : "";
           const bytes = serializeGolden(got);
           expect(bytes).toContain(
             `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}${cache}}`,
           );
-          if (usage !== "conflicts") expect(bytes).not.toContain("cache_read_input_tokens");
+          if (!supplied) expect(bytes).not.toContain("cache_read_input_tokens");
           expect(bytes).not.toContain('\\"cache_creation\\":');
           if (wire === "messages-stream")
             expect(messageDeltaUsage(got)).toEqual({
-              ...(usage === "absent" || usage === "null" ? {} : { input_tokens: input }),
+              ...(supplied ? { input_tokens: input } : {}),
               output_tokens: output,
-              ...(usage === "conflicts"
-                ? { cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }
+              ...(supplied
+                ? { cache_creation_input_tokens: creation, cache_read_input_tokens: read }
                 : {}),
             });
           if (wire === "bedrock-stream")
@@ -306,7 +323,10 @@ describe("actual Anthropic usage and finish equivalence", () => {
         const got = await capture(wire, fault);
         expect(got.status).toBe(200);
         const bytes = serializeGolden(got);
-        expect(bytes).not.toContain("cache_read_input_tokens");
+        // Applied faults serve estimated usage with both cache counts at 0,
+        // never the fixture's cache_read_input_tokens (3).
+        expect(bytes).not.toContain('\\"cache_read_input_tokens\\":3');
+        const zero = ',\\"cache_creation_input_tokens\\":0,\\"cache_read_input_tokens\\":0';
         const [input, output] = {
           "empty-response": [4, 1],
           refusal: [2, 6],
@@ -314,12 +334,17 @@ describe("actual Anthropic usage and finish equivalence", () => {
           "stop-length-mid-tool": [5, 4],
         }[fault];
         expect(bytes).toContain(
-          `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}}`,
+          `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}${zero}}`,
         );
         if (wire === "messages-stream")
-          expect(messageDeltaUsage(got)).toEqual({ input_tokens: input, output_tokens: output });
+          expect(messageDeltaUsage(got)).toEqual({
+            input_tokens: input,
+            output_tokens: output,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          });
         if (wire === "bedrock-stream")
-          expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}}`);
+          expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}${zero}}`);
         evidence(`${wire}-${fault}`, got);
       });
     }

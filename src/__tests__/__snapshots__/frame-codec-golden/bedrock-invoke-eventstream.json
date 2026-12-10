@@ -868,7 +868,7 @@
         "op": "write",
         "frames": [
           {
-            "total": 439,
+            "total": 519,
             "headersLength": 75,
             "preludeOk": true,
             "messageOk": true,
@@ -877,7 +877,7 @@
               ":event-type": "chunk",
               ":message-type": "event"
             },
-            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"<masked>\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"content\\\":[],\\\"model\\\":\\\"anthropic.claude-3-5-sonnet-20241022-v2:0\\\",\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":3,\\\"output_tokens\\\":10}}}\"}"
+            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_start\\\",\\\"message\\\":{\\\"id\\\":\\\"<masked>\\\",\\\"type\\\":\\\"message\\\",\\\"role\\\":\\\"assistant\\\",\\\"content\\\":[],\\\"model\\\":\\\"anthropic.claude-3-5-sonnet-20241022-v2:0\\\",\\\"stop_reason\\\":null,\\\"stop_sequence\\\":null,\\\"usage\\\":{\\\"input_tokens\\\":3,\\\"output_tokens\\\":10,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0}}}\"}"
           }
         ]
       },
@@ -1004,7 +1004,7 @@
         "op": "write",
         "frames": [
           {
-            "total": 251,
+            "total": 331,
             "headersLength": 75,
             "preludeOk": true,
             "messageOk": true,
@@ -1013,7 +1013,7 @@
               ":event-type": "chunk",
               ":message-type": "event"
             },
-            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_delta\\\",\\\"delta\\\":{\\\"stop_reason\\\":\\\"tool_use\\\",\\\"stop_sequence\\\":null},\\\"usage\\\":{\\\"output_tokens\\\":10}}\"}"
+            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_delta\\\",\\\"delta\\\":{\\\"stop_reason\\\":\\\"tool_use\\\",\\\"stop_sequence\\\":null},\\\"usage\\\":{\\\"output_tokens\\\":10,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0}}\"}"
           }
         ]
       },
