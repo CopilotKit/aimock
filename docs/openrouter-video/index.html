@@ -360,13 +360,14 @@ $ npx -p @copilotkit/aimock llmock -f ./fixtures \
           off-origin <code>unsigned_urls[0]</code> (e.g. a CDN host) is fetched <em>without</em> the
           Authorization header, with a warning. A content download on a host other than the provider
           host (the first URL or any redirect hop, at most 5 hops) refuses private, loopback and
-          link-local addresses, including <code>169.254.169.254</code> and their IPv6 forms; host
-          names are resolved first. Such a download returns 502 and records nothing. The provider
-          host itself is always allowed, so a local stub provider keeps working. Set
-          <code>AIMOCK_ALLOW_PRIVATE_URLS=1</code> to allow private addresses. Strict mode wins over
-          record: a strict no-match returns 503 and nothing is proxied. Without a configured
-          <code>openrouter</code> provider URL, <code>--record</code> warns and serves the normal
-          no-match 404.
+          link-local addresses, including <code>169.254.169.254</code> and their IPv6 forms; the
+          address is checked both before the request and when the connection opens, so a name that
+          changes its answer between lookups is still refused. Such a download returns 502 with a
+          generic error and records nothing. The provider host itself is always allowed, so a local
+          stub provider keeps working. Set <code>AIMOCK_ALLOW_PRIVATE_URLS=1</code> to allow private
+          addresses. Strict mode wins over record: a strict no-match returns 503 and nothing is
+          proxied. Without a configured <code>openrouter</code> provider URL,
+          <code>--record</code> warns and serves the normal no-match 404.
         </p>
 
         <p>

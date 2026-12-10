@@ -37,7 +37,7 @@ import {
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
 import { isProviderOrigin } from "./provider-auth.js";
-import { assertAllowedHost } from "./fixtures-remote.js";
+import { assertAllowedHost, guardedFetch, PrivateAddressError } from "./fixtures-remote.js";
 import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   readBodyIdle,
@@ -283,6 +283,37 @@ function advanceJob(job: OpenRouterVideoReplayJob): void {
 const MAX_CONTENT_REDIRECTS = 5;
 
 /**
+ * One request to a host other than the provider host. `assertAllowedHost`
+ * refuses a private, loopback or link-local target early with a clear error.
+ * `guardedFetch` then checks the address the socket actually connects to
+ * (`guardedLookup`), so a name that resolves to a public address for the
+ * first check and to a private one for the connection is still refused.
+ * It never follows redirects; the caller handles each hop.
+ *
+ * Errors carry fixed text: the message reaches the client in a 502 body, so
+ * it must not name the host or the resolved address.
+ */
+async function fetchOffHost(
+  target: URL,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<Response> {
+  try {
+    await assertAllowedHost(target.hostname);
+    return await guardedFetch(target, { headers, signal });
+  } catch (err) {
+    if (signal.aborted) throw signal.reason;
+    if (err instanceof PrivateAddressError) {
+      throw new Error(
+        "Upstream content URL resolves to a private address: not allowed by default (set AIMOCK_ALLOW_PRIVATE_URLS=1 to override)",
+        { cause: err },
+      );
+    }
+    throw new Error("Upstream content request failed", { cause: err });
+  }
+}
+
+/**
  * Fetch a byte-bearing upstream URL with `record.upstreamTimeoutMs` gating
  * only the HEADERS: the abort timer is cleared the moment the response head
  * arrives, so a long — but steadily progressing — body download is never
@@ -294,9 +325,10 @@ const MAX_CONTENT_REDIRECTS = 5;
  * provider origin, and a hop off that origin carries no credential headers.
  *
  * A target (the first URL or any hop) on a host other than the provider host
- * must not resolve to a private, loopback or link-local address
- * (`assertAllowedHost`, the same rule as remote fixtures). The provider host
- * itself is always allowed, so a loopback stub provider keeps working.
+ * must not resolve to a private, loopback or link-local address. See
+ * `fetchOffHost`: the address is checked when the socket connects, not only
+ * before the request. The provider host itself is always allowed and keeps
+ * the built-in `fetch` path, so a loopback stub provider keeps working.
  */
 async function fetchHeadersWithTimeout(
   url: URL,
@@ -317,12 +349,14 @@ async function fetchHeadersWithTimeout(
       ? headers
       : stripCredentialHeaders(headers);
     for (let hop = 0; ; hop++) {
-      if (target.hostname !== providerHost) await assertAllowedHost(target.hostname);
-      const res = await fetch(target, {
-        headers: hopHeaders,
-        signal: controller.signal,
-        redirect: "manual",
-      });
+      const res =
+        target.hostname === providerHost
+          ? await fetch(target, {
+              headers: hopHeaders,
+              signal: controller.signal,
+              redirect: "manual",
+            })
+          : await fetchOffHost(target, hopHeaders, controller.signal);
       const location = res.headers.get("location");
       if (res.status < 300 || res.status >= 400 || location === null) return res;
       await res.body?.cancel();

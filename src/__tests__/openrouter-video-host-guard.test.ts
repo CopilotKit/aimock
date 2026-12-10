@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as net from "node:net";
@@ -16,6 +16,22 @@ import type { RecordConfig } from "../types.js";
  * loopback or link-local address. A hop on the provider host itself is always
  * allowed, so a loopback stub provider keeps working.
  */
+
+// DNS stub for the rebinding tests: a host name registered here answers the
+// pre-flight check (`dns/promises.lookup`, used by assertAllowedHost) with a
+// public address. The connect-time lookup is not stubbed, so the socket gets
+// the real (loopback) address. Every other host name passes through.
+const dnsStub = vi.hoisted(() => ({ preflight: new Map<string, string>() }));
+
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  const lookup = ((hostname: string, options?: unknown) => {
+    const address = dnsStub.preflight.get(hostname);
+    if (address) return Promise.resolve([{ address, family: 4 }]);
+    return (actual.lookup as (h: string, o?: unknown) => Promise<unknown>)(hostname, options);
+  }) as typeof actual.lookup;
+  return { ...actual, lookup, default: { ...actual, lookup } };
+});
 
 const CALLER_KEY = "sk-or-dummy-caller-0000";
 const VIDEO = Buffer.from("same-host-video-bytes");
@@ -122,11 +138,12 @@ afterEach(async () => {
   tmpDir = undefined;
   if (savedAllow === undefined) delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
   else process.env.AIMOCK_ALLOW_PRIVATE_URLS = savedAllow;
+  dnsStub.preflight.clear();
 });
 
-async function startMock(): Promise<string> {
+async function startMock(providerOrigin?: string): Promise<string> {
   const record: RecordConfig = {
-    providers: { openrouter: upstream!.origin },
+    providers: { openrouter: providerOrigin ?? upstream!.origin },
     fixturePath: tmpDir,
   };
   instance = await createServer([], { record });
@@ -196,14 +213,16 @@ describe("OpenRouter video content downloads off the provider host", () => {
     );
     const result = await runFlow(await startMock());
     expect(result.status, result.body).toBe(502);
-    expect(result.body).toContain("private address 169.254.169.254");
+    expect(result.body).toContain("private address");
+    expect(result.body).not.toContain("169.254");
   });
 
   it("refuses an IPv6 loopback literal on another host", async () => {
     upstream = await startListener(fakeUpstream({ contentUrl: () => "http://[::1]:9/secret" }));
     const result = await runFlow(await startMock());
     expect(result.status, result.body).toBe(502);
-    expect(result.body).toContain("private address ::1");
+    expect(result.body).toContain("private address");
+    expect(result.body).not.toContain("::1");
   });
 
   it("still records and serves content from the provider host, including a same-host redirect", async () => {
@@ -228,5 +247,96 @@ describe("OpenRouter video content downloads off the provider host", () => {
     const result = await runFlow(await startMock());
     expect(result.status, result.body).toBe(200);
     expect(internal!.hits.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("refuses a host that passes the pre-flight check but connects to loopback (DNS rebinding)", async () => {
+    // The pre-flight lookup answers with a public address; the socket's own
+    // lookup returns loopback. Only a connect-time check stops this.
+    dnsStub.preflight.set("localhost", "93.184.216.34");
+    upstream = await startListener(
+      fakeUpstream({ contentUrl: () => `http://localhost:${internal!.port}/secret` }),
+    );
+    const result = await runFlow(await startMock());
+    expect(result.status, result.body).toBe(502);
+    expect(result.body).not.toContain(INTERNAL_BODY);
+    expect(internal!.hits).toEqual([]);
+    expect(fixturesHold(INTERNAL_BODY)).toBe(false);
+  });
+
+  it("refuses a rebinding host reached by a redirect from the provider host", async () => {
+    dnsStub.preflight.set("localhost", "93.184.216.34");
+    upstream = await startListener(
+      fakeUpstream({
+        contentUrl: (self) => `${self.origin}/api/v1/videos/up-1/content?index=0`,
+        redirect: () => `http://localhost:${internal!.port}/secret`,
+      }),
+    );
+    const result = await runFlow(await startMock());
+    expect(result.status, result.body).toBe(502);
+    expect(internal!.hits).toEqual([]);
+    expect(fixturesHold(INTERNAL_BODY)).toBe(false);
+  });
+
+  it("keeps the 502 body generic: no private address, host or port", async () => {
+    upstream = await startListener(
+      fakeUpstream({ contentUrl: () => `http://localhost:${internal!.port}/secret` }),
+    );
+    const result = await runFlow(await startMock());
+    expect(result.status, result.body).toBe(502);
+    expect(result.body).toContain("private address");
+    expect(result.body).not.toContain("127.0.0.1");
+    expect(result.body).not.toContain("localhost");
+    expect(result.body).not.toContain(String(internal!.port));
+  });
+
+  it("treats a different-case spelling of the provider host as the provider host", async () => {
+    upstream = await startListener(
+      fakeUpstream({ contentUrl: (self) => `http://LocalHost:${self.port}/cdn/video.mp4` }),
+    );
+    const result = await runFlow(await startMock(`http://localhost:${upstream.port}`));
+    expect(result.status, result.body).toBe(200);
+    expect(result.body).toBe(VIDEO.toString());
+  });
+
+  it("checks a trailing-dot spelling of the provider host as another host", async () => {
+    upstream = await startListener(
+      fakeUpstream({ contentUrl: (self) => `http://localhost.:${self.port}/cdn/video.mp4` }),
+    );
+    const result = await runFlow(await startMock(`http://localhost:${upstream.port}`));
+    expect(result.status, result.body).toBe(502);
+    expect(upstream.hits.some((h) => h.includes("/cdn/"))).toBe(false);
+  });
+
+  it("checks a relative redirect against the host it was served from, at connect time", async () => {
+    // The first off-host hop is allowed (AIMOCK_ALLOW_PRIVATE_URLS=1 stands in
+    // for a public CDN). That hop then lifts the override and answers with a
+    // relative redirect, while its name still looks public to the pre-flight
+    // check. The relative hop resolves against the CDN host, not the provider,
+    // and is refused when its socket would connect to loopback.
+    process.env.AIMOCK_ALLOW_PRIVATE_URLS = "1";
+    dnsStub.preflight.set("localhost", "93.184.216.34");
+    await closeListener(internal);
+    internal = await startListener((req, res) => {
+      if (req.url === "/start") {
+        delete process.env.AIMOCK_ALLOW_PRIVATE_URLS;
+        res.writeHead(302, { Location: "/secret", Connection: "close" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "video/mp4", Connection: "close" });
+      res.end(INTERNAL_BODY);
+    });
+    upstream = await startListener(
+      fakeUpstream({
+        contentUrl: (self) => `${self.origin}/api/v1/videos/up-1/content?index=0`,
+        redirect: () => `http://localhost:${internal!.port}/start`,
+      }),
+    );
+    const result = await runFlow(await startMock());
+    expect(result.status, result.body).toBe(502);
+    expect(result.body).not.toContain(INTERNAL_BODY);
+    expect(internal!.hits).toEqual(["GET /start"]);
+    expect(upstream.hits.some((h) => h.includes("/secret"))).toBe(false);
+    expect(fixturesHold(INTERNAL_BODY)).toBe(false);
   });
 });
