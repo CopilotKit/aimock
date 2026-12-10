@@ -82,7 +82,7 @@ export function render(
     };
   }
   if (position === "bedrock-delta") {
-    return { output_tokens: variant === "ordinary" ? 0 : resolved.outputTokens, ...cache };
+    return { output_tokens: resolved.outputTokens, ...cache };
   }
   return { input_tokens: resolved.inputTokens, output_tokens: resolved.outputTokens, ...cache };
 }

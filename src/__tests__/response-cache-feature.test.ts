@@ -100,7 +100,7 @@ function assertUsage(got: CapturedExchange, wire: Wire, expected: object) {
   if (wire.endsWith("stream")) {
     expect(events.find((event) => event.type === "message_start")?.message.usage).toEqual(expected);
     expect(events.find((event) => event.type === "message_delta")?.usage).toEqual({
-      ...(wire === "bedrock-stream" ? { output_tokens: 0 } : counts),
+      ...(wire === "bedrock-stream" ? { output_tokens: 2 } : counts),
       ...("cache_read_input_tokens" in expected ? flat : {}),
     });
   } else expect(events[0].usage).toEqual(expected);
