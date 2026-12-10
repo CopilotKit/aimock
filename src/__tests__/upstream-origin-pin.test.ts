@@ -259,6 +259,23 @@ describe.each([{ auth: false }, { auth: true }])(
       expect(upstream!.hits).toEqual([]);
     });
 
+    it.each([5, 6])(
+      "chat completions: a separator encoded %i times is rejected, not forwarded",
+      async (n) => {
+        const slash = "%" + "25".repeat(n - 1) + "2F";
+        const port = await startProxy({ auth });
+        const res = await rawRequest(
+          port,
+          expand(`/${slash}${slash}@A/v1/chat/completions`),
+          chatReq,
+          clientHeaders(),
+        );
+        expect(res.status, res.body).toBe(400);
+        expect(upstream!.hits, `upstream received: ${JSON.stringify(upstream!.hits)}`).toEqual([]);
+        expect(attacker!.hits).toEqual([]);
+      },
+    );
+
     it("normal chat completions still proxy to the configured upstream with the provider key", async () => {
       const port = await startProxy({ auth });
       const res = await rawRequest(port, "/v1/chat/completions", chatReq, clientHeaders());

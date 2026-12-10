@@ -17,32 +17,42 @@ const URL_STRIPPED_RE = /[\t\n\r]/g;
 // eslint-disable-next-line no-control-regex -- matching C0 controls is the point
 const LEADING_C0_RE = /^[\u0000- ]+/;
 // Bound on repeated percent-decoding (catches double and triple encoding).
+// A path that still changes after this many rounds is treated as unsafe.
 const MAX_DECODE_ROUNDS = 4;
 
-function decodeRounds(value: string): string[] {
+/**
+ * The path and each of its percent-decoded forms, or `undefined` when the
+ * path is still changing after MAX_DECODE_ROUNDS decodes (fail closed).
+ * A form that does not decode (a stray `%`) is final.
+ */
+function decodeRounds(value: string): string[] | undefined {
   const forms = [value];
   let current = value;
-  for (let i = 0; i < MAX_DECODE_ROUNDS; i++) {
+  for (let i = 0; i <= MAX_DECODE_ROUNDS; i++) {
     let next: string;
     try {
       next = decodeURIComponent(current);
     } catch {
-      break;
+      return forms;
     }
-    if (next === current) break;
+    if (next === current) return forms;
+    if (i === MAX_DECODE_ROUNDS) return undefined;
     forms.push(next);
     current = next;
   }
-  return forms;
+  return undefined;
 }
 
 /**
  * True when `pathname`, joined to an upstream base, could name a different
  * origin: it is absolute (`scheme:`), protocol-relative (`//`, `/\`, `\\`),
- * or one of those once percent-decoded.
+ * or one of those once percent-decoded. A path still changing after
+ * MAX_DECODE_ROUNDS decodes is unsafe too.
  */
 export function isUnsafeUpstreamPath(pathname: string): boolean {
-  for (const form of decodeRounds(pathname)) {
+  const forms = decodeRounds(pathname);
+  if (!forms) return true;
+  for (const form of forms) {
     const cleaned = form.replace(URL_STRIPPED_RE, "").replace(LEADING_C0_RE, "");
     // Mirror resolveUpstreamUrl: at most one leading "/" is stripped, so what
     // remains must not begin with another separator or a scheme.

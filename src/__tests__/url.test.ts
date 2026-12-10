@@ -73,3 +73,23 @@ describe("resolveUpstreamUrl origin pin", () => {
     );
   });
 });
+
+describe("isUnsafeUpstreamPath decode depth", () => {
+  // "/" percent-encoded n times: %2F, %252F, %25252F, ...
+  const encodeSlash = (n: number): string => "%" + "25".repeat(n - 1) + "2F";
+
+  it.each([5, 6, 8])("fails closed on a path still changing after decoding (%i encodings)", (n) => {
+    const path = `/${encodeSlash(n)}${encodeSlash(n)}evil.example/v1`;
+    expect(isUnsafeUpstreamPath(path)).toBe(true);
+    expect(() => resolveUpstreamUrl("https://api.openai.com", path)).toThrow(
+      UnsafeUpstreamPathError,
+    );
+  });
+
+  it.each(["/v1/files/a%2520b", "/v1/files/100%25", "/v1/files/%zz-not-an-escape"])(
+    "still allows a path that becomes stable: %s",
+    (path) => {
+      expect(isUnsafeUpstreamPath(path)).toBe(false);
+    },
+  );
+});
