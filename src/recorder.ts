@@ -29,8 +29,12 @@ import {
 } from "./stream-collapse.js";
 import { CitationRecording, hasNativeCitations } from "./citation-recording.js";
 import { writeErrorResponse } from "./sse-writer.js";
-import { resolveUpstreamUrl } from "./url.js";
-import { applyConfiguredProviderAuth, applyProviderAuth } from "./provider-auth.js";
+import { resolveUpstreamUrl, UnsafeUpstreamPathError } from "./url.js";
+import {
+  applyConfiguredProviderAuth,
+  applyProviderAuth,
+  isProviderOrigin,
+} from "./provider-auth.js";
 import { isAuthenticatedRequest, isRecognizedApiKeyHeader } from "./api-key-auth.js";
 import {
   getTestId,
@@ -234,22 +238,30 @@ export function setForwardHeaderDefault(
  * Construct the only safe egress map when inbound access control is enabled.
  * Test credentials are always removed; a static configured provider credential
  * is mandatory so an accepted test credential can never become an upstream one.
+ *
+ * The configured credential is attached only when `target` is on the origin of
+ * `providerBase` (the configured upstream). Off that origin the headers carry
+ * no configured credential: with inbound auth on they carry none at all.
  */
 export function prepareEgressHeaders(
   req: http.IncomingMessage,
   target: URL,
   providerKey: RecordProviderKey,
   configuredKey: string | undefined,
+  providerBase: string | undefined,
 ): Record<string, string> | undefined {
   const headers = buildForwardHeaders(req);
   if (!isAuthenticatedRequest(req)) {
-    applyProviderAuth(headers, target, providerKey, configuredKey);
+    applyProviderAuth(headers, target, providerKey, configuredKey, providerBase);
     return headers;
   }
   for (const name of Object.keys(headers)) {
     if (isRecognizedApiKeyHeader(name)) delete headers[name];
   }
-  return configuredKey && applyConfiguredProviderAuth(headers, target, providerKey, configuredKey)
+  if (!configuredKey) return undefined;
+  // Off the provider origin (e.g. a CDN content URL), egress carries no credential.
+  if (!isProviderOrigin(target, providerBase)) return headers;
+  return applyConfiguredProviderAuth(headers, target, providerKey, configuredKey, providerBase)
     ? headers
     : undefined;
 }
@@ -578,6 +590,18 @@ export async function proxyAndRecord(
     target = resolveUpstreamUrl(upstreamUrl, pathname);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (err instanceof UnsafeUpstreamPathError) {
+      defaults.logger.warn(`Refusing to proxy provider "${providerKey}" request: ${msg}`);
+      writeErrorResponse(
+        res,
+        400,
+        renderError("openai", "route-failure", {
+          message: "Invalid request target",
+          type: "invalid_request_error",
+        }).body,
+      );
+      return "relayed";
+    }
     defaults.logger.error(
       `Invalid upstream URL for provider "${providerKey}": ${upstreamUrl} (${msg})`,
     );
@@ -600,6 +624,7 @@ export async function proxyAndRecord(
     target,
     providerKey,
     record.providerKeys?.[lookupKey],
+    upstreamUrl,
   );
   if (!forwardHeaders) {
     writeErrorResponse(

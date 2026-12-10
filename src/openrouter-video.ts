@@ -946,6 +946,7 @@ async function proxyOpenRouterVideoRecordContent(args: {
     contentUrl,
     "openrouter",
     record.providerKeys?.openrouter,
+    providerOrigin,
   );
   if (!headers) {
     proxyError("No configured provider credential");
@@ -1216,6 +1217,7 @@ export async function handleOpenRouterVideoModels(
         target,
         "openrouter",
         record.providerKeys?.openrouter,
+        upstreamBase,
       );
       if (!headers) throw new Error("No configured provider credential");
       const upstreamRes = await fetch(target, {
@@ -1775,6 +1777,7 @@ async function proxyOpenRouterVideoSubmit(args: {
       submitUrl,
       "openrouter",
       record.providerKeys?.openrouter,
+      record.providers.openrouter,
     );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
@@ -2033,6 +2036,7 @@ async function proxyOpenRouterVideoRecordPoll(args: {
       target,
       "openrouter",
       record.providerKeys?.openrouter,
+      record.providers.openrouter,
     );
     if (!headers) {
       proxyError("No configured provider credential");
@@ -2429,6 +2433,7 @@ async function captureOpenRouterVideoRecordFixture(args: {
         contentUrl,
         "openrouter",
         record.providerKeys?.openrouter,
+        providerOrigin,
       );
       if (!headers) {
         logger.error(

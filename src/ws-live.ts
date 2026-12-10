@@ -294,7 +294,7 @@ export function handleLiveSession(
       const credential = incoming?.match(/^\s*(?:Bearer|Key)\s+(.+)$/i)?.[1].trim();
       if (incoming && !options.localApiKeys?.includes(credential ?? ""))
         headers.Authorization = incoming;
-      applyProviderAuth(headers, target, "openai", record.providerKeys?.openai);
+      applyProviderAuth(headers, target, "openai", record.providerKeys?.openai, base.href);
       const selected = headers.Authorization?.replace(/^\s*(?:Bearer|Key)\s+/i, "").trim();
       recordingSecrets = [...(selected ? [selected] : []), ...(options.localApiKeys ?? [])];
       recorder = createLiveRecorder({

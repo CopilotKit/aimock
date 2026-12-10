@@ -36,7 +36,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
-import { resolveUpstreamUrl } from "./url.js";
+import { isUnsafeUpstreamPath, resolveUpstreamUrl } from "./url.js";
 import { applyProviderAuth } from "./provider-auth.js";
 import type { Journal } from "./journal.js";
 import { audioToFalFile } from "./fal-audio.js";
@@ -934,9 +934,11 @@ export async function walkFalQueue(args: {
   }
 
   // Inject aimock's own fal credential onto the walk headers up front so every
-  // fetch below (submit + polls) carries it. fal's scheme ignores the target
-  // URL, so any resolvable URL suffices.
-  applyProviderAuth(headers, resolveUpstreamUrl(upstreamBase, submitPath), "fal", builtinKey);
+  // fetch below (submit + polls) carries it. Every one of those fetches is
+  // pinned to the upstream origin: resolveUpstreamUrl throws on a path that
+  // would leave it, and envelope URLs are adopted only when same-origin.
+  const submitUrl = resolveUpstreamUrl(upstreamBase, submitPath);
+  applyProviderAuth(headers, submitUrl, "fal", builtinKey, upstreamBase);
 
   const deadline = Date.now() + timeoutMs;
   const perFetchTimeoutMs = clampTimeout(upstreamTimeoutMs, DEFAULT_FAL_FETCH_TIMEOUT_MS);
@@ -948,7 +950,6 @@ export async function walkFalQueue(args: {
     AbortSignal.timeout(Math.max(1, Math.min(perFetchTimeoutMs, deadline - Date.now())));
 
   // ── 1. POST submit ────────────────────────────────────────────────
-  const submitUrl = resolveUpstreamUrl(upstreamBase, submitPath);
   const submitRes = await fetch(submitUrl, {
     method: "POST",
     headers,
@@ -980,7 +981,8 @@ export async function walkFalQueue(args: {
   // proxy-in-front case (the configured upstream IS that proxy); off-origin,
   // unparseable, or absent envelope URLs fall back to the constructed
   // canonical paths on the upstream origin, with a warn.
-  const upstreamOrigin = submitUrl.origin;
+  // The origin comes from the configured base, never from the request path.
+  const upstreamOrigin = new URL(upstreamBase).origin;
   const adoptSameOrigin = (value: unknown, label: string, fallbackPath: string): URL => {
     if (typeof value === "string" && value) {
       try {
@@ -1092,6 +1094,27 @@ async function proxyAndRecordFalQueueSubmit(args: {
   if (!upstreamBase) {
     defaults.logger.warn(`No upstream URL configured for provider "fal" — cannot proxy`);
     return "no_upstream";
+  }
+
+  // A request path that would leave the upstream origin is a client error:
+  // refuse it before any upstream contact. walkFalQueue still fails closed.
+  if (isUnsafeUpstreamPath(strippedPath)) {
+    defaults.logger.warn(`Refusing to proxy provider "fal" request: unsafe request path`);
+    journal.add({
+      method: req.method ?? "POST",
+      path: pathname,
+      headers: flattenHeaders(req.headers),
+      body: syntheticReq,
+      response: { status: 400, fixture: null, source: "proxy" },
+    });
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      renderError("openai", "route-failure", {
+        message: "Invalid request target",
+        type: "invalid_request_error",
+      }).body,
+    );
+    return "handled";
   }
 
   defaults.logger.warn(`NO FIXTURE MATCH — walking fal queue at ${upstreamBase}${strippedPath}`);
