@@ -134,6 +134,15 @@
               </td>
             </tr>
             <tr>
+              <td><code>fakesReportTimeoutMs</code></td>
+              <td><code>number</code></td>
+              <td><code>10000</code></td>
+              <td>
+                Milliseconds to wait for the fake report before the read fails. Vitest&rsquo;s
+                default <code>hookTimeout</code> is also 10s: raise it for a larger value
+              </td>
+            </tr>
+            <tr>
               <td><code>testIdRoot</code></td>
               <td><code>string</code></td>
               <td>working directory</td>
@@ -352,6 +361,11 @@
           from the journal. A test with neither is not checked. If the journal is cleared during a
           test, only the requests still in it are checked. <code>mock().fakesReport()</code> returns
           the report itself.
+        </p>
+        <p>
+          If the report does not arrive within <code>fakesReportTimeoutMs</code> (default 10s), the
+          read fails with &ldquo;aimock fakes report: no response from &hellip; within
+          &hellip;ms&rdquo;. The same limit applies to <code>mock().fakesReport()</code>.
         </p>
 
         <h2>Without Plugins (Manual)</h2>
