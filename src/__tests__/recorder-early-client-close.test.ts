@@ -128,4 +128,144 @@ describe("recorder — early client socket close after [DONE]", () => {
       fs.rmSync(fixturePath, { recursive: true, force: true });
     }
   });
+
+  // The Responses API sends no `[DONE]`: its stream ends on `response.completed` and closes. A
+  // client that stops reading there (the Vercel AI SDK, TanStack AI) closed before upstream's `end`,
+  // and the recorder threw the response away: CopilotKit Intelligence's Learning agent got every
+  // answer while recording and left no fixture for most of them.
+  it("persists the full fixture when the client closes right after response.completed, before upstream end", async () => {
+    const UPSTREAM_END_DELAY_MS = 150;
+    const event = (data: Record<string, unknown>) =>
+      `event: ${String(data.type)}\ndata: ${JSON.stringify(data)}\n\n`;
+    const response = {
+      id: "resp_1",
+      object: "response",
+      status: "completed",
+      model: "gpt-5.5",
+      output: [
+        {
+          type: "message",
+          id: "msg_1",
+          role: "assistant",
+          status: "completed",
+          content: [{ type: "output_text", text: "Hello world", annotations: [] }],
+        },
+      ],
+    };
+    const upstream = http.createServer((_upReq, upRes) => {
+      upRes.writeHead(200, { "Content-Type": "text/event-stream" });
+      upRes.write(
+        event({
+          type: "response.created",
+          response: { ...response, status: "in_progress", output: [] },
+        }),
+      );
+      upRes.write(
+        event({
+          type: "response.output_item.added",
+          output_index: 0,
+          item: {
+            type: "message",
+            id: "msg_1",
+            role: "assistant",
+            status: "in_progress",
+            content: [],
+          },
+        }),
+      );
+      upRes.write(
+        event({
+          type: "response.output_text.delta",
+          item_id: "msg_1",
+          output_index: 0,
+          content_index: 0,
+          delta: "Hello",
+        }),
+      );
+      upRes.write(
+        event({
+          type: "response.output_text.delta",
+          item_id: "msg_1",
+          output_index: 0,
+          content_index: 0,
+          delta: " world",
+        }),
+      );
+      upRes.write(event({ type: "response.completed", response }));
+      setTimeout(() => {
+        if (!upRes.writableEnded) upRes.end();
+      }, UPSTREAM_END_DELAY_MS);
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+    const upstreamPort = (upstream.address() as { port: number }).port;
+
+    const fixturePath = fs.mkdtempSync(path.join(os.tmpdir(), "aimock-early-close-responses-"));
+    const logger = new Logger("silent");
+
+    const recorderServer = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", async () => {
+        const rawBody = Buffer.concat(chunks).toString();
+        await proxyAndRecord(
+          req,
+          res,
+          JSON.parse(rawBody),
+          "openai",
+          "/v1/responses",
+          [],
+          {
+            record: { providers: { openai: `http://127.0.0.1:${upstreamPort}` }, fixturePath },
+            logger,
+          },
+          rawBody,
+        );
+      });
+    });
+    await new Promise<void>((resolve) => recorderServer.listen(0, "127.0.0.1", () => resolve()));
+    const recorderPort = (recorderServer.address() as { port: number }).port;
+
+    try {
+      await new Promise<void>((resolve) => {
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port: recorderPort,
+            path: "/v1/responses",
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+          },
+          (res) => {
+            let seen = "";
+            res.on("data", (c: Buffer) => {
+              seen += c.toString();
+              if (seen.includes('"type":"response.completed"')) {
+                req.destroy();
+                resolve();
+              }
+            });
+            res.on("error", () => resolve());
+            res.on("end", () => resolve());
+          },
+        );
+        req.on("error", () => resolve());
+        req.end(JSON.stringify({ model: "gpt-5.5", stream: true, input: "hi" }));
+      });
+
+      await new Promise<void>((resolve) => setTimeout(resolve, UPSTREAM_END_DELAY_MS + 150));
+
+      const all = fs.existsSync(fixturePath) ? fs.readdirSync(fixturePath) : [];
+      const jsons = all.filter((f) => f.endsWith(".json"));
+      expect(jsons).toHaveLength(1);
+      const fixture = JSON.parse(
+        fs.readFileSync(path.join(fixturePath, jsons[0]), "utf-8"),
+      ) as FixtureFile;
+      const saved = fixture.fixtures[0].response as { content?: string };
+      expect(saved.content).toBe("Hello world");
+    } finally {
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+      await new Promise<void>((resolve) => recorderServer.close(() => resolve()));
+      fs.rmSync(fixturePath, { recursive: true, force: true });
+    }
+  });
 });
