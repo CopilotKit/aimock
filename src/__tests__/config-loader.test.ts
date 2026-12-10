@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from "vitest";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import * as http from "node:http";
 import { join } from "node:path";
 import { loadConfig, startFromConfig } from "../config-loader.js";
 import type { AimockConfig } from "../config-loader.js";
@@ -104,6 +105,93 @@ describe("loadConfig", () => {
 
   it("throws on missing file", () => {
     expect(() => loadConfig(join(tmpDir, "nonexistent.json"))).toThrow();
+  });
+});
+
+describe("startFromConfig: allowCrossOrigin must be a boolean", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) await cleanups.pop()!();
+  });
+
+  async function journalStatus(config: AimockConfig): Promise<number> {
+    const { llmock, url } = await startFromConfig(config);
+    cleanups.push(() => llmock.stop());
+    const res = await fetch(`${url}/__aimock/journal`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    await res.text();
+    return res.status;
+  }
+
+  it('rejects the string "false" instead of turning the opt-out on', async () => {
+    const config = { allowCrossOrigin: "false" } as unknown as AimockConfig;
+    await expect(startFromConfig(config)).rejects.toThrow(
+      'allowCrossOrigin must be true or false, got "false"',
+    );
+  });
+
+  it("rejects other non-boolean values", async () => {
+    for (const value of ["true", 1, 0, null, {}]) {
+      const config = { allowCrossOrigin: value } as unknown as AimockConfig;
+      await expect(startFromConfig(config), JSON.stringify(value)).rejects.toThrow(TypeError);
+    }
+  });
+
+  it("keeps the lockdown for false or absent, and opts out only for true", async () => {
+    expect(await journalStatus({ allowCrossOrigin: false })).toBe(403);
+    expect(await journalStatus({})).toBe(403);
+    expect(await journalStatus({ allowCrossOrigin: true })).toBe(200);
+  });
+});
+
+describe("startFromConfig: allowedHosts", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) await cleanups.pop()!();
+  });
+
+  function journalStatus(url: string, host: string): Promise<number> {
+    const { port } = new URL(url);
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        { hostname: "127.0.0.1", port, path: "/__aimock/journal", headers: { Host: host } },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  it("accepts an array or a comma-separated string", async () => {
+    for (const allowedHosts of [["mock.example.com"], "other.example.org, mock.example.com"]) {
+      const { llmock, url } = await startFromConfig({ host: "0.0.0.0", allowedHosts });
+      cleanups.push(() => llmock.stop());
+      expect(await journalStatus(url, "mock.example.com:4010")).toBe(200);
+      expect(await journalStatus(url, "rebind.attacker.example")).toBe(403);
+    }
+  });
+
+  it("rejects values that are not host-name lists", async () => {
+    for (const value of [
+      true,
+      1,
+      null,
+      {},
+      [1],
+      ["a b"],
+      ["evil.com/x"],
+      ["*.example.com"],
+      "mock.example.com, *.example.com",
+    ]) {
+      const config = { allowedHosts: value } as unknown as AimockConfig;
+      await expect(startFromConfig(config), JSON.stringify(value)).rejects.toThrow(TypeError);
+    }
   });
 });
 

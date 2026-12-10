@@ -64,14 +64,18 @@ type UpstreamCapture = {
   body: string;
 };
 
-function captureRequest(url: string, payload?: unknown): Promise<CapturedExchange> {
+function captureRequest(
+  url: string,
+  payload?: unknown,
+  host: string = HOST,
+): Promise<CapturedExchange> {
   const target = new URL(url);
   const body = payload === undefined ? "" : JSON.stringify(payload);
   return captureRawHttp(
     url,
     [
       `${payload === undefined ? "GET" : "POST"} ${target.pathname}${target.search} HTTP/1.1`,
-      `Host: ${HOST}`,
+      `Host: ${host}`,
       `Authorization: ${AUTH}`,
       "Content-Type: application/json",
       "X-Aimock-Strict: false",
@@ -322,7 +326,8 @@ async function runCase(id: CaseId) {
       expect(filenames).toEqual([]);
       expect(logs.join("\n")).toContain("proxy failed:");
     }
-    const journal = await captureRequest(`${mock.url}/v1/_requests`);
+    // The journal route is a control surface: it needs a loopback Host.
+    const journal = await captureRequest(`${mock.url}/v1/_requests`, undefined, "127.0.0.1");
     expect(journal.status).toBe(200);
     expect(journal.body).toContain('"source":"proxy"');
     expect(journal.body, "actual incoming journal Host must be stable before freezing").toContain(

@@ -964,6 +964,8 @@ export interface AimockConfig {
     a2a?: A2AConfig;
     // (undocumented)
     agui?: AGUIConfig;
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[] | string;
     // (undocumented)
     auth?: ApiKeyAuthConfig;
     // (undocumented)
@@ -4440,6 +4442,8 @@ interface MisbehaviorSummary {
 
 // @public (undocumented)
 export interface MockServerOptions {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     auth?: ApiKeyAuthConfig;
     bytePlusVideo?: FalQueueConfig;
     // (undocumented)

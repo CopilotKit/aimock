@@ -1039,9 +1039,17 @@ async function proxyBytePlusVideoSubmit(args: {
 
   let fetched: { status: number; contentType: string | null; text: string };
   try {
-    const headers = prepareEgressHeaders(req, submitUrl, "byteplus", record.providerKeys?.byteplus);
+    const headers = prepareEgressHeaders(
+      req,
+      submitUrl,
+      "byteplus",
+      record.providerKeys?.byteplus,
+      record.providers.byteplus,
+    );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       method: "POST",
       headers,
       // Raw body, verbatim: Ark rejects an inapplicable option outright rather
@@ -1205,12 +1213,20 @@ async function proxyBytePlusVideoRecordPoll(args: {
   let fetched: { status: number; contentType: string | null; text: string };
   try {
     const target = new URL(job.upstreamPollingUrl);
-    const headers = prepareEgressHeaders(req, target, "byteplus", record.providerKeys?.byteplus);
+    const headers = prepareEgressHeaders(
+      req,
+      target,
+      "byteplus",
+      record.providerKeys?.byteplus,
+      record.providers.byteplus,
+    );
     if (!headers) {
       proxyError("No configured provider credential");
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       headers,
       signal: upstreamTimeoutSignal(record),
     });

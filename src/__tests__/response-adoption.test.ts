@@ -376,6 +376,7 @@ function nonObjectErrorClass(
     path === "src/server.ts" &&
     [
       "writeBlankTestId",
+      "writeLocalAccessRejection",
       "handleControlAPI",
       "handleControlAPI/bad",
       "handleControlAPI/validationFailed",

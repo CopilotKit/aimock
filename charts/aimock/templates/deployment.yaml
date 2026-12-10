@@ -37,6 +37,16 @@ spec:
             - "0.0.0.0"
             - "--port"
             - "{{ .Values.service.port }}"
+          env:
+            # The control API refuses Host names that a DNS-rebinding page could
+            # use. <service>.<namespace> has two labels, so it is listed here.
+            # allowedHosts may be null, one string or a list.
+            {{- $allowedHosts := .Values.allowedHosts | default list }}
+            {{- if kindIs "string" $allowedHosts }}
+            {{- $allowedHosts = list $allowedHosts }}
+            {{- end }}
+            - name: AIMOCK_ALLOWED_HOSTS
+              value: {{ prepend $allowedHosts (printf "%s.%s" (include "aimock.fullname" .) .Release.Namespace) | join "," | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}

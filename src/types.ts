@@ -1850,6 +1850,31 @@ export interface MockServerOptions {
   chaos?: ChaosConfig;
   /** Enable Prometheus-compatible /metrics endpoint. */
   metrics?: boolean;
+  /**
+   * Let any web origin use the `/__aimock/*` control API and the legacy
+   * `/v1/_requests` route (default: false). When off, the control API answers
+   * CORS only for loopback origins (`localhost`, `127.0.0.1`, `[::1]`), rejects
+   * a request whose `Origin` is not loopback, and rejects a `Host` header that
+   * is not an allowed name, on every bind address (see `allowedHosts`).
+   * WebSocket upgrades on control paths get the same check; provider routes and
+   * provider WebSocket endpoints are not affected. Requests without an `Origin`
+   * header (SDKs, curl) pass the `Origin` check but still get the `Host` check.
+   * Must be a boolean: any other value fails startup. When omitted,
+   * `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`) turns it on.
+   */
+  allowCrossOrigin?: boolean;
+  /**
+   * Extra `Host` names the control API accepts (`/__aimock/*`, `/v1/_requests`).
+   * The `Host` check blocks DNS rebinding on every bind address. Without this
+   * option it accepts: `localhost` and `*.localhost`; IPv4 and bracketed IPv6
+   * literals; single-label names such as `aimock`; names ending in `.internal`,
+   * `.local`, `.svc` or `.svc.cluster.local`; the bind host; and the machine
+   * host name. Port and trailing dot are ignored, and case does not matter.
+   * Entries are exact names (no wildcards). `AIMOCK_ALLOWED_HOSTS` (comma
+   * separated) adds more. A value other than an array of host names fails
+   * startup.
+   */
+  allowedHosts?: string[];
   /** Strict mode: return 503 instead of 404 when no fixture matches. */
   strict?: boolean;
   /** Optional request policy. Invalid entries warn and are ignored. */

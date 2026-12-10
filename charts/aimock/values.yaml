@@ -12,6 +12,12 @@ service:
   type: ClusterIP
   port: 4010
 
+# Extra Host names the control API (/__aimock/*, /v1/_requests) accepts, for
+# example an Ingress host. Passed as AIMOCK_ALLOWED_HOSTS together with the
+# Service's <name>.<namespace> form. Single-label names, IP literals and names
+# ending in .svc or .svc.cluster.local are always accepted.
+allowedHosts: []
+
 fixtures:
   # Mount path inside the container where fixture files are served from
   mountPath: /app/fixtures

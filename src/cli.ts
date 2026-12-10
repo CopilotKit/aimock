@@ -54,6 +54,14 @@ Options:
       --misbehavior         Enable model misbehavior: fixture misbehavior keys and the
                             X-AIMock-Misbehavior header (ignored without this flag)
       --metrics             Enable Prometheus metrics at GET /metrics
+      --allow-cross-origin  Let any web origin use the control API (/__aimock/*, /v1/_requests
+                            and its provider-prefixed forms, WebSocket upgrades on those paths)
+                            (default: loopback origins and local Host names only, on every bind
+                            address; env AIMOCK_ALLOW_CROSS_ORIGIN=1)
+      --allowed-hosts <list>  Extra Host names the control API accepts (comma-separated, repeatable;
+                            env AIMOCK_ALLOWED_HOSTS). Always accepted: localhost, *.localhost,
+                            IP literals, single-label names (aimock), *.internal, *.local, *.svc,
+                            *.svc.cluster.local, the --host value and the machine host name
       --record              Record mode: proxy unmatched requests and save fixtures
       --record-full-model-version  Record exact model version without date stripping (default: false)
       --proxy-only          Proxy mode: forward unmatched requests without saving
@@ -110,6 +118,8 @@ const { values } = parseArgs({
     "validate-on-load": { type: "boolean", default: false },
     misbehavior: { type: "boolean", default: false },
     metrics: { type: "boolean", default: false },
+    "allow-cross-origin": { type: "boolean", default: false },
+    "allowed-hosts": { type: "string", multiple: true },
     record: { type: "boolean", default: false },
     "record-full-model-version": { type: "boolean", default: false },
     "proxy-only": { type: "boolean", default: false },
@@ -225,6 +235,13 @@ if (!parsedPolicy.ok) {
   process.exit(1);
 }
 const policy = parsedPolicy.policy;
+
+// --allowed-hosts is repeatable and comma-separated. Empty entries are skipped;
+// createServer rejects an entry that is not a host name.
+const allowedHosts = (values["allowed-hosts"] ?? [])
+  .flatMap((list) => list.split(","))
+  .map((entry) => entry.trim())
+  .filter((entry) => entry !== "");
 
 const journalMax = Number(values["journal-max"]);
 if (Number.isNaN(journalMax) || !Number.isInteger(journalMax) || journalMax < 0) {
@@ -763,6 +780,10 @@ async function main() {
       logLevel,
       chaos,
       metrics: values.metrics,
+      // Absent flag: the server falls back to AIMOCK_ALLOW_CROSS_ORIGIN.
+      ...(values["allow-cross-origin"] ? { allowCrossOrigin: true } : {}),
+      // Added to AIMOCK_ALLOWED_HOSTS; the server validates each name.
+      ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
       record,
       strict: values.strict,
       policy,

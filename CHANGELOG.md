@@ -1,5 +1,18 @@
 # @copilotkit/aimock
 
+## [1.50.3] - 2026-12-10
+
+### Security
+
+- Record/proxy stays on the provider origin (bad paths get 400); provider keys are sent only there
+- Video/queue 30x not followed (502); downloads redirect without keys; off-host video bars private IPs
+- `/__aimock`, `/v1/_requests`: local-only; add hosts: `allowedHosts`; opt out: `--allow-cross-origin`
+- Journal redacts cookies, proxy credentials and credential query values
+
+### Changed
+
+- `aimock-pytest` 0.7.12 defaults to `@copilotkit/aimock` 1.50.3
+
 ## [1.50.2] - 2026-12-10
 
 ### Changed

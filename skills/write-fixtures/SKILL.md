@@ -786,6 +786,8 @@ Custom tool calls (`customToolCalls` / `customToolCall` blocks in `responsesBloc
 
 18. **Cohere requires `model` field** — returns 400 if `model` is missing from the request body.
 
+19. **The control API is local-only by default** — `/__aimock/*` and `/v1/_requests` (WebSocket upgrades on those paths included) return 403 for a non-loopback `Origin`, and, on every bind address, for a `Host` name a DNS-rebinding page could use. Allowed `Host` names: `localhost`, `*.localhost`, IP literals, single-label names (`aimock`), names ending in `.internal`, `.local`, `.svc` or `.svc.cluster.local`, the bind host, the machine host name, and `allowedHosts` / `--allowed-hosts` (`llmock`) / `AIMOCK_ALLOWED_HOSTS` (comma-separated, exact names; an entry with `*` fails startup). If you reach the control API through any other DNS name (a public deployment host name such as Railway or an Ingress host, a cluster with a custom cluster domain, a Compose alias that contains a dot), add that name to `AIMOCK_ALLOWED_HOSTS` / `allowedHosts`. Provider routes and provider WebSocket endpoints (Realtime, Responses, Gemini Live) are unchanged. Node/Python clients send no `Origin` and pass the `Origin` check, but the `Host` check still applies to them; a browser page on `localhost` is reflected. To call the control API from another web origin, use `--allow-cross-origin` with `llmock`; with `aimock`, set `allowCrossOrigin: true` in the config file (a real boolean; any other value fails startup) or `AIMOCK_ALLOW_CROSS_ORIGIN=1`. The journal stores `[REDACTED]` for cookies, proxy credentials and credential query values (`key`, `token`, ...); fixture matching sees the real values.
+
 ## Mount & Composition
 
 ### mount() API

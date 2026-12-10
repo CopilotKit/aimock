@@ -76,14 +76,35 @@ export function hasStaticProviderAuthScheme(providerKey: RecordProviderKey): boo
   return PROVIDER_AUTH_SCHEMES[providerKey] !== undefined;
 }
 
-/** Force a known provider credential onto an already-scrubbed outbound map. */
+/**
+ * True only when `target` is on the configured provider origin. A provider
+ * credential may be attached to a request only when this holds. An unset or
+ * unparseable provider base fails closed.
+ */
+export function isProviderOrigin(target: URL, providerBase: string | undefined): boolean {
+  if (!providerBase) return false;
+  let origin: string;
+  try {
+    origin = new URL(providerBase).origin;
+  } catch {
+    return false;
+  }
+  return origin !== "null" && target.origin === origin;
+}
+
+/**
+ * Force a known provider credential onto an already-scrubbed outbound map.
+ * Returns false (and attaches nothing) when the provider has no static scheme
+ * or `target` is not on the configured provider origin.
+ */
 export function applyConfiguredProviderAuth(
   forwardHeaders: Record<string, string>,
   target: URL,
   providerKey: RecordProviderKey,
   providerCredential: string,
+  providerBase: string | undefined,
 ): boolean {
-  void target;
+  if (!isProviderOrigin(target, providerBase)) return false;
   const scheme = PROVIDER_AUTH_SCHEMES[providerKey];
   if (!scheme) return false;
   switch (scheme.kind) {
@@ -191,18 +212,22 @@ function shouldOverride(callerCredential: string | undefined, marker: string): b
  *   - Caller credential is a real key                 → forward it unchanged.
  *
  * @param forwardHeaders headers already built by buildForwardHeaders(req)
- * @param target upstream URL (reserved for query-param auth schemes)
+ * @param target upstream URL the headers will be sent to
  * @param providerKey which provider this request is routed to
  * @param builtinKey aimock's configured key for this provider (if any)
+ * @param providerBase configured upstream base for this provider; the built-in
+ *   key is attached only when `target` is on this origin
  */
 export function applyProviderAuth(
   forwardHeaders: Record<string, string>,
   target: URL,
   providerKey: RecordProviderKey,
   builtinKey: string | undefined,
+  providerBase: string | undefined,
 ): void {
-  void target; // reserved for future query-param schemes (e.g. Gemini ?key=)
   if (!builtinKey) return; // feature inert for this provider
+  // Never hand aimock's own key to a host other than the configured provider.
+  if (!isProviderOrigin(target, providerBase)) return;
 
   const scheme = PROVIDER_AUTH_SCHEMES[providerKey];
   if (!scheme) return; // signed/OAuth provider — never rewrite auth

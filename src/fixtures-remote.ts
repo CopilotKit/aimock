@@ -133,6 +133,14 @@ export function isPrivateAddress(address: string): boolean {
   return PRIVATE_BLOCKLIST.check(addr, "ipv6");
 }
 
+/**
+ * Thrown (or passed to a lookup callback) when a host is refused because it
+ * is, or resolves to, a private / reserved address.
+ */
+export class PrivateAddressError extends Error {
+  override name = "PrivateAddressError";
+}
+
 function privateUrlsAllowed(): boolean {
   const v = process.env.AIMOCK_ALLOW_PRIVATE_URLS;
   return v === "1" || v === "true";
@@ -152,7 +160,7 @@ export async function assertAllowedHost(rawHostname: string): Promise<void> {
   const hostname = normalizeHost(rawHostname);
   if (isIP(hostname) !== 0) {
     if (isPrivateAddress(hostname)) {
-      throw new Error(
+      throw new PrivateAddressError(
         `Refusing to fetch from private address ${hostname}: not allowed by default (set AIMOCK_ALLOW_PRIVATE_URLS=1 to override)`,
       );
     }
@@ -170,7 +178,7 @@ export async function assertAllowedHost(rawHostname: string): Promise<void> {
   }
   for (const a of addresses) {
     if (isPrivateAddress(a.address)) {
-      throw new Error(
+      throw new PrivateAddressError(
         `Refusing to fetch from ${hostname}: resolves to private address ${a.address} (set AIMOCK_ALLOW_PRIVATE_URLS=1 to override)`,
       );
     }
@@ -198,7 +206,7 @@ export function guardedLookup(
       const bad = addresses.find((a) => isPrivateAddress(a.address));
       if (bad) {
         return callback(
-          new Error(
+          new PrivateAddressError(
             `Refusing to fetch from ${hostname}: resolves to private address ${bad.address} (set AIMOCK_ALLOW_PRIVATE_URLS=1 to override)`,
           ),
           "",
@@ -308,7 +316,8 @@ function contentDecoders(header: string | undefined): Transform[] | null {
 /**
  * Minimal `fetch` replacement built on `http(s).request` with
  * `guardedLookup`, so the resolved address is checked at connect time.
- * Supports only what `fetchWithLimits` uses: GET, `signal`, no redirects.
+ * Supports GET with `signal` and optional `headers` (merged over the
+ * defaults); it never follows redirects.
  * Like built-in `fetch`, it sends default request headers and decodes
  * gzip / deflate / br bodies, so the size limit in `fetchWithLimits`
  * applies to the decoded bytes.
@@ -331,7 +340,7 @@ export const guardedFetch: typeof fetch = (input, init) =>
       url,
       {
         method: "GET",
-        headers: { ...DEFAULT_REQUEST_HEADERS },
+        headers: { ...DEFAULT_REQUEST_HEADERS, ...Object.fromEntries(new Headers(init?.headers)) },
         lookup: guardedLookup,
         signal,
       },

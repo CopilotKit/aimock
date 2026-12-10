@@ -256,6 +256,37 @@ $ docker run -d -p 4010:4010 \
               <td>Serve Prometheus metrics at <code>GET /metrics</code> (404 when off).</td>
             </tr>
             <tr>
+              <td><code>allowCrossOrigin</code></td>
+              <td>boolean</td>
+              <td>
+                Let any web origin use the control API: <code>/__aimock/*</code> and
+                <code>/v1/_requests</code> (also provider-prefixed, such as
+                <code>/openai/v1/_requests</code>), including WebSocket upgrades on those paths.
+                Provider WebSockets are not affected. Off by default: only loopback origins and
+                local <code>Host</code> names are accepted, on every bind address (see
+                <a href="/control-api#local-only">Local-only access</a>). Must be
+                <code>true</code> or <code>false</code>; any other value fails startup. When absent,
+                <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code> turns it on. The
+                <code>aimock</code> command has no <code>--allow-cross-origin</code> flag; that flag
+                is for <code>llmock</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>allowedHosts</code></td>
+              <td>string[] | string</td>
+              <td>
+                Extra <code>Host</code> names the control API accepts, as an array or a
+                comma-separated string. Exact names, without wildcards. Always accepted without it:
+                <code>localhost</code>, <code>*.localhost</code>, IP literals, single-label names
+                such as <code>aimock</code>, names ending in <code>.internal</code>,
+                <code>.local</code>, <code>.svc</code> or <code>.svc.cluster.local</code>, the bind
+                host and the machine host name. <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated)
+                adds more. A value that is not a list of host names fails startup. The
+                <code>aimock</code> command has no <code>--allowed-hosts</code> flag; that flag is
+                for <code>llmock</code>.
+              </td>
+            </tr>
+            <tr>
               <td><code>strict</code></td>
               <td>boolean</td>
               <td>Return 503 instead of 404 when no fixture matches.</td>

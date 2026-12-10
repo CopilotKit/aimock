@@ -1,4 +1,4 @@
-import { generateId } from "./helpers.js";
+import { generateId, redactJournalPath } from "./helpers.js";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ChatCompletionRequest,
@@ -254,6 +254,9 @@ export class Journal implements MisbehaviorCounters {
       id: generateId("req"),
       timestamp: Date.now(),
       ...entry,
+      // Credential query values never reach the stored path (headers are
+      // masked upstream by flattenHeaders).
+      path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
       body: capBody(entry.body),
     };
     // Stale-fixture check (#638): the matcher marked this request object when

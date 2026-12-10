@@ -30,11 +30,14 @@ import {
   buildFixtureMatch,
   prepareEgressHeaders,
   removeForwardHeader,
+  stripCredentialHeaders,
   clampTimeout,
   persistFixture,
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { isProviderOrigin } from "./provider-auth.js";
+import { assertAllowedHost, guardedFetch, PrivateAddressError } from "./fixtures-remote.js";
 import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   readBodyIdle,
@@ -276,17 +279,62 @@ function advanceJob(job: OpenRouterVideoReplayJob): void {
   }
 }
 
+/** Bound on redirects followed by the content download. */
+const MAX_CONTENT_REDIRECTS = 5;
+
+/**
+ * One request to a host other than the provider host. `assertAllowedHost`
+ * refuses a private, loopback or link-local target early with a clear error.
+ * `guardedFetch` then checks the address the socket actually connects to
+ * (`guardedLookup`), so a name that resolves to a public address for the
+ * first check and to a private one for the connection is still refused.
+ * It never follows redirects; the caller handles each hop.
+ *
+ * Errors carry fixed text: the message reaches the client in a 502 body, so
+ * it must not name the host or the resolved address.
+ */
+async function fetchOffHost(
+  target: URL,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<Response> {
+  try {
+    await assertAllowedHost(target.hostname);
+    return await guardedFetch(target, { headers, signal });
+  } catch (err) {
+    if (signal.aborted) throw signal.reason;
+    if (err instanceof PrivateAddressError) {
+      throw new Error(
+        "Upstream content URL resolves to a private address: not allowed by default (set AIMOCK_ALLOW_PRIVATE_URLS=1 to override)",
+        { cause: err },
+      );
+    }
+    throw new Error("Upstream content request failed", { cause: err });
+  }
+}
+
 /**
  * Fetch a byte-bearing upstream URL with `record.upstreamTimeoutMs` gating
  * only the HEADERS: the abort timer is cleared the moment the response head
  * arrives, so a long — but steadily progressing — body download is never
  * killed by a total deadline. Body progress is governed separately by
  * `readBodyIdle` (between-chunk idle semantics).
+ *
+ * Redirects are followed here, not by fetch: a content URL may redirect to a
+ * signed CDN URL. Before each hop the next URL is checked against the
+ * provider origin, and a hop off that origin carries no credential headers.
+ *
+ * A target (the first URL or any hop) on a host other than the provider host
+ * must not resolve to a private, loopback or link-local address. See
+ * `fetchOffHost`: the address is checked when the socket connects, not only
+ * before the request. The provider host itself is always allowed and keeps
+ * the built-in `fetch` path, so a loopback stub provider keeps working.
  */
 async function fetchHeadersWithTimeout(
   url: URL,
   headers: Record<string, string>,
   record: RecordConfig | undefined,
+  providerOrigin: string,
 ): Promise<Response> {
   const timeoutMs = clampTimeout(record?.upstreamTimeoutMs, DEFAULT_UPSTREAM_TIMEOUT_MS);
   const controller = new AbortController();
@@ -295,7 +343,33 @@ async function fetchHeadersWithTimeout(
     timeoutMs,
   );
   try {
-    return await fetch(url, { headers, signal: controller.signal });
+    const providerHost = new URL(providerOrigin).hostname;
+    let target = url;
+    let hopHeaders = isProviderOrigin(target, providerOrigin)
+      ? headers
+      : stripCredentialHeaders(headers);
+    for (let hop = 0; ; hop++) {
+      const res =
+        target.hostname === providerHost
+          ? await fetch(target, {
+              headers: hopHeaders,
+              signal: controller.signal,
+              redirect: "manual",
+            })
+          : await fetchOffHost(target, hopHeaders, controller.signal);
+      const location = res.headers.get("location");
+      if (res.status < 300 || res.status >= 400 || location === null) return res;
+      await res.body?.cancel();
+      if (hop >= MAX_CONTENT_REDIRECTS) {
+        throw new Error(`Upstream content exceeded ${MAX_CONTENT_REDIRECTS} redirects`);
+      }
+      const next = new URL(location, target);
+      if (next.protocol !== "http:" && next.protocol !== "https:") {
+        throw new Error("Upstream content redirect is not an HTTP URL");
+      }
+      if (!isProviderOrigin(next, providerOrigin)) hopHeaders = stripCredentialHeaders(hopHeaders);
+      target = next;
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -946,6 +1020,7 @@ async function proxyOpenRouterVideoRecordContent(args: {
     contentUrl,
     "openrouter",
     record.providerKeys?.openrouter,
+    providerOrigin,
   );
   if (!headers) {
     proxyError("No configured provider credential");
@@ -963,7 +1038,7 @@ async function proxyOpenRouterVideoRecordContent(args: {
   // deadline (see fetchHeadersWithTimeout).
   let contentRes: Response;
   try {
-    contentRes = await fetchHeadersWithTimeout(contentUrl, headers, record);
+    contentRes = await fetchHeadersWithTimeout(contentUrl, headers, record, providerOrigin);
   } catch (err) {
     proxyError(err instanceof Error ? err.message : "Unknown proxy error");
     return;
@@ -1216,9 +1291,12 @@ export async function handleOpenRouterVideoModels(
         target,
         "openrouter",
         record.providerKeys?.openrouter,
+        upstreamBase,
       );
       if (!headers) throw new Error("No configured provider credential");
       const upstreamRes = await fetch(target, {
+        // A redirect could name another origin; never follow it with credentials.
+        redirect: "manual",
         headers,
         signal: upstreamTimeoutSignal(record),
       });
@@ -1775,9 +1853,12 @@ async function proxyOpenRouterVideoSubmit(args: {
       submitUrl,
       "openrouter",
       record.providerKeys?.openrouter,
+      record.providers.openrouter,
     );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       method: "POST",
       headers,
       body: raw,
@@ -2033,12 +2114,15 @@ async function proxyOpenRouterVideoRecordPoll(args: {
       target,
       "openrouter",
       record.providerKeys?.openrouter,
+      record.providers.openrouter,
     );
     if (!headers) {
       proxyError("No configured provider credential");
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       headers,
       // The locally captured `record` — not defaults.record, which is the
       // same object today but would silently diverge if the defaults were
@@ -2429,6 +2513,7 @@ async function captureOpenRouterVideoRecordFixture(args: {
         contentUrl,
         "openrouter",
         record.providerKeys?.openrouter,
+        providerOrigin,
       );
       if (!headers) {
         logger.error(
@@ -2446,7 +2531,12 @@ async function captureOpenRouterVideoRecordFixture(args: {
         // Headers gated by upstreamTimeoutMs; the body streams under
         // bodyTimeoutMs IDLE semantics so a long steady download (a >30s
         // video render) is never aborted by a total deadline.
-        const contentRes = await fetchHeadersWithTimeout(contentUrl, headers, record);
+        const contentRes = await fetchHeadersWithTimeout(
+          contentUrl,
+          headers,
+          record,
+          providerOrigin,
+        );
         if (!contentRes.ok) {
           // Bounded body sample (idle semantics + the error cap, like the
           // content proxy's failure path) — a bare status is not diagnosable.
