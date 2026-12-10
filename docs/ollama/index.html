@@ -260,6 +260,14 @@
           <code>messages</code> array. The prompt is internally converted to a single user message
           for fixture matching. Only text responses are supported (no tool calls).
         </p>
+        <p>
+          A request with an empty <code>prompt</code> and a non-empty <code>images</code> array is
+          an image-only prompt. aimock accepts it and handles it the same way as an image-only
+          <code>/api/chat</code> message: it has no user text, so a <code>userMessage</code> fixture
+          does not match it. Match it with <code>model</code>, a <code>predicate</code>, or a
+          fixture with no text match. An empty <code>prompt</code> without images still returns HTTP
+          400.
+        </p>
 
         <div class="code-block">
           <div class="code-block-header">
@@ -307,6 +315,11 @@
           <code>options.temperature</code> to <code>temperature</code> and
           <code>options.num_predict</code> to <code>max_tokens</code>, so the same fixtures work
           across all providers.
+        </p>
+        <p>
+          On <code>/api/chat</code>, a user message with <code>content: ""</code> and a non-empty
+          <code>images</code> array is an image-only message. <code>userMessage</code> skips it, so
+          a prompt sent as text and then an image-only message still matches on the prompt.
         </p>
 
         <h2>Ordered blocks (tool-first)</h2>

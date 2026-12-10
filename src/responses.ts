@@ -106,12 +106,12 @@ interface ResponsesContentPart {
   text?: string;
 }
 
-interface ResponsesTextFormat {
+export interface ResponsesTextFormat {
   type: string;
   [key: string]: unknown;
 }
 
-interface ResponsesTextConfig {
+export interface ResponsesTextConfig {
   format?: ResponsesTextFormat;
   [key: string]: unknown;
 }

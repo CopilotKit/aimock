@@ -27,6 +27,7 @@ import {
   FakesPluginState,
   TEST_ID_SEPARATOR,
   fakesReportMode,
+  fakesReportTimeoutMs,
   fakesTarget,
   fetchFakesReport,
   type FakesForOptions,
@@ -51,6 +52,15 @@ export interface UseAimockOptions extends MockServerOptions {
    * concurrent. Keep `"off"` for a suite with concurrent tests.
    */
   fakesReport?: FakesReportMode;
+  /**
+   * How long, in milliseconds, the fakes report read may take before it
+   * fails, both in `afterEach` and in `fakesReport()`. Default `10_000`.
+   * Must be a positive integer number of milliseconds, at most 2147483647;
+   * `useAimock` throws otherwise.
+   * Vitest’s default `hookTimeout` is also 10s (Jest’s default hook timeout
+   * is 5s), so a larger value also needs the hook timeout raised.
+   */
+  fakesReportTimeoutMs?: number;
   /**
    * The directory default test ids are relative to (TI2). Defaults to
    * `process.cwd()` when `useAimock` is called; Jest does not expose
@@ -119,12 +129,21 @@ export function useAimock(options: UseAimockOptions = {}): () => AimockFakesHand
   let origOpenaiUrl: string | undefined;
   let origAnthropicUrl: string | undefined;
   const root = resolve(options.testIdRoot ?? process.cwd());
+  const reportTimeoutMs = fakesReportTimeoutMs(options.fakesReportTimeoutMs);
   let state = new FakesPluginState("off");
 
   beforeAll(async () => {
-    const { fixtures: fixturePath, patchEnv, fakesReport, testIdRoot, ...serverOpts } = options;
+    const {
+      fixtures: fixturePath,
+      patchEnv,
+      fakesReport,
+      fakesReportTimeoutMs: timeoutOpt,
+      testIdRoot,
+      ...serverOpts
+    } = options;
+    void timeoutOpt; // validated above, when useAimock is called
     void testIdRoot; // read above, when useAimock is called
-    state = new FakesPluginState(fakesReportMode(fakesReport));
+    state = new FakesPluginState(fakesReportMode(fakesReport), reportTimeoutMs);
     const llm = new LLMock(serverOpts);
 
     if (fixturePath) {
@@ -149,7 +168,12 @@ export function useAimock(options: UseAimockOptions = {}): () => AimockFakesHand
         return fakesTarget(url, id, opts);
       },
       fakesReport(testId?: string, opts: { context?: string } = {}): Promise<McpFakesReport> {
-        return fetchFakesReport(url, testId ?? defaultJestId(root), opts.context ?? null);
+        return fetchFakesReport(
+          url,
+          testId ?? defaultJestId(root),
+          opts.context ?? null,
+          reportTimeoutMs,
+        );
       },
     };
   });

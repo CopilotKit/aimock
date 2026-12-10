@@ -932,10 +932,40 @@ function buildBedrockInvokeMessageDelta(
   };
 }
 
-function buildBedrockInvokeMessageStop(): { eventType: string; payload: object } {
+/**
+ * Real Bedrock appends `amazon-bedrock-invocationMetrics` to the final
+ * `message_stop` chunk (key order from the live K5 capture in
+ * drift/bedrock-misbehavior-live.drift.ts). Latencies are 0 so output stays
+ * deterministic. Only sent when the fixture or a fault set usage; a fixture
+ * with no usage keeps its exact bytes.
+ */
+function bedrockInvocationMetrics(inputTokens: number, outputTokens: number) {
+  return {
+    inputTokenCount: inputTokens,
+    outputTokenCount: outputTokens,
+    invocationLatency: 0,
+    firstByteLatency: 0,
+  };
+}
+
+function buildBedrockInvokeMessageStop(overrides?: ResponseOverrides): {
+  eventType: string;
+  payload: object;
+} {
+  const usage = resolveAnthropicUsage(overrides);
   return {
     eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-    payload: { type: "message_stop" },
+    payload: {
+      type: "message_stop",
+      ...(usage.native != null
+        ? {
+            "amazon-bedrock-invocationMetrics": bedrockInvocationMetrics(
+              usage.inputTokens,
+              usage.outputTokens,
+            ),
+          }
+        : {}),
+    },
   };
 }
 
@@ -1028,7 +1058,7 @@ export function buildBedrockStreamTextEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1164,7 +1194,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
         overrides,
       ),
     );
-    events.push(buildBedrockInvokeMessageStop());
+    events.push(buildBedrockInvokeMessageStop(overrides));
     return events;
   }
 
@@ -1241,7 +1271,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1342,7 +1372,7 @@ export function buildBedrockStreamToolCallEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1630,9 +1660,18 @@ export async function handleBedrockStream(
       "bedrock-delta",
       "applied-misbehavior",
     );
+    const metrics = bedrockInvocationMetrics(
+      prepared.usage.input_tokens,
+      prepared.usage.output_tokens,
+    );
     const events = prepared.events.map((event) => ({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-      payload: event.type === "message_delta" ? { ...event, usage: deltaUsage } : event,
+      payload:
+        event.type === "message_delta"
+          ? { ...event, usage: deltaUsage }
+          : event.type === "message_stop"
+            ? { ...event, "amazon-bedrock-invocationMetrics": metrics }
+            : event,
     }));
     await deliverStream(res, entry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;

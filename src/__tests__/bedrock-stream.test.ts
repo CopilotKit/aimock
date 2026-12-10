@@ -500,6 +500,7 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
     return {
       start: payloads.find((p) => p.type === "message_start")!.message!.usage,
       delta: payloads.find((p) => p.type === "message_delta")!.usage,
+      stop: payloads.find((p) => p.type === "message_stop")!,
     };
   }
 
@@ -511,8 +512,53 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
       },
     ]);
     const { start, delta } = await usageOf("withusage");
-    expect(start).toEqual({ input_tokens: 12, output_tokens: 34 });
-    expect(delta).toEqual({ output_tokens: 34 });
+    expect(start).toEqual({
+      input_tokens: 12,
+      output_tokens: 34,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+    expect(delta).toEqual({
+      output_tokens: 34,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+  });
+
+  // Real Bedrock appends invocation metrics to the final message_stop chunk
+  // (see the live K5 capture in drift/bedrock-misbehavior-live.drift.ts).
+  it("adds amazon-bedrock-invocationMetrics to message_stop for fixture usage", async () => {
+    instance = await createServer([
+      {
+        match: { userMessage: "withusage" },
+        response: { content: "Hello world", usage: { input_tokens: 12, output_tokens: 34 } },
+      },
+    ]);
+    const { stop } = await usageOf("withusage");
+    expect(stop).toEqual({
+      type: "message_stop",
+      "amazon-bedrock-invocationMetrics": {
+        inputTokenCount: 12,
+        outputTokenCount: 34,
+        invocationLatency: 0,
+        firstByteLatency: 0,
+      },
+    });
+    const metrics = (stop as Record<string, object>)["amazon-bedrock-invocationMetrics"];
+    expect(Object.keys(metrics)).toEqual([
+      "inputTokenCount",
+      "outputTokenCount",
+      "invocationLatency",
+      "firstByteLatency",
+    ]);
+  });
+
+  it("keeps message_stop bare when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "nousage" }, response: { content: "Hello world" } },
+    ]);
+    const { stop } = await usageOf("nousage");
+    expect(stop).toEqual({ type: "message_stop" });
   });
 
   it("keeps cache counts alongside output_tokens on message_delta", async () => {
@@ -533,8 +579,8 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
     const { delta } = await usageOf("cached");
     expect(delta).toEqual({
       output_tokens: 7,
-      cache_read_input_tokens: 600,
       cache_creation_input_tokens: 40,
+      cache_read_input_tokens: 600,
     });
   });
 

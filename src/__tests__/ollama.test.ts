@@ -2161,6 +2161,84 @@ describe("POST /api/chat (image as its own user message)", () => {
   });
 });
 
+// ─── Image only prompt on /api/generate ────────────────────────────────────
+
+describe("POST /api/generate (image only prompt)", () => {
+  const PNG = "iVBORw0KGgo=";
+  const imageFixtures: Fixture[] = [
+    { match: { userMessage: "describe this image" }, response: { content: "A cat." } },
+    { match: { model: "llava-img" }, response: { content: "Image seen." } },
+  ];
+
+  it("accepts an empty prompt with images and matches a non text fixture", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/generate`, {
+      model: "llava-img",
+      prompt: "",
+      images: [PNG],
+      stream: false,
+    });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).response).toBe("Image seen.");
+  });
+
+  it("maps the image only prompt to null user content", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    await post(`${instance.url}/api/generate`, {
+      model: "llava-img",
+      prompt: "",
+      images: [PNG],
+      stream: false,
+    });
+
+    const entry = instance.journal.getLast();
+    expect(entry?.body?.messages).toEqual([{ role: "user", content: null }]);
+  });
+
+  it("does not let an image only prompt match a userMessage fixture", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/generate`, {
+      model: "llava",
+      prompt: "",
+      images: [PNG],
+      stream: false,
+    });
+
+    expect(res.status).toBe(503);
+  });
+
+  it("still matches a prompt with text and images", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/generate`, {
+      model: "llava",
+      prompt: "describe this image",
+      images: [PNG],
+      stream: false,
+    });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).response).toBe("A cat.");
+  });
+
+  it.each([
+    ["no images", { prompt: "" }],
+    ["an empty images array", { prompt: "", images: [] }],
+    ["a missing prompt", { images: [PNG] }],
+    ["a non string prompt", { prompt: 42, images: [PNG] }],
+  ])("still returns 400 for %s", async (_label, fields) => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/generate`, {
+      model: "llava-img",
+      stream: false,
+      ...fields,
+    });
+
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.body).error.message).toBe("Invalid request: prompt field is required");
+  });
+});
+
 // ─── Fix: system and images on /api/generate ────────────────────────────────
 
 describe("POST /api/generate (system field)", () => {
