@@ -10,10 +10,10 @@
   },
   "mastra-core-npm": {
     "url": "https://registry.npmjs.org/@mastra%2Fcore/latest",
-    "hash": "sha256:0246c5c59a413582d0a27ecd327e6747037f3bc45a14ecabf5420e0f988a71ce",
+    "hash": "sha256:48a93761b8cf9300f6d7dcaa9ba6179e7f11e228682f55e19267aa417652c64f",
     "checks": {},
-    "version": "1.86.0",
-    "lastChanged": "2026-11-30"
+    "version": "1.87.0",
+    "lastChanged": "2026-12-07"
   },
   "mastra-docs-tool-mocks": {
     "url": "https://mastra.ai/docs/evals/experiments",

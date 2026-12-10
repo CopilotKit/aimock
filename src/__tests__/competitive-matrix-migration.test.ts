@@ -450,6 +450,7 @@ const EXPECTED_ROWS: Record<string, { rule: string; row: string; combined: boole
     { rule: "AG-UI event mocking", row: "MCP / A2A / AG-UI / Vector", combined: true },
     { rule: "MCP tool mocking", row: "MCP / A2A / AG-UI / Vector", combined: true },
     { rule: "Docker image", row: "Docker", combined: false },
+    { rule: "Rate limiting headers", row: "Rate limiting headers", combined: false },
   ],
   "mock-llm": [
     { rule: "Chat Completions SSE", row: "OpenAI Chat Completions", combined: false },
