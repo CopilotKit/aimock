@@ -6,6 +6,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createServer, type ServerInstance } from "../server.js";
 import type { RecordConfig } from "../types.js";
+import { LLMock } from "../llmock.js";
+import { connectWebSocket, type WSTestClient } from "./ws-test-client.js";
+import { normalizeCapturedScenario, readLiveCase, runLiveScenario } from "./live-test-support.js";
 
 /**
  * Upstream redirects, end to end through the real HTTP server.
@@ -406,3 +409,63 @@ describe.each([{ auth: false }, { auth: true }])(
     });
   },
 );
+
+describe("Live sessions (ws-live) stay on the configured upstream origin", () => {
+  const mocks: LLMock[] = [];
+  const clients: WSTestClient[] = [];
+  afterEach(async () => {
+    for (const ws of clients.splice(0)) ws.destroy();
+    for (const mock of mocks.splice(0)) await mock.stop();
+  });
+
+  async function startRecorder(base: string): Promise<LLMock> {
+    const recorder = new LLMock({
+      record: {
+        providers: { openai: base },
+        providerKeys: { openai: PROVIDER_KEY },
+        fixturePath: tmpDir,
+      },
+    });
+    await recorder.start();
+    mocks.push(recorder);
+    return recorder;
+  }
+
+  it("records through a normal upstream with the provider key on the upgrade", async () => {
+    const { transcript } = readLiveCase("client");
+    for (const entry of transcript.entries) entry.atMs = Math.floor(entry.atMs / 100);
+    const liveUpstream = new LLMock();
+    liveUpstream.onLive({}, transcript);
+    await liveUpstream.start();
+    mocks.push(liveUpstream);
+    const recorder = await startRecorder(liveUpstream.url);
+    const ws = await connectWebSocket(recorder.url, "/v1/live/sessions");
+    clients.push(ws);
+    const recorded = await runLiveScenario(ws, transcript, {
+      clientIdPrefix: "redirect-pin",
+      timeoutMs: 5000,
+    });
+    expect(recorded.normalized).toEqual(normalizeCapturedScenario(transcript));
+    const upgrades = liveUpstream.getRequests();
+    expect(upgrades).toHaveLength(1);
+    // The journal redacts the value; the raw-listener test below checks it.
+    expect(upgrades[0].headers.authorization).toBeDefined();
+    expect(attacker!.hits).toEqual([]);
+  });
+
+  it("does not follow a 307 on the upgrade to another origin", async () => {
+    upstream = await startListener((req, res) =>
+      redirectTo(res, `${attacker!.origin}${req.url ?? "/"}`),
+    );
+    const recorder = await startRecorder(upstream.origin);
+    const { transcript } = readLiveCase("client");
+    const first = transcript.entries.find((e) => e.direction === "client");
+    const ws = await connectWebSocket(recorder.url, "/v1/live/sessions");
+    clients.push(ws);
+    ws.send(JSON.stringify(first!.event));
+    await ws.waitForCloseFrame(5000).catch(() => undefined);
+    expect(upstream.hits.length).toBeGreaterThanOrEqual(1);
+    expect(upstream.hits[0].headers.authorization).toBe(`Bearer ${PROVIDER_KEY}`);
+    expect(attacker!.hits, `attacker received: ${leakReport()}`).toEqual([]);
+  });
+});

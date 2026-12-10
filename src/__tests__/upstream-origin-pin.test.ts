@@ -192,10 +192,10 @@ const CHAT_VECTORS = [
 ];
 
 const MESSAGES_VECTORS = [
-  "/http://@A/v1/messages",
+  "//@A/v1/messages",
   "///@A/v1/messages",
   "/\\\\@A/v1/messages",
-  "/%2F%2F@A/v1/messages",
+  "/\\/@A/v1/messages",
 ];
 
 const FAL_VECTORS = ["/fal/http://@A/fal-ai/flux/dev", "/fal///@A/fal-ai/flux/dev"];

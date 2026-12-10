@@ -129,3 +129,23 @@ describe("isUnsafeUpstreamPath decode depth", () => {
     },
   );
 });
+
+describe("UnsafeUpstreamPathError messages", () => {
+  it("never echo a host from the request path", () => {
+    const vectors = [
+      "/https://evil.example/v1",
+      "/v1/..//evil.example/v1",
+      `/${"%" + "25".repeat(6) + "2F"}evil.example/v1`,
+    ];
+    for (const path of vectors) {
+      try {
+        resolveUpstreamUrl("https://api.openai.com", path);
+        expect.unreachable(`expected ${path} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(UnsafeUpstreamPathError);
+        expect((err as Error).message).not.toContain("evil.example");
+        expect((err as Error).message).not.toContain("api.openai.com");
+      }
+    }
+  });
+});

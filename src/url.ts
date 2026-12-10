@@ -82,6 +82,8 @@ export function isUnsafeUpstreamPath(pathname: string): boolean {
  * the base's, or whose path leaves the base path (dot segments) or begins
  * with an empty segment (`//host`). This fails closed, so a request path can
  * never send a provider credential to another host or another base path.
+ *
+ * Error messages are fixed text: they never echo the request path or a host.
  */
 export function resolveUpstreamUrl(base: string, pathname: string): URL {
   const baseOrigin = new URL(base).origin;
@@ -94,9 +96,7 @@ export function resolveUpstreamUrl(base: string, pathname: string): URL {
   const relativePath = pathname.startsWith("/") ? pathname.slice(1) : pathname;
   const resolved = new URL(relativePath, normalizedBase);
   if (resolved.origin !== baseOrigin) {
-    throw new UnsafeUpstreamPathError(
-      `Resolved upstream origin ${resolved.origin} differs from the configured upstream origin ${baseOrigin}`,
-    );
+    throw new UnsafeUpstreamPathError("Request path resolves off the configured upstream origin");
   }
   // Dot segments are resolved above, so this checks the normalized path. It
   // must stay under the base path, and what follows the base path must not
