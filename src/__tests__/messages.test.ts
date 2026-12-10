@@ -552,6 +552,43 @@ describe("POST /v1/messages (streaming)", () => {
     expect(deltas[0].delta.text).toBe("ABCDE");
     expect(deltas[1].delta.text).toBe("FGHIJ");
   });
+
+  it.each([
+    [
+      { input_tokens: 111, output_tokens: 22 },
+      { input_tokens: 111, output_tokens: 22 },
+    ],
+    [
+      { prompt_tokens: 111, completion_tokens: 22 },
+      { input_tokens: 111, output_tokens: 22 },
+    ],
+    [
+      { input_tokens: 111, output_tokens: 22, cache_read_input_tokens: 5 },
+      { input_tokens: 111, output_tokens: 22, cache_read_input_tokens: 5 },
+    ],
+    [undefined, { input_tokens: 0, output_tokens: 0 }],
+  ])(
+    "message_delta usage repeats the input count for fixture usage %j",
+    async (usage, expected) => {
+      instance = await createServer([
+        { match: { userMessage: "usage-probe" }, response: { content: "hello", usage } },
+      ]);
+      const res = await post(`${instance.url}/v1/messages`, {
+        model: "claude-sonnet-4-6",
+        max_tokens: 100,
+        messages: [{ role: "user", content: "usage-probe" }],
+        stream: true,
+      });
+
+      const events = parseClaudeSSEEvents(res.body);
+      const start = events.find((e) => e.type === "message_start") as {
+        message: { usage: unknown };
+      };
+      const delta = events.find((e) => e.type === "message_delta") as { usage: unknown };
+      expect(start.message.usage).toEqual(expected);
+      expect(delta.usage).toEqual(expected);
+    },
+  );
 });
 
 describe("POST /v1/messages (non-streaming)", () => {
@@ -1972,7 +2009,7 @@ describe("POST /v1/messages (citations and files)", () => {
           sse("content_block_stop", ',"index":0'),
           sse(
             "message_delta",
-            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":0}',
+            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":0,"output_tokens":0}',
           ),
           sse("message_stop", ""),
         ].join(""),

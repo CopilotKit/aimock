@@ -176,7 +176,7 @@ describe("Anthropic cache actual record-mode fixture files and replay", () => {
       });
       if (stream)
         expect(replayEvents.find((event) => event.type === "message_delta").usage).toEqual({
-          output_tokens: messages ? 7 : 0,
+          ...(messages ? { input_tokens: 10, output_tokens: 7 } : { output_tokens: 0 }),
           cache_read_input_tokens: 600,
           cache_creation_input_tokens: 40,
         });

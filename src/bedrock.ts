@@ -1622,9 +1622,17 @@ export async function handleBedrockStream(
       response: { status: 200, fixture },
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
+    const deltaUsage = renderAnthropicUsage(
+      resolveAnthropicUsage(undefined, {
+        inputTokens: prepared.usage.input_tokens,
+        outputTokens: prepared.usage.output_tokens,
+      }),
+      "bedrock-delta",
+      "applied-misbehavior",
+    );
     const events = prepared.events.map((event) => ({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-      payload: event,
+      payload: event.type === "message_delta" ? { ...event, usage: deltaUsage } : event,
     }));
     await deliverStream(res, entry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;

@@ -790,7 +790,8 @@ function expectedFrames(wire: Wire, tool: boolean) {
     {
       type: "message_delta",
       delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
-      usage: { output_tokens: 0 },
+      usage:
+        wire === "messages-stream" ? { input_tokens: 0, output_tokens: 0 } : { output_tokens: 0 },
     },
     { type: "message_stop" },
   ];

@@ -8,8 +8,13 @@ type CacheUsage = {
 };
 type AnthropicUsage = { input_tokens: number; output_tokens: number } & CacheUsage;
 type AnthropicDeltaUsage = { output_tokens: number } & CacheUsage;
-type FinalPosition = "messages-final" | "messages-start" | "bedrock-final" | "bedrock-start";
-type DeltaPosition = "messages-delta" | "bedrock-delta";
+type FullPosition =
+  | "messages-final"
+  | "messages-start"
+  | "messages-delta"
+  | "bedrock-final"
+  | "bedrock-start";
+type DeltaPosition = "bedrock-delta";
 type Variant = "ordinary" | "applied-misbehavior";
 
 /** Retain native supplied values and insertion order alongside the serving counts. */
@@ -29,7 +34,7 @@ export function resolve(
 
 export function render(
   resolved: ReturnType<typeof resolve>,
-  position: FinalPosition,
+  position: FullPosition,
   variant?: Variant,
 ): AnthropicUsage;
 export function render(
@@ -39,7 +44,7 @@ export function render(
 ): AnthropicDeltaUsage;
 export function render(
   resolved: ReturnType<typeof resolve>,
-  position: FinalPosition | DeltaPosition,
+  position: FullPosition | DeltaPosition,
   variant: Variant = "ordinary",
 ): AnthropicUsage | AnthropicDeltaUsage {
   const cache: CacheUsage = {};
@@ -70,12 +75,8 @@ export function render(
       };
     }
   }
-  if (position === "messages-delta" || position === "bedrock-delta") {
-    return {
-      output_tokens:
-        position === "bedrock-delta" && variant === "ordinary" ? 0 : resolved.outputTokens,
-      ...cache,
-    };
+  if (position === "bedrock-delta") {
+    return { output_tokens: variant === "ordinary" ? 0 : resolved.outputTokens, ...cache };
   }
   return { input_tokens: resolved.inputTokens, output_tokens: resolved.outputTokens, ...cache };
 }

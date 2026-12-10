@@ -1154,8 +1154,8 @@ const codecCallInventory = [
   ["responses.ts", "responses", "render", 5],
   ["messages.ts", "anthropic", "resolve", 11],
   ["messages.ts", "anthropic", "render", 13],
-  ["bedrock.ts", "anthropic", "resolve", 5],
-  ["bedrock.ts", "anthropic", "render", 5],
+  ["bedrock.ts", "anthropic", "resolve", 6],
+  ["bedrock.ts", "anthropic", "render", 6],
   ["bedrock-converse.ts", "converse", "render", 2],
   ["gemini.ts", "gemini", "render", 4],
   ["gemini-interactions.ts", "interactions", "render", 2],
@@ -1278,6 +1278,7 @@ describe("W7 aggregate usage adoption", () => {
       "bedrock-final",
       "bedrock-final",
       "bedrock-start",
+      "bedrock-delta",
       "bedrock-delta",
     ]);
     for (const [name, count] of [
