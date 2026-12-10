@@ -145,9 +145,18 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
   const messages: ChatMessage[] = [];
 
   for (const msg of req.messages) {
+    // A user message with empty content and images is an image only turn, the
+    // same as an image only content array on the other providers: map it to
+    // null so it can't shadow the prompt before it in getLastUserText. A plain
+    // "" with no images stays "" so fixtures keyed on empty text still match.
+    const imageOnly =
+      msg.role === "user" &&
+      msg.content === "" &&
+      Array.isArray(msg.images) &&
+      msg.images.length > 0;
     const chatMsg: ChatMessage = {
       role: msg.role as ChatMessage["role"],
-      content: msg.content,
+      content: imageOnly ? null : msg.content,
     };
 
     // Map inbound tool_calls on assistant messages to the internal format
