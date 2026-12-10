@@ -215,6 +215,21 @@ export function removeForwardHeader(headers: Record<string, string>, name: strin
 }
 
 /**
+ * Copy an egress map without any credential: every recognized API-key header
+ * (Authorization, x-api-key, x-goog-api-key, ...) and Cookie. Used before a
+ * request is sent to a host that is not the configured provider origin.
+ */
+export function stripCredentialHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "cookie" || isRecognizedApiKeyHeader(lower)) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
+/**
  * Set a header on an egress map ONLY if the inbound request did not already
  * supply it (in any casing). Used for content-negotiation defaults the mock
  * wants when the caller was not explicit. Never overwrites: a caller-sent

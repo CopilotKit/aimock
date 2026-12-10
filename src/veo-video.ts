@@ -699,6 +699,8 @@ async function proxyVeoVideoSubmit(args: {
     );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       method: "POST",
       headers,
       body: raw,
@@ -905,6 +907,8 @@ async function proxyVeoVideoRecordPoll(args: {
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       headers,
       signal: upstreamTimeoutSignal(record),
     });

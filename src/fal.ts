@@ -951,6 +951,8 @@ export async function walkFalQueue(args: {
 
   // ── 1. POST submit ────────────────────────────────────────────────
   const submitRes = await fetch(submitUrl, {
+    // A redirect could name another origin; never follow it with credentials.
+    redirect: "manual",
     method: "POST",
     headers,
     body,
@@ -1013,7 +1015,11 @@ export async function walkFalQueue(args: {
   // ── 2. Poll status until COMPLETED ───────────────────────────────
   while (true) {
     if (Date.now() > deadline) throw new Error(`Queue walk timed out after ${timeoutMs}ms`);
-    const statusRes = await fetch(statusUrl, { headers, signal: fetchSignal() });
+    const statusRes = await fetch(statusUrl, {
+      headers,
+      signal: fetchSignal(),
+      redirect: "manual",
+    });
     const statusText = await statusRes.text();
     if (!statusRes.ok) {
       throw new Error(`Status ${statusRes.status}: ${statusText.slice(0, 200)}`);
@@ -1039,7 +1045,7 @@ export async function walkFalQueue(args: {
   }
 
   // ── 3. GET final result ──────────────────────────────────────────
-  const resultRes = await fetch(resultUrl, { headers, signal: fetchSignal() });
+  const resultRes = await fetch(resultUrl, { headers, signal: fetchSignal(), redirect: "manual" });
   const resultText = await resultRes.text();
   if (!resultRes.ok) {
     throw new Error(`Result ${resultRes.status}: ${resultText.slice(0, 200)}`);
