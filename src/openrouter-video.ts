@@ -37,6 +37,7 @@ import {
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
 import { isProviderOrigin } from "./provider-auth.js";
+import { assertAllowedHost } from "./fixtures-remote.js";
 import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   readBodyIdle,
@@ -291,6 +292,11 @@ const MAX_CONTENT_REDIRECTS = 5;
  * Redirects are followed here, not by fetch: a content URL may redirect to a
  * signed CDN URL. Before each hop the next URL is checked against the
  * provider origin, and a hop off that origin carries no credential headers.
+ *
+ * A target (the first URL or any hop) on a host other than the provider host
+ * must not resolve to a private, loopback or link-local address
+ * (`assertAllowedHost`, the same rule as remote fixtures). The provider host
+ * itself is always allowed, so a loopback stub provider keeps working.
  */
 async function fetchHeadersWithTimeout(
   url: URL,
@@ -305,11 +311,13 @@ async function fetchHeadersWithTimeout(
     timeoutMs,
   );
   try {
+    const providerHost = new URL(providerOrigin).hostname;
     let target = url;
     let hopHeaders = isProviderOrigin(target, providerOrigin)
       ? headers
       : stripCredentialHeaders(headers);
     for (let hop = 0; ; hop++) {
+      if (target.hostname !== providerHost) await assertAllowedHost(target.hostname);
       const res = await fetch(target, {
         headers: hopHeaders,
         signal: controller.signal,

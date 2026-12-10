@@ -357,9 +357,14 @@ $ npx -p @copilotkit/aimock llmock -f ./fixtures \
           The polling client's Bearer credential is forwarded only to the configured provider
           origin: the upstream's <code>polling_url</code> is adopted only when same-origin (an
           off-origin URL falls back to the constructed path on the provider origin), and an
-          off-origin <code>unsigned_urls[0]</code> (e.g. a CDN host) is fetched <em>without</em>
-          the Authorization header, with a warning. Strict mode wins over record: a strict no-match
-          returns 503 and nothing is proxied. Without a configured
+          off-origin <code>unsigned_urls[0]</code> (e.g. a CDN host) is fetched <em>without</em> the
+          Authorization header, with a warning. A content download on a host other than the provider
+          host (the first URL or any redirect hop, at most 5 hops) refuses private, loopback and
+          link-local addresses, including <code>169.254.169.254</code> and their IPv6 forms; host
+          names are resolved first. Such a download returns 502 and records nothing. The provider
+          host itself is always allowed, so a local stub provider keeps working. Set
+          <code>AIMOCK_ALLOW_PRIVATE_URLS=1</code> to allow private addresses. Strict mode wins over
+          record: a strict no-match returns 503 and nothing is proxied. Without a configured
           <code>openrouter</code> provider URL, <code>--record</code> warns and serves the normal
           no-match 404.
         </p>
