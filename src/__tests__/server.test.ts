@@ -934,10 +934,13 @@ describe("GET /v1/_requests", () => {
     expect(res.status).toBe(400);
   });
 
-  it("includes CORS headers", async () => {
+  it("uses the local-only control API CORS headers", async () => {
+    // Loopback-Origin reflection and cross-origin 403s are covered in
+    // control-origin-lockdown.test.ts.
     instance = await createServer(allFixtures);
     const res = await get(`${instance.url}/v1/_requests`);
-    expect(res.headers["access-control-allow-origin"]).toBe("*");
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(res.headers["vary"]).toMatch(/Origin/);
   });
 });
 

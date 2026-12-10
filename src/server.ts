@@ -579,6 +579,15 @@ function setControlCorsHeaders(
   }
 }
 
+/**
+ * True for every path that reads or changes server state: the /__aimock
+ * control API and the legacy /v1/_requests journal route, including its
+ * provider-prefix aliases such as /openai/v1/_requests.
+ */
+function isControlSurface(pathname: string): boolean {
+  return pathname.startsWith(CONTROL_PREFIX) || normalizeCompatPath(pathname) === REQUESTS_PATH;
+}
+
 function writeLocalAccessRejection(res: http.ServerResponse, message: string): void {
   res.writeHead(403, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ error: message }));
@@ -3936,9 +3945,11 @@ async function startServer(
     const isBytePlusArk =
       defaults.record?.providers.byteplus !== undefined && originalPathname.startsWith("/api/v3/");
 
-    // The control API is local-only by default: refuse a non-loopback Origin
-    // or Host (preflights included) before any other handling.
-    if (pathname.startsWith(CONTROL_PREFIX)) {
+    // The control API and the journal route are local-only by default: refuse
+    // a non-loopback Origin or Host (preflights included) before any other
+    // handling.
+    const controlSurface = isControlSurface(pathname);
+    if (controlSurface) {
       const violation = localAccessViolation(req, localAccess);
       if (violation !== null) {
         logger.warn(`${req.method ?? "?"} ${pathname}: ${violation}`);
@@ -4821,8 +4832,8 @@ async function startServer(
     }
 
     // Journal inspection endpoints
-    if (pathname === REQUESTS_PATH) {
-      setCorsHeaders(res);
+    // A control surface: the CORS headers are already set (setControlCorsHeaders).
+    if (pathname === REQUESTS_PATH && controlSurface) {
       if (req.method === "GET") {
         const limitParam = parsedUrl.searchParams.get("limit");
         let opts: { limit: number } | undefined;
@@ -4856,7 +4867,7 @@ async function startServer(
         res.end();
         return;
       }
-      handleNotFound(res, "Not found");
+      handleNotFound(res, "Not found", false);
       return;
     }
 

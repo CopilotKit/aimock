@@ -21,11 +21,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#1>"
       },
       "body": "[{\"id\":\"req-<#2>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/v1beta/models/veo-3.1-generate-preview:predictLongRunning\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"47\",\"x-request-id\":\"req-<#0>\"},\"body\":{\"model\":\"veo-3.1-generate-preview\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 submit failure\"}],\"_endpointType\":\"video\",\"_videoProvider\":\"veo\"},\"response\":{\"status\":502,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -88,11 +85,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#6>"
       },
       "body": "[{\"id\":\"req-<#7>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/v1beta/models/veo-3.1-generate-preview:predictLongRunning\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"content-length\":\"48\",\"connection\":\"keep-alive\",\"x-request-id\":\"req-<#8>\"},\"body\":{\"model\":\"veo-3.1-generate-preview\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 real record job\"}],\"_endpointType\":\"video\",\"_videoProvider\":\"veo\"},\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#9>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/v1beta/operations/<uuid#3>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#4>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#10>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/v1beta/operations/<uuid#3>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#5>\"},\"body\":null,\"response\":{\"status\":502,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -167,11 +161,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#14>"
       },
       "body": "[{\"id\":\"req-<#15>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/api/v1/videos\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"content-length\":\"65\",\"connection\":\"keep-alive\",\"x-request-id\":\"req-<#16>\"},\"body\":{\"model\":\"bytedance/seedance-2.0\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 real record job\"}],\"_endpointType\":\"video\"},\"response\":{\"status\":202,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#17>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#11>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#12>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#18>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#11>/content?index=0\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#13>\"},\"body\":null,\"response\":{\"status\":502,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -223,11 +214,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#20>"
       },
       "body": "[{\"id\":\"req-<#21>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/api/v1/videos\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"64\",\"x-request-id\":\"req-<#19>\"},\"body\":{\"model\":\"bytedance/seedance-2.0\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 submit failure\"}],\"_endpointType\":\"video\"},\"response\":{\"status\":502,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -290,11 +278,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#25>"
       },
       "body": "[{\"id\":\"req-<#26>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/api/v1/videos\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"content-length\":\"65\",\"connection\":\"keep-alive\",\"x-request-id\":\"req-<#27>\"},\"body\":{\"model\":\"bytedance/seedance-2.0\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 real record job\"}],\"_endpointType\":\"video\"},\"response\":{\"status\":202,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#28>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#22>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#23>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#29>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#22>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#24>\"},\"body\":null,\"response\":{\"status\":502,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -354,11 +339,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#32>"
       },
       "body": "[{\"id\":\"req-<#33>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/v1beta/models/veo-3.1-generate-preview:predictLongRunning\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"content-length\":\"48\",\"connection\":\"keep-alive\",\"x-request-id\":\"req-<#34>\"},\"body\":{\"model\":\"veo-3.1-generate-preview\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 real record job\"}],\"_endpointType\":\"video\",\"_videoProvider\":\"veo\"},\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#35>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/v1beta/operations/<uuid#30>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#31>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}}]"
@@ -426,11 +408,8 @@
     "journal": {
       "status": 200,
       "headers": {
-        "access-control-allow-headers": "*",
-        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "access-control-allow-origin": "*",
-        "access-control-expose-headers": "X-Total-Count, X-Request-Id",
         "content-type": "application/json",
+        "vary": "Origin",
         "x-request-id": "req-<#39>"
       },
       "body": "[{\"id\":\"req-<#40>\",\"timestamp\":\"<epoch>\",\"method\":\"POST\",\"path\":\"/api/v1/videos\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"content-length\":\"65\",\"connection\":\"keep-alive\",\"x-request-id\":\"req-<#41>\"},\"body\":{\"model\":\"bytedance/seedance-2.0\",\"messages\":[{\"role\":\"user\",\"content\":\"a10 real record job\"}],\"_endpointType\":\"video\"},\"response\":{\"status\":202,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#42>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#36>\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#37>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null,\"source\":\"proxy\",\"strictOverride\":false}},{\"id\":\"req-<#43>\",\"timestamp\":\"<epoch>\",\"method\":\"GET\",\"path\":\"/api/v1/videos/<uuid#36>/content?index=0\",\"headers\":{\"host\":\"a10-local.test\",\"authorization\":\"[REDACTED]\",\"content-type\":\"application/json\",\"x-aimock-strict\":\"false\",\"connection\":\"close\",\"content-length\":\"0\",\"x-request-id\":\"req-<#38>\"},\"body\":null,\"response\":{\"status\":200,\"fixture\":null}}]"

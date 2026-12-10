@@ -107,6 +107,44 @@ describe("loadConfig", () => {
   });
 });
 
+describe("startFromConfig: allowCrossOrigin must be a boolean", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) await cleanups.pop()!();
+  });
+
+  async function journalStatus(config: AimockConfig): Promise<number> {
+    const { llmock, url } = await startFromConfig(config);
+    cleanups.push(() => llmock.stop());
+    const res = await fetch(`${url}/__aimock/journal`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    await res.text();
+    return res.status;
+  }
+
+  it('rejects the string "false" instead of turning the opt-out on', async () => {
+    const config = { allowCrossOrigin: "false" } as unknown as AimockConfig;
+    await expect(startFromConfig(config)).rejects.toThrow(
+      'allowCrossOrigin must be true or false, got "false"',
+    );
+  });
+
+  it("rejects other non-boolean values", async () => {
+    for (const value of ["true", 1, 0, null, {}]) {
+      const config = { allowCrossOrigin: value } as unknown as AimockConfig;
+      await expect(startFromConfig(config), JSON.stringify(value)).rejects.toThrow(TypeError);
+    }
+  });
+
+  it("keeps the lockdown for false or absent, and opts out only for true", async () => {
+    expect(await journalStatus({ allowCrossOrigin: false })).toBe(403);
+    expect(await journalStatus({})).toBe(403);
+    expect(await journalStatus({ allowCrossOrigin: true })).toBe(200);
+  });
+});
+
 describe("startFromConfig", () => {
   let tmpDir: string;
   let cleanups: Array<() => Promise<void>> = [];

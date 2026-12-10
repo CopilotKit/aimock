@@ -182,6 +182,88 @@ describe("control API origin lockdown (default)", () => {
   });
 });
 
+describe("legacy /v1/_requests journal route lockdown (default)", () => {
+  async function journalCount(server: ServerInstance): Promise<number> {
+    const res = await request(`${server.url}/__aimock/journal`, "GET");
+    return JSON.parse(res.body).length;
+  }
+
+  async function seedJournal(server: ServerInstance): Promise<void> {
+    await request(
+      `${server.url}/v1/chat/completions`,
+      "POST",
+      { "Content-Type": "application/json" },
+      JSON.stringify({ model: "gpt-4", messages: [{ role: "user", content: "hi" }] }),
+    );
+  }
+
+  it("rejects a cross-origin GET with 403 and no ACAO", async () => {
+    instance = await createServer([chatFixture]);
+    await seedJournal(instance);
+    for (const path of ["/v1/_requests", "/openai/v1/_requests"]) {
+      const res = await request(`${instance.url}${path}`, "GET", { Origin: EVIL });
+      expect(res.status, path).toBe(403);
+      expect(res.headers["access-control-allow-origin"], path).toBeUndefined();
+      expect(res.body, path).not.toContain("chat/completions");
+    }
+  });
+
+  it("does not clear the journal on a cross-origin DELETE", async () => {
+    instance = await createServer([chatFixture]);
+    await seedJournal(instance);
+    const res = await request(`${instance.url}/v1/_requests`, "DELETE", { Origin: EVIL });
+    expect(res.status).toBe(403);
+    expect(await journalCount(instance)).toBe(1);
+  });
+
+  it("rejects a cross-origin preflight", async () => {
+    instance = await createServer([]);
+    const res = await request(`${instance.url}/v1/_requests`, "OPTIONS", {
+      Origin: EVIL,
+      "Access-Control-Request-Method": "DELETE",
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("rejects a non-loopback Host when bound to loopback", async () => {
+    instance = await createServer([]);
+    const res = await request(`${instance.url}/v1/_requests`, "GET", { Host: "evil.example" });
+    expect(res.status).toBe(403);
+  });
+
+  it("serves no-Origin clients and reflects a loopback Origin", async () => {
+    instance = await createServer([chatFixture]);
+    await seedJournal(instance);
+    const plain = await request(`${instance.url}/v1/_requests`, "GET");
+    expect(plain.status).toBe(200);
+    expect(JSON.parse(plain.body)).toHaveLength(1);
+    const local = await request(`${instance.url}/v1/_requests`, "GET", {
+      Origin: "http://localhost:3000",
+    });
+    expect(local.status).toBe(200);
+    expect(local.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+    const pre = await request(`${instance.url}/v1/_requests`, "OPTIONS", {
+      Origin: "http://localhost:3000",
+      "Access-Control-Request-Method": "DELETE",
+    });
+    expect(pre.status).toBe(204);
+    expect(pre.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+    const del = await request(`${instance.url}/v1/_requests`, "DELETE");
+    expect(del.status).toBe(204);
+    expect(await journalCount(instance)).toBe(0);
+  });
+
+  it("allowCrossOrigin: true keeps the permissive behaviour", async () => {
+    instance = await createServer([], { allowCrossOrigin: true });
+    const res = await request(`${instance.url}/v1/_requests`, "GET", { Origin: EVIL });
+    expect(res.status).toBe(200);
+    expect(res.headers["access-control-allow-origin"]).toBe("*");
+    const host = await request(`${instance.url}/v1/_requests`, "GET", { Host: "evil.example" });
+    expect(host.status).toBe(200);
+  });
+});
+
 describe("control API origin lockdown opt-out", () => {
   async function expectPermissive(server: ServerInstance): Promise<void> {
     const res = await request(`${server.url}/__aimock/journal`, "GET", { Origin: EVIL });

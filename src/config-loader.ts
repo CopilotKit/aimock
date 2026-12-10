@@ -258,6 +258,14 @@ export async function startFromConfig(
   // ignored (with a warning): nothing is mounted or validated and the log level
   // is unchanged. With the opt-in, an invalid value fails startup.
   const enableMcpRecording = booleanOptIn("enableMcpRecording") === true;
+  // `allowCrossOrigin` turns a security control off, so only a real boolean is
+  // accepted: a string such as "false" would be truthy and fails startup.
+  const allowCrossOrigin: unknown = config.allowCrossOrigin;
+  if (allowCrossOrigin !== undefined && typeof allowCrossOrigin !== "boolean") {
+    throw new TypeError(
+      `allowCrossOrigin must be true or false, got ${JSON.stringify(allowCrossOrigin)}.`,
+    );
+  }
   const mcpRecord = enableMcpRecording ? config.llm?.record?.mcp : undefined;
   // Misbehavior needs an explicit opt-in that a 1.44.0 config cannot contain.
   // 1.44.0 ignored `llm.misbehavior`, so without the opt-in the key is ignored
@@ -330,7 +338,7 @@ export async function startFromConfig(
       ...(enableMisbehavior ? { enableMisbehavior: true } : {}),
       record: llmRecordOf(config.llm?.record),
       metrics: config.metrics,
-      allowCrossOrigin: config.allowCrossOrigin,
+      allowCrossOrigin,
       strict: config.strict,
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
