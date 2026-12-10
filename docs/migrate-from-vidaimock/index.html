@@ -160,8 +160,9 @@
             <span class="badge badge-purple">Testing</span>
             <h3>Request journal</h3>
             <p>
-              Every request is recorded with full headers, body, matched fixture, and timing.
-              <code>getRequests()</code> lets you assert on what your app actually sent.
+              Like VidaiMock&rsquo;s <code>/seen</code>, aimock records each request&rsquo;s
+              headers, body, and timestamp. It also records the response status and the fixture that
+              answered, and <code>getRequests()</code> returns the journal in TypeScript.
             </p>
           </div>
           <div class="feature-link">
