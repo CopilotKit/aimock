@@ -68,6 +68,17 @@ export function fakesTarget(url: string, testId: string, opts: FakesForOptions =
 /** How long RP6 waits for the report before failing the test hook instead of hanging it. */
 const FAKES_REPORT_TIMEOUT_MS = 10_000;
 
+/** Validate `useAimock({ fakesReportTimeoutMs })`; `undefined` means the 10s default. */
+export function fakesReportTimeoutMs(timeoutMs: number | undefined): number {
+  if (timeoutMs === undefined) return FAKES_REPORT_TIMEOUT_MS;
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error(
+      `useAimock(): fakesReportTimeoutMs must be a positive finite number of milliseconds; got ${String(timeoutMs)}`,
+    );
+  }
+  return timeoutMs;
+}
+
 /** RP6: read `GET /__aimock/mcp/fakes/report` for one identity. */
 export async function fetchFakesReport(
   url: string,
@@ -110,7 +121,10 @@ export class FakesPluginState {
   /** RP7 (b): id of the last journal entry when the test started (C2). */
   private marker: string | null = null;
 
-  constructor(readonly mode: FakesReportMode) {}
+  constructor(
+    readonly mode: FakesReportMode,
+    readonly timeoutMs: number = FAKES_REPORT_TIMEOUT_MS,
+  ) {}
 
   /** Start of a test, after the match-count reset. */
   beforeEach(llm: LLMock): void {
@@ -156,7 +170,7 @@ export class FakesPluginState {
     const lines: string[] = [];
     const unconsumedSeen = new Set<string>();
     for (const id of this.identities(llm)) {
-      const report = await fetchFakesReport(url, id.testId, id.context);
+      const report = await fetchFakesReport(url, id.testId, id.context, this.timeoutMs);
       if (report.ok) continue;
       failing.push(report);
       for (const line of formatFakesReport(report).split("\n")) {

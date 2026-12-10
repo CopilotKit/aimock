@@ -1647,6 +1647,7 @@ export function useAimock(options?: UseAimockOptions): () => AimockFakesHandle;
 // @public (undocumented)
 export interface UseAimockOptions extends MockServerOptions {
     fakesReport?: FakesReportMode;
+    fakesReportTimeoutMs?: number;
     fixtures?: string;
     patchEnv?: boolean;
     testIdRoot?: string;
