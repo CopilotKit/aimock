@@ -106,6 +106,16 @@ interface ResponsesContentPart {
   text?: string;
 }
 
+interface ResponsesTextFormat {
+  type: string;
+  [key: string]: unknown;
+}
+
+interface ResponsesTextConfig {
+  format?: ResponsesTextFormat;
+  [key: string]: unknown;
+}
+
 interface ResponsesRequest {
   model: string;
   input: string | ResponsesInputItem[];
@@ -115,7 +125,8 @@ interface ResponsesRequest {
   stream?: boolean;
   temperature?: number;
   max_output_tokens?: number;
-  response_format?: { type: string; [key: string]: unknown };
+  response_format?: ResponsesTextFormat;
+  text?: ResponsesTextConfig;
   // Additional output data requested by the caller, e.g.
   // "reasoning.encrypted_content" (gates encrypted-reasoning emission).
   include?: string[];
@@ -513,6 +524,18 @@ function flattenResponsesTools(
   return { tools, customTools, sourceCount: sources.length };
 }
 
+function resolveResponseFormat(req: ResponsesRequest): ResponsesTextFormat | undefined {
+  if (req.response_format !== undefined && req.response_format !== null) {
+    return req.response_format;
+  }
+  if (!isJsonObject(req.text)) return undefined;
+  const format = req.text.format;
+  if (!isJsonObject(format) || typeof format.type !== "string" || format.type.length === 0) {
+    return undefined;
+  }
+  return format as ResponsesTextFormat;
+}
+
 export function responsesToCompletionRequest(
   req: ResponsesRequest,
   options: ResponsesConversionOptions = {},
@@ -537,7 +560,7 @@ export function responsesToCompletionRequest(
       : responsesToolsToCompletionsTools(req.tools),
     ...(extended && all.customTools.length > 0 ? { customTools: all.customTools } : {}),
     tool_choice: req.tool_choice,
-    response_format: req.response_format,
+    response_format: resolveResponseFormat(req),
   };
   setResponsesOfferedTools(completionReq, { tools: all.tools, customTools: all.customTools });
   return completionReq;
