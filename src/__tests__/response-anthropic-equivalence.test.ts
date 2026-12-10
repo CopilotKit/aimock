@@ -126,7 +126,7 @@ describe("Anthropic codec boundary", () => {
     expect(resolveUsage().native).toBeUndefined();
   });
 
-  it("keeps ordinary delta quirks and applied estimates explicit", () => {
+  it("renders Bedrock deltas like Messages deltas and keeps applied estimates explicit", () => {
     const resolved = resolveUsage(
       { usage: { input_tokens: 111, output_tokens: 77 } },
       { inputTokens: 5, outputTokens: 6 },
@@ -136,7 +136,7 @@ describe("Anthropic codec boundary", () => {
       output_tokens: 6,
     });
     expect(renderUsage(resolved, "messages-delta")).toEqual({ output_tokens: 6 });
-    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 0 });
+    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 6 });
     expect(renderUsage(resolved, "bedrock-delta", "applied-misbehavior")).toEqual({
       output_tokens: 6,
     });
@@ -278,9 +278,7 @@ describe("actual Anthropic usage and finish equivalence", () => {
           if (usage !== "conflicts") expect(bytes).not.toContain("cache_read_input_tokens");
           expect(bytes).not.toContain('\\"cache_creation\\":');
           if (wire.endsWith("-stream"))
-            expect(bytes).toContain(
-              `\\"usage\\":{\\"output_tokens\\":${wire === "bedrock-stream" ? 0 : output}${cache}}`,
-            );
+            expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}${cache}}`);
           evidence(`${wire}-${shape}-${usage}`, got);
         });
       }

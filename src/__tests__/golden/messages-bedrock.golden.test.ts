@@ -177,9 +177,8 @@ describe("fixture shapes x wires (suite: messages-bedrock)", () => {
 });
 
 describe("pinned quirks", () => {
-  // On the non-misbehavior path, Bedrock invoke streaming writes
-  // `usage: { output_tokens: 0 }` on `message_delta` regardless of the
-  // fixture's usage.
+  // Bedrock invoke streaming carries the fixture's output_tokens (42) on
+  // `message_delta`, the same as Anthropic Messages streaming (#692).
   it("bedrock-stream-usage-output-tokens-set", async () => {
     const got = await capture(
       srv,
@@ -191,7 +190,7 @@ describe("pinned quirks", () => {
       (f as { decodedBytes?: string }).decodedBytes?.includes('"message_delta"'),
     ) as { decodedBytes: string } | undefined;
     expect(delta).toBeDefined();
-    expect(JSON.parse(delta!.decodedBytes).usage).toEqual({ output_tokens: 0 });
+    expect(JSON.parse(delta!.decodedBytes).usage).toEqual({ output_tokens: 42 });
     expectGolden(SUITE, "bedrock-stream-usage-output-tokens-set", got);
   });
 
