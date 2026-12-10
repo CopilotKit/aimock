@@ -2111,6 +2111,56 @@ describe("ollamaToCompletionRequest (images field)", () => {
   });
 });
 
+// ─── Fix #684: image sent as its own user message ──────────────────────────
+
+describe("POST /api/chat (image as its own user message)", () => {
+  const PNG = "iVBORw0KGgo=";
+  const imageFixtures: Fixture[] = [
+    { match: { userMessage: "describe this image" }, response: { content: "A cat." } },
+  ];
+
+  it("matches the prompt when an image only user message follows it", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/chat`, {
+      model: "llava",
+      stream: false,
+      messages: [
+        { role: "user", content: "describe this image" },
+        { role: "user", content: "", images: [PNG] },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).message.content).toBe("A cat.");
+  });
+
+  it("still matches a text only request", async () => {
+    instance = await createServer(imageFixtures, { strict: true });
+    const res = await post(`${instance.url}/api/chat`, {
+      model: "llava",
+      stream: false,
+      messages: [{ role: "user", content: "describe this image" }],
+    });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).message.content).toBe("A cat.");
+  });
+
+  it("maps empty content with images to null and keeps a plain empty string", () => {
+    const result = ollamaToCompletionRequest({
+      model: "llava",
+      messages: [
+        { role: "user", content: "" },
+        { role: "user", content: "describe this image", images: [PNG] },
+        { role: "user", content: "", images: [PNG] },
+        { role: "user", content: "", images: [] },
+      ],
+    });
+
+    expect(result.messages.map((m) => m.content)).toEqual(["", "describe this image", null, ""]);
+  });
+});
+
 // ─── Fix: system and images on /api/generate ────────────────────────────────
 
 describe("POST /api/generate (system field)", () => {
