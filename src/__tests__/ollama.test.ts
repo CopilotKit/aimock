@@ -2323,3 +2323,150 @@ describe("POST /api/embed — Ollama Embeddings API", () => {
     expect(body.embeddings[0]).toHaveLength(1536);
   });
 });
+
+// ─── Fixture usage → prompt_eval_count / eval_count (#686) ──────────────────
+
+describe("Ollama fixture usage (#686)", () => {
+  const usageFixtures: Fixture[] = [
+    {
+      match: { userMessage: "usage-probe" },
+      response: {
+        content: "hello from the probe",
+        usage: { prompt_tokens: 111, completion_tokens: 22, total_tokens: 133 },
+      },
+    },
+    {
+      match: { userMessage: "usage-tool" },
+      response: {
+        toolCalls: [{ name: "get_weather", arguments: '{"city":"NYC"}' }],
+        usage: { prompt_tokens: 7, completion_tokens: 3 },
+      },
+    },
+    {
+      match: { userMessage: "usage-combined" },
+      response: {
+        content: "checking",
+        toolCalls: [{ name: "get_weather", arguments: '{"city":"NYC"}' }],
+        usage: { prompt_tokens: 9, completion_tokens: 4 },
+      },
+    },
+    {
+      match: { userMessage: "usage-prompt-only" },
+      response: { content: "p", usage: { prompt_tokens: 5 } },
+    },
+    {
+      match: { userMessage: "usage-completion-only" },
+      response: { content: "c", usage: { completion_tokens: 6 } },
+    },
+    { match: { userMessage: "plain-probe" }, response: { content: "hello plain" } },
+  ];
+
+  const lastLine = (body: string) => JSON.parse(body.trim().split("\n").at(-1)!);
+
+  const terminal = async (path: "/api/chat" | "/api/generate", msg: string, stream: boolean) => {
+    const body =
+      path === "/api/chat"
+        ? { model: "llama3", messages: [{ role: "user", content: msg }], stream }
+        : { model: "llama3", prompt: msg, stream };
+    const res = await post(`${instance!.url}${path}`, body);
+    expect(res.status).toBe(200);
+    return lastLine(res.body);
+  };
+
+  const zeroDurations = (final: Record<string, unknown>) => {
+    expect(final.total_duration).toBe(0);
+    expect(final.load_duration).toBe(0);
+    expect(final.prompt_eval_duration).toBe(0);
+    expect(final.eval_duration).toBe(0);
+  };
+
+  for (const path of ["/api/chat", "/api/generate"] as const) {
+    for (const stream of [false, true]) {
+      it(`${path} stream=${stream} reports fixture usage counts`, async () => {
+        instance = await createServer(usageFixtures);
+        const final = await terminal(path, "usage-probe", stream);
+        expect(final.done).toBe(true);
+        expect(final.prompt_eval_count).toBe(111);
+        expect(final.eval_count).toBe(22);
+        zeroDurations(final);
+      });
+    }
+  }
+
+  for (const stream of [false, true]) {
+    it(`/api/chat stream=${stream} reports usage on tool-call fixtures`, async () => {
+      instance = await createServer(usageFixtures);
+      const final = await terminal("/api/chat", "usage-tool", stream);
+      expect(final.prompt_eval_count).toBe(7);
+      expect(final.eval_count).toBe(3);
+      zeroDurations(final);
+    });
+
+    it(`/api/chat stream=${stream} reports usage on content+tool-call fixtures`, async () => {
+      instance = await createServer(usageFixtures);
+      const final = await terminal("/api/chat", "usage-combined", stream);
+      expect(final.prompt_eval_count).toBe(9);
+      expect(final.eval_count).toBe(4);
+      zeroDurations(final);
+    });
+  }
+
+  it("maps partial usage and leaves the missing count at 0", async () => {
+    instance = await createServer(usageFixtures);
+    const promptOnly = await terminal("/api/chat", "usage-prompt-only", false);
+    expect(promptOnly.prompt_eval_count).toBe(5);
+    expect(promptOnly.eval_count).toBe(0);
+    const completionOnly = await terminal("/api/generate", "usage-completion-only", true);
+    expect(completionOnly.prompt_eval_count).toBe(0);
+    expect(completionOnly.eval_count).toBe(6);
+  });
+
+  it("keeps the terminal field order when usage is supplied", async () => {
+    instance = await createServer(usageFixtures);
+    const withUsage = await terminal("/api/chat", "usage-probe", true);
+    const without = await terminal("/api/chat", "plain-probe", true);
+    expect(Object.keys(withUsage)).toEqual(Object.keys(without));
+  });
+
+  it("serves unchanged output for fixtures without usage", async () => {
+    instance = await createServer(usageFixtures);
+    const durations = {
+      done: true,
+      done_reason: "stop",
+      total_duration: 0,
+      load_duration: 0,
+      prompt_eval_count: 0,
+      prompt_eval_duration: 0,
+      eval_count: 0,
+      eval_duration: 0,
+    };
+    const normalize = (body: string) => body.replace(/"created_at":"[^"]*"/g, '"created_at":"X"');
+    const chat = await post(`${instance.url}/api/chat`, {
+      model: "llama3",
+      messages: [{ role: "user", content: "plain-probe" }],
+      stream: false,
+    });
+    expect(normalize(chat.body)).toBe(
+      JSON.stringify({
+        model: "llama3",
+        created_at: "X",
+        message: { role: "assistant", content: "hello plain" },
+        ...durations,
+      }),
+    );
+    const generate = await post(`${instance.url}/api/generate`, {
+      model: "llama3",
+      prompt: "plain-probe",
+      stream: true,
+    });
+    expect(normalize(generate.body.trim().split("\n").at(-1)!)).toBe(
+      JSON.stringify({
+        model: "llama3",
+        created_at: "X",
+        response: "",
+        ...durations,
+        context: [],
+      }),
+    );
+  });
+});
