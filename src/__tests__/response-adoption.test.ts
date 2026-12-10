@@ -1154,7 +1154,7 @@ const codecCallInventory = [
   ["responses.ts", "responses", "render", 5],
   ["messages.ts", "anthropic", "resolve", 11],
   ["messages.ts", "anthropic", "render", 13],
-  ["bedrock.ts", "anthropic", "resolve", 6],
+  ["bedrock.ts", "anthropic", "resolve", 7],
   ["bedrock.ts", "anthropic", "render", 6],
   ["bedrock-converse.ts", "converse", "render", 2],
   ["gemini.ts", "gemini", "render", 4],

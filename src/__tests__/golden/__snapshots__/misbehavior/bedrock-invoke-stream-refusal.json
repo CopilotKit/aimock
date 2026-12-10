@@ -34,7 +34,7 @@
         ":message-type": "event"
       },
       "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-      "decodedBytes": "{\"type\":\"message_stop\"}"
+      "decodedBytes": "{\"type\":\"message_stop\",\"amazon-bedrock-invocationMetrics\":{\"inputTokenCount\":7,\"outputTokenCount\":1,\"invocationLatency\":0,\"firstByteLatency\":0}}"
     }
   ]
 }

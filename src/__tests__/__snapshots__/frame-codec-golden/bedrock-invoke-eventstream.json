@@ -1021,7 +1021,7 @@
         "op": "write",
         "frames": [
           {
-            "total": 135,
+            "total": 299,
             "headersLength": 75,
             "preludeOk": true,
             "messageOk": true,
@@ -1030,7 +1030,7 @@
               ":event-type": "chunk",
               ":message-type": "event"
             },
-            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_stop\\\"}\"}"
+            "payload": "{\"bytes\":\"<base64>{\\\"type\\\":\\\"message_stop\\\",\\\"amazon-bedrock-invocationMetrics\\\":{\\\"inputTokenCount\\\":3,\\\"outputTokenCount\\\":10,\\\"invocationLatency\\\":0,\\\"firstByteLatency\\\":0}}\"}"
           }
         ]
       },
