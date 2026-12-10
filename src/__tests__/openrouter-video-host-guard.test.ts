@@ -335,7 +335,13 @@ describe("OpenRouter video content downloads off the provider host", () => {
     const result = await runFlow(await startMock());
     expect(result.status, result.body).toBe(502);
     expect(result.body).not.toContain(INTERNAL_BODY);
-    expect(internal!.hits).toEqual(["GET /start"]);
+    // Two callers fetch the content URL: the detached eager capture and the
+    // live content proxy. When both reach /start before its handler lifts
+    // the override, both are allowed, so /start may be hit once or twice.
+    // No other internal path, and never /secret, may be hit.
+    expect(internal!.hits.length).toBeGreaterThanOrEqual(1);
+    expect(internal!.hits.filter((h) => h !== "GET /start")).toEqual([]);
+    expect(internal!.hits.filter((h) => h.includes("/secret"))).toEqual([]);
     expect(upstream.hits.some((h) => h.includes("/secret"))).toBe(false);
     expect(fixturesHold(INTERNAL_BODY)).toBe(false);
   });
