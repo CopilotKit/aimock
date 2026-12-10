@@ -1193,6 +1193,7 @@ describe("recorded /models family waves are classified", () => {
       "gemini-3.1-flash-image-preview", // pattern
       "gemini-3.1-flash-lite-image",
       "gemini-nano-banana-2.1", // image-generation successor, recorded 2026-10-07
+      "gemini-nano-banana-3", // image generation + editing, recorded 2026-12-09 (run 48485268856)
       "gemini-3.1-flash-tts-preview", // pattern
       "gemini-3.8-flash-tts", // explicit exclude (non-preview -tts, 2026-09-24..30 wave)
       "gemini-3.8-flash-lite-tts", // explicit exclude (non-preview -tts, 2026-09-24..30 wave)
@@ -1221,6 +1222,8 @@ describe("recorded /models family waves are classified", () => {
     expect(unclassifiedFamilies(geminiLive, "gemini")).toEqual([]);
     expect(excludeFamilies.gemini.has("gemini-nano-banana-2.1")).toBe(true);
     expect(includeFamilies.gemini.has("gemini-nano-banana-2.1")).toBe(false);
+    expect(excludeFamilies.gemini.has("gemini-nano-banana-3")).toBe(true);
+    expect(includeFamilies.gemini.has("gemini-nano-banana-3")).toBe(false);
   });
 });
 

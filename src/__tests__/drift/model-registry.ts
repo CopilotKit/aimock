@@ -589,6 +589,10 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Flash Image successor; outputs Image AND Text (provider card, 2026-10-06).
     // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1
     "gemini-nano-banana-2.1",
+    // Image generation and editing; outputs Image AND Text (provider card,
+    // December 2026). First listed in Drift Tests run 48485268856.
+    // https://aistudio.google.com/docs/models/gemini-nano-banana-3
+    "gemini-nano-banana-3",
     "imagen-4.0-fast-generate",
     "imagen-4.0-generate",
     "imagen-4.0-ultra-generate",
