@@ -1858,7 +1858,9 @@ export interface MockServerOptions {
    * a loopback address — rejects a `Host` header that is not a loopback name.
    * WebSocket upgrades on control paths get the same check; provider WebSocket
    * endpoints are not affected. Requests without an `Origin` header (SDKs, curl)
-   * are not affected. When omitted, `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`)
+   * pass the `Origin` check, but the `Host` check still applies to them when the
+   * server is bound to loopback. Must be a boolean: any other value fails
+   * startup. When omitted, `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`)
    * turns it on.
    */
   allowCrossOrigin?: boolean;

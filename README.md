@@ -272,13 +272,13 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 
 ### Local-only control API
 
-By default the `/__aimock/*` control API, the legacy `/v1/_requests` journal route (including prefixed aliases such as `/openai/v1/_requests`) accept only local callers. This covers WebSocket upgrades on those control paths:
+By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal route (including prefixed aliases such as `/openai/v1/_requests`) accept only local callers. This covers WebSocket upgrades on those control paths:
 
-- A request with an `Origin` header that is not `localhost`, `127.0.0.1` or `[::1]` (any port, `http` or `https`) gets `403`. A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) are not affected.
+- A request with an `Origin` header that is not `localhost`, `127.0.0.1` or `[::1]` (any port, `http` or `https`) gets `403`. A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) pass the `Origin` check, but the `Host` check below still applies to them.
 - When the server is bound to a loopback address (the default `127.0.0.1`), a `Host` header other than `localhost`, `127.0.0.1` or `[::1]` gets `403`. A server bound to `0.0.0.0` (Docker) does not check `Host`.
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 
-To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock`), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1`.
+To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock` only; the `aimock` command has no such flag), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1`.
 
 The request journal stores `[REDACTED]` for API-key headers, `Cookie`, `Set-Cookie` and `Proxy-Authorization`, and for the values of `key`, `api_key`, `apikey`, `token`, `access_token`, `auth` and `signature` query parameters in the journaled path. Fixture matching still sees the real values.
 

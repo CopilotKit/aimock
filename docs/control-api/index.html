@@ -91,15 +91,17 @@
           </li>
           <li>
             Requests without an <code>Origin</code> header &mdash; SDKs, <code>curl</code>,
-            aimock-pytest, Playwright&rsquo;s <code>request</code> fixture &mdash; are not affected.
+            aimock-pytest, Playwright&rsquo;s <code>request</code> fixture &mdash; pass the
+            <code>Origin</code> check. When the server is bound to a loopback address, the
+            <code>Host</code> check above still applies to them.
           </li>
           <li>Provider endpoints keep <code>Access-Control-Allow-Origin: *</code>.</li>
         </ul>
         <p>
           To let any web origin use the control API (the behavior before this default), pass
-          <code>--allow-cross-origin</code> to <code>llmock</code>, set
-          <code>allowCrossOrigin: true</code> in the server options or at the top level of
-          <code>aimock.json</code> (any value other than <code>true</code> or
+          <code>--allow-cross-origin</code> to <code>llmock</code> (the <code>aimock</code> command
+          has no such flag), set <code>allowCrossOrigin: true</code> in the server options or at the
+          top level of <code>aimock.json</code> (any value other than <code>true</code> or
           <code>false</code> there fails startup), or set <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code>.
         </p>
         <div class="code-block">

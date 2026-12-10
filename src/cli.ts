@@ -54,7 +54,8 @@ Options:
       --misbehavior         Enable model misbehavior: fixture misbehavior keys and the
                             X-AIMock-Misbehavior header (ignored without this flag)
       --metrics             Enable Prometheus metrics at GET /metrics
-      --allow-cross-origin  Let any web origin use the /__aimock control API and WebSockets
+      --allow-cross-origin  Let any web origin use the control API (/__aimock/*, /v1/_requests
+                            and its provider-prefixed forms, WebSocket upgrades on those paths)
                             (default: loopback origins and hosts only; env AIMOCK_ALLOW_CROSS_ORIGIN=1)
       --record              Record mode: proxy unmatched requests and save fixtures
       --record-full-model-version  Record exact model version without date stripping (default: false)

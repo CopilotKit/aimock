@@ -490,7 +490,8 @@ function setCorsHeaders(res: http.ServerResponse): void {
 }
 
 // ---------------------------------------------------------------------------
-// Local-only access for the /__aimock control API and WebSocket upgrades.
+// Local-only access for the control paths (/__aimock/*, /v1/_requests and its
+// provider-prefixed forms), HTTP and WebSocket upgrades alike.
 // Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
 // ---------------------------------------------------------------------------
 

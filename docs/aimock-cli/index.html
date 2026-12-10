@@ -259,10 +259,15 @@ $ docker run -d -p 4010:4010 \
               <td><code>allowCrossOrigin</code></td>
               <td>boolean</td>
               <td>
-                Let any web origin use the <code>/__aimock/*</code> control API and WebSocket
-                upgrades. Off by default: only loopback origins and hosts are accepted (see
-                <a href="/control-api#local-only">Local-only access</a>). When absent,
-                <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code> turns it on.
+                Let any web origin use the control API: <code>/__aimock/*</code> and
+                <code>/v1/_requests</code> (also provider-prefixed, such as
+                <code>/openai/v1/_requests</code>), including WebSocket upgrades on those paths.
+                Provider WebSockets are not affected. Off by default: only loopback origins and
+                hosts are accepted (see <a href="/control-api#local-only">Local-only access</a>).
+                Must be <code>true</code> or <code>false</code>; any other value fails startup. When
+                absent, <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code> turns it on. The
+                <code>aimock</code> command has no <code>--allow-cross-origin</code> flag; that flag
+                is for <code>llmock</code>.
               </td>
             </tr>
             <tr>
