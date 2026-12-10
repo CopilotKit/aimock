@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match (#672)
+
 ## [1.50.1] - 2026-12-09
 
 ### Changed

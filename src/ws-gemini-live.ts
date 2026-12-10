@@ -20,6 +20,7 @@ import type {
 } from "./types.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { matchFixtureDiagnostic } from "./router.js";
+import { geminiSystemText, normalizeGeminiRequest } from "./gemini.js";
 import {
   fixtureToolCallErrorCode,
   googleFixtureToolCallErrorDetails,
@@ -39,6 +40,7 @@ import {
   flattenHeaders,
   formatToMime,
   generateToolCallId,
+  isJsonObject,
   resolveFixtureBlocks,
   resolveFixtureBlockOutcome,
   resolveResponse,
@@ -93,6 +95,8 @@ interface GeminiLiveSetup {
   model?: string;
   generationConfig?: Record<string, unknown>;
   tools?: GeminiLiveToolDef[];
+  systemInstruction?: { parts?: GeminiLivePart[] | null } | null;
+  system_instruction?: GeminiLiveSetup["systemInstruction"];
 }
 
 interface GeminiLiveClientContent {
@@ -123,6 +127,7 @@ interface SessionState {
   setupDone: boolean;
   model: string;
   tools: ToolDefinition[];
+  systemText: string;
   conversationHistory: ChatMessage[];
 }
 
@@ -447,6 +452,7 @@ export function handleWebSocketGeminiLive(
     setupDone: false,
     model: defaults.model,
     tools: [],
+    systemText: "",
     conversationHistory: [],
   };
 
@@ -531,9 +537,17 @@ async function processMessage(
   // Handle setup message (accept both `setup` and `config` as aliases)
   const setupMsg = parsed.setup ?? parsed.config;
   if (setupMsg) {
+    const { systemInstruction } = normalizeGeminiRequest(setupMsg);
     session.setupDone = true;
     session.model = setupMsg.model ?? defaults.model;
     session.tools = convertTools(setupMsg.tools);
+    // A malformed systemInstruction is ignored, not rejected: setup accepted
+    // it before it reached matching, and those sessions must keep working.
+    session.systemText =
+      isJsonObject(systemInstruction) &&
+      (systemInstruction.parts == null || Array.isArray(systemInstruction.parts))
+        ? geminiSystemText(systemInstruction)
+        : "";
     ws.send(JSON.stringify({ setupComplete: {} }));
     return;
   }
@@ -606,7 +620,11 @@ async function processMessage(
 
   const completionReq: ChatCompletionRequest = {
     model: session.model,
-    messages: [...session.conversationHistory, ...newMessages],
+    messages: [
+      ...(session.systemText ? [{ role: "system" as const, content: session.systemText }] : []),
+      ...session.conversationHistory,
+      ...newMessages,
+    ],
     stream: true,
     tools: session.tools.length > 0 ? session.tools : undefined,
     _endpointType: "chat",

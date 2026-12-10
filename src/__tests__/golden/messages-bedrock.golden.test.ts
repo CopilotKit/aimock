@@ -208,7 +208,10 @@ describe("pinned quirks", () => {
     );
     expect(delta).toBeDefined();
     const data = delta!.slice(delta!.indexOf("\ndata: ") + "\ndata: ".length);
-    expect((JSON.parse(data) as { usage?: unknown }).usage).toEqual({ output_tokens: 42 });
+    expect((JSON.parse(data) as { usage?: unknown }).usage).toEqual({
+      input_tokens: 0,
+      output_tokens: 42,
+    });
     expectGolden(SUITE, "messages-stream-usage-output-tokens-set", got);
   });
 });
