@@ -44,7 +44,7 @@ aimock is a zero-dependency mock infrastructure for AI apps. Fixture-driven. Mul
 
 **AND logic**: all specified fields must match. Empty match `{}` = catch-all.
 
-Multi-part content (e.g., `[{type: "text", text: "hello"}]`) is automatically extracted — `userMessage` matching works regardless of content format.
+Multi-part content (e.g., `[{type: "text", text: "hello"}]`) is automatically extracted — `userMessage` matching works regardless of content format. A user message that holds only images has no text, so `userMessage` skips it. On Ollama this is a `/api/chat` message with `content: ""` and a non-empty `images` array, or a `/api/generate` request with `prompt: ""` and a non-empty `images` array. Match an image-only `/api/generate` request with `model`, a `predicate`, or a fixture with no text match.
 
 ### When to Use Each Multi-turn Matching Approach
 
