@@ -1,10 +1,22 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.50.2] - 2026-12-10
+
+### Changed
+
+- `aimock-pytest` 0.7.11 defaults to `@copilotkit/aimock` 1.50.2
+
+### Added
+
+- `useAimock` for vitest and jest takes `fakesReportTimeoutMs` (default 10000 ms) (#699)
 
 ### Fixed
 
-- Gemini Live `setup.systemInstruction` reaches matching, so `systemMessage` fixtures match (#672)
+- Anthropic/Bedrock usage: input, output and cache token counts; invoke metrics (#691, #694, #700)
+- Ollama image-only input: chat matches earlier user text; `/api/generate` accepts it (#693, #697)
+- Responses `text.format` matches `responseFormat`; Gemini Live matches `systemMessage` (#669, #672)
+- Recorder saves a Responses stream whose client closes at `response.completed` (#690)
+- Fakes report fetch times out after 10s instead of hanging `afterEach` (#683)
 
 ## [1.50.1] - 2026-12-09
 
