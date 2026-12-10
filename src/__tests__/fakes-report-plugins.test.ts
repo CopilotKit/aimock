@@ -104,6 +104,17 @@ for (const plugin of ["vitest", "jest"] as const) {
       expect(aborted, output).toBeLessThan(2_000);
       expect(output).toMatch(/Tests\s+1 failed \(1\)/);
     }, 60_000);
+
+    it("bounds mock().fakesReport() by the configured timeout", async () => {
+      const { code, output } = await runCase("handle-hang.case.ts", {
+        AIMOCK_CASE_PLUGIN: plugin,
+      });
+      expect(code, output).toBe(0);
+      const rejected = Number(/HANDLE_REJECTED_AFTER_MS=(\d+)/.exec(output)?.[1]);
+      expect(rejected, output).toBeGreaterThanOrEqual(150);
+      expect(rejected, output).toBeLessThan(2_000);
+      expect(output).toMatch(/Tests\s+1 passed \(1\)/);
+    }, 60_000);
   });
 }
 

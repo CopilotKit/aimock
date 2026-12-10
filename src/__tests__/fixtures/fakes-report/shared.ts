@@ -49,3 +49,29 @@ export async function pluginUnderTest(): Promise<typeof import("../../../vitest.
   }
   return (await import("../../../vitest.js")).useAimock;
 }
+
+/**
+ * Send every fakes report request to a real server that accepts the
+ * connection and never answers, keeping the request's abort signal. Logs
+ * `REPORT_ABORTED_AFTER_MS=<ms>` when the signal aborts.
+ */
+export async function hangReportRequests(): Promise<void> {
+  const { createServer } = await import("node:http");
+  const hung = createServer(() => {
+    // Accept the request and never answer.
+  });
+  await new Promise<void>((ready) => hung.listen(0, "127.0.0.1", ready));
+  hung.unref();
+  const { port } = hung.address() as import("node:net").AddressInfo;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const href = input instanceof Request ? input.url : String(input);
+    const at = href.indexOf("/__aimock/mcp/fakes/report");
+    if (at < 0) return realFetch(input, init);
+    const started = Date.now();
+    init?.signal?.addEventListener("abort", () => {
+      console.log(`REPORT_ABORTED_AFTER_MS=${Date.now() - started}`);
+    });
+    return realFetch(`http://127.0.0.1:${port}${href.slice(at)}`, init);
+  };
+}
