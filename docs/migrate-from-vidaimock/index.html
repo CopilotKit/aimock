@@ -54,9 +54,10 @@
       <main class="docs-content">
         <h1>Switching from VidaiMock to aimock</h1>
         <p class="lead">
-          VidaiMock is a capable Rust binary with broad provider support. aimock matches that
-          coverage and adds what VidaiMock can&rsquo;t &mdash; a programmatic TypeScript API,
-          WebSocket support, fixture files, request journal, and MCP/A2A/AG-UI/Vector mocking.
+          VidaiMock is a capable Rust binary and library with broad provider support. aimock matches
+          that coverage and adds a programmatic TypeScript/Node API, three WebSocket protocols
+          (VidaiMock has Responses WS only), record &amp; replay against live providers, drift
+          detection, and MCP/A2A/AG-UI/Vector mocking.
         </p>
 
         <!-- ═══ The quick switch ══════════════════════════════════════ -->
@@ -216,17 +217,17 @@
           <tbody>
             <tr>
               <td>Programmatic API</td>
-              <td>No (binary only)</td>
+              <td>Yes (Rust library)</td>
               <td>Yes (TypeScript/JS)</td>
             </tr>
             <tr>
               <td>WebSocket APIs</td>
-              <td>No</td>
+              <td>Partial (Responses WS only)</td>
               <td>Built-in (3 protocols)</td>
             </tr>
             <tr>
               <td>Request journal</td>
-              <td>No</td>
+              <td>Yes (opt-in <code>/seen</code> request log)</td>
               <td>Built-in</td>
             </tr>
             <tr>
@@ -258,6 +259,11 @@
               <td>Chaos testing</td>
               <td>Partial</td>
               <td>Built-in (3 modes)</td>
+            </tr>
+            <tr>
+              <td>Rate limiting headers</td>
+              <td>Yes (OpenAI + Anthropic)</td>
+              <td>On 429s (<code>Retry-After</code> + OpenAI <code>x-ratelimit-*</code>)</td>
             </tr>
             <tr>
               <td>Docker</td>
