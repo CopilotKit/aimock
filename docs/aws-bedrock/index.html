@@ -283,11 +283,15 @@
           <code>message_stop</code> chunk carries <code>amazon-bedrock-invocationMetrics</code> with
           <code>inputTokenCount</code>, <code>outputTokenCount</code>,
           <code>invocationLatency</code> and <code>firstByteLatency</code>, as real Bedrock sends
-          it. The token counts come from the fixture; both latencies are <code>0</code> so output
-          stays deterministic. The <code>usage</code> objects on <code>message_start</code> and
-          <code>message_delta</code> also include <code>cache_creation_input_tokens</code> and
-          <code>cache_read_input_tokens</code> (default <code>0</code>). A fixture with no
-          <code>usage</code> sends a bare <code>message_stop</code>.
+          it. Without a fault, the token counts are the fixture's <code>usage</code> counts. When a
+          fault is applied, they are the fault's estimated counts (the same values the stream
+          reports in its <code>usage</code> objects), never the fixture's. Both latencies are
+          <code>0</code> so output stays deterministic. The <code>usage</code> objects on
+          <code>message_start</code> and <code>message_delta</code> also include
+          <code>cache_creation_input_tokens</code> and <code>cache_read_input_tokens</code>. Without
+          a fault they carry the fixture's values, or <code>0</code> when the fixture omits them.
+          When a fault is applied, both are always <code>0</code>, even when the fixture sets them.
+          A fixture with no <code>usage</code> and no fault sends a bare <code>message_stop</code>.
         </p>
 
         <div class="code-block">

@@ -390,8 +390,11 @@ const instance = await createServer([], {
           Bedrock Claude invoke responses. Both fields appear in final responses,
           <code>message_start</code>, and <code>message_delta</code>. When a fixture sets
           <code>usage</code> (or a misbehavior fault is applied), both fields are always present, as
-          on the real API, and default to <code>0</code> when the fixture omits them. A fixture with
-          no <code>usage</code> emits only <code>input_tokens</code> and <code>output_tokens</code>.
+          on the real API. Without a fault they carry the fixture's values, or <code>0</code> when
+          the fixture omits them. When a fault is applied, both are always <code>0</code>, even when
+          the fixture sets them, because the fault serves estimated usage in place of the fixture's.
+          A fixture with no <code>usage</code> and no fault emits only <code>input_tokens</code> and
+          <code>output_tokens</code>.
         </p>
         <p>
           The optional <code>cache_creation</code> object accepts
