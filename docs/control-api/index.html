@@ -83,17 +83,21 @@
             harness on <code>http://localhost:3000</code> still works.
           </li>
           <li>
-            When the server is bound to a loopback address (the default <code>127.0.0.1</code>), a
-            <code>Host</code> header other than <code>localhost</code>, <code>127.0.0.1</code> or
-            <code>[::1]</code> gets <code>403</code>. A server bound to <code>0.0.0.0</code>, as in
-            Docker, does not check <code>Host</code>, so <code>http://aimock:4010</code> keeps
-            working.
+            On every bind address (<code>127.0.0.1</code>, <code>0.0.0.0</code>, <code>::</code>), a
+            <code>Host</code> header gets <code>403</code> unless its name (port and trailing dot
+            removed, any case) is one that a DNS-rebinding page cannot use: <code>localhost</code>,
+            <code>*.localhost</code>, <code>127.0.0.0/8</code> or <code>[::1]</code>; any IPv4 or
+            bracketed IPv6 literal; a single-label name such as the Docker Compose service name
+            <code>aimock</code>; a name ending in <code>.internal</code>, <code>.local</code>,
+            <code>.svc</code> or <code>.svc.cluster.local</code> (<code>host.docker.internal</code>,
+            <code>aimock.default.svc.cluster.local</code>); the bind host; the machine host name; or
+            a name in <code>allowedHosts</code>. So <code>http://aimock:4010</code> keeps working in
+            Docker Compose.
           </li>
           <li>
             Requests without an <code>Origin</code> header &mdash; SDKs, <code>curl</code>,
             aimock-pytest, Playwright&rsquo;s <code>request</code> fixture &mdash; pass the
-            <code>Origin</code> check. When the server is bound to a loopback address, the
-            <code>Host</code> check above still applies to them.
+            <code>Origin</code> check. The <code>Host</code> check above still applies to them.
           </li>
           <li>Provider endpoints keep <code>Access-Control-Allow-Origin: *</code>.</li>
         </ul>
@@ -108,6 +112,25 @@
           <div class="code-block-header">Opt out <span class="lang-tag">shell</span></div>
           <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures --allow-cross-origin
 $ AIMOCK_ALLOW_CROSS_ORIGIN=1 npx @copilotkit/aimock --config aimock.json</code></pre>
+        </div>
+        <p>
+          To accept more <code>Host</code> names, such as an Ingress host or a Kubernetes
+          <code>&lt;service&gt;.&lt;namespace&gt;</code> name, pass <code>--allowed-hosts</code> to
+          <code>llmock</code> (comma-separated, repeatable), set <code>allowedHosts</code> in the
+          server options or at the top level of <code>aimock.json</code> (an array or a
+          comma-separated string), or set <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated). The
+          lists are combined. Entries are exact names, without wildcards. A value that is not a list
+          of host names fails startup. The Helm chart sets <code>AIMOCK_ALLOWED_HOSTS</code> to the
+          Service&rsquo;s <code>&lt;name&gt;.&lt;namespace&gt;</code> form, plus its
+          <code>allowedHosts</code>
+          value.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            Allow more Host names <span class="lang-tag">shell</span>
+          </div>
+          <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures -h 0.0.0.0 --allowed-hosts mock.example.com
+$ AIMOCK_ALLOWED_HOSTS=mock.example.com,aimock.testing npx @copilotkit/aimock --config aimock.json</code></pre>
         </div>
 
         <h2>Route Overview</h2>

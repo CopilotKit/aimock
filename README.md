@@ -275,7 +275,17 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal route (including prefixed aliases such as `/openai/v1/_requests`) accept only local callers. This covers WebSocket upgrades on those control paths:
 
 - A request with an `Origin` header that is not `localhost`, `127.0.0.1` or `[::1]` (any port, `http` or `https`) gets `403`. A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) pass the `Origin` check, but the `Host` check below still applies to them.
-- When the server is bound to a loopback address (the default `127.0.0.1`), a `Host` header other than `localhost`, `127.0.0.1` or `[::1]` gets `403`. A server bound to `0.0.0.0` (Docker) does not check `Host`.
+- On every bind address (`127.0.0.1`, `0.0.0.0`, `::`), a `Host` header gets `403` unless its name (port and trailing dot removed, any case) is one that a DNS-rebinding page cannot use:
+  - `localhost`, `*.localhost`, `127.0.0.0/8` and `[::1]`;
+  - any IPv4 or bracketed IPv6 literal, such as `10.0.0.5` or `[fd00::1]`;
+  - a single-label name, such as the Docker Compose service name `aimock`;
+  - a name ending in `.internal`, `.local`, `.svc` or `.svc.cluster.local`, such as `host.docker.internal` or `aimock.default.svc.cluster.local`;
+  - the `--host` bind address and the machine host name;
+  - a name in `allowedHosts`.
+- Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
+
+To accept more `Host` names, such as an Ingress host or a Kubernetes `<service>.<namespace>` name, pass `--allowed-hosts mock.example.com,other.example.org` (`llmock` only; repeatable), set `allowedHosts` (server option, or top-level `aimock.json` field as an array or a comma-separated string), or set `AIMOCK_ALLOWED_HOSTS` (comma-separated). The lists are combined. Entries are exact names, without wildcards. A value that is not a list of host names fails startup. The Helm chart sets `AIMOCK_ALLOWED_HOSTS` to the Service's `<name>.<namespace>` form, plus its `allowedHosts` value.
+
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 
 To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock` only; the `aimock` command has no such flag), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1`.

@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import * as os from "node:os";
 import {
   parsePolicy,
   resolvePolicy,
@@ -491,11 +492,20 @@ function setCorsHeaders(res: http.ServerResponse): void {
 
 // ---------------------------------------------------------------------------
 // Local-only access for the control paths (/__aimock/*, /v1/_requests and its
-// provider-prefixed forms), HTTP and WebSocket upgrades alike.
-// Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
+// provider-prefixed forms), HTTP and WebSocket upgrades alike, on every bind
+// address. Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
 // ---------------------------------------------------------------------------
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Host name suffixes that public DNS does not serve, so a DNS-rebinding page
+ * cannot use them: Docker (`host.docker.internal`), mDNS (`.local`) and
+ * Kubernetes Service names (`<svc>.<ns>.svc`, `<svc>.<ns>.svc.cluster.local`).
+ */
+const INTERNAL_HOST_SUFFIXES = [".localhost", ".internal", ".local", ".svc", ".svc.cluster.local"];
+
+const IPV4_LITERAL = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
 function crossOriginAllowedByEnv(): boolean {
   const v = process.env.AIMOCK_ALLOW_CROSS_ORIGIN;
@@ -515,28 +525,82 @@ function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
-/** The lower-case host name of a `Host` header value, or `null` if it will not parse. */
+/**
+ * The host name of a `Host` header value (or an `allowedHosts` entry): port
+ * removed, lower case, no trailing dot. IPv4 literals are in dotted form and
+ * IPv6 literals keep their brackets. `null` if it will not parse as a host.
+ */
 function hostHeaderName(host: string): string | null {
+  if (host === "" || /[\s/\\@?#]/.test(host)) return null;
   try {
-    return new URL(`http://${host}`).hostname.toLowerCase();
+    const name = new URL(`http://${host}`).hostname.toLowerCase();
+    const trimmed = name.endsWith(".") ? name.slice(0, -1) : name;
+    return trimmed === "" ? null : trimmed;
   } catch {
     return null;
   }
 }
 
-/** True when the listen address only accepts connections from this machine. */
-function isLoopbackBindAddress(host: string): boolean {
-  const h = host.toLowerCase();
-  return h === "localhost" || h === "::1" || h === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(h);
+/**
+ * The validated `allowedHosts` server option. A value other than an array of
+ * host names fails startup, as an invalid `allowCrossOrigin` does in a config.
+ */
+function allowedHostsOption(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new TypeError(
+      `allowedHosts must be an array of host names, got ${JSON.stringify(value)}.`,
+    );
+  }
+  return value.map((entry: unknown) => {
+    const name = typeof entry === "string" ? hostHeaderName(entry.trim()) : null;
+    if (name === null) {
+      throw new TypeError(`allowedHosts: invalid host name ${JSON.stringify(entry)}.`);
+    }
+    return name;
+  });
+}
+
+/** The comma-separated AIMOCK_ALLOWED_HOSTS list. An invalid entry fails startup. */
+function allowedHostsFromEnv(): string[] {
+  const raw = process.env.AIMOCK_ALLOWED_HOSTS;
+  if (raw === undefined) return [];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .map((entry) => {
+      const name = hostHeaderName(entry);
+      if (name === null) {
+        throw new TypeError(`AIMOCK_ALLOWED_HOSTS: invalid host name ${JSON.stringify(entry)}.`);
+      }
+      return name;
+    });
 }
 
 interface LocalAccessPolicy {
   /** The opt-out: keep the permissive `*` behaviour. */
   allowCrossOrigin: boolean;
-  /** Enforce the `Host` allowlist (only when bound to a loopback address). */
-  checkHost: boolean;
-  /** The configured listen host (lower case), also accepted as a `Host` name. */
-  bindHost: string;
+  /**
+   * Extra `Host` names to accept: the listen host, the machine host name,
+   * `allowedHosts` and AIMOCK_ALLOWED_HOSTS (all normalized by hostHeaderName).
+   */
+  allowedHosts: ReadonlySet<string>;
+}
+
+/**
+ * True when a page on this host name cannot be a DNS-rebinding attack: the
+ * attacker needs a public DNS name, and none of these is one.
+ */
+function isAllowedControlHost(name: string, policy: LocalAccessPolicy): boolean {
+  return (
+    name === "localhost" ||
+    IPV4_LITERAL.test(name) ||
+    name.startsWith("[") ||
+    !name.includes(".") ||
+    INTERNAL_HOST_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
+    policy.allowedHosts.has(name)
+  );
 }
 
 /**
@@ -551,10 +615,10 @@ function localAccessViolation(req: http.IncomingMessage, policy: LocalAccessPoli
     return "Forbidden: cross-origin access to aimock is disabled (see --allow-cross-origin)";
   }
   const host = req.headers.host;
-  if (policy.checkHost && host !== undefined) {
+  if (host !== undefined) {
     const name = hostHeaderName(host);
-    if (name === null || (!LOOPBACK_HOSTNAMES.has(name) && name !== policy.bindHost)) {
-      return "Forbidden: Host header is not a loopback name (see --allow-cross-origin)";
+    if (name === null || !isAllowedControlHost(name, policy)) {
+      return "Forbidden: Host header is not an allowed name (see --allowed-hosts)";
     }
   }
   return null;
@@ -3194,8 +3258,14 @@ async function startServer(
   const host = options?.host ?? "127.0.0.1";
   const localAccess: LocalAccessPolicy = {
     allowCrossOrigin: options?.allowCrossOrigin ?? crossOriginAllowedByEnv(),
-    checkHost: isLoopbackBindAddress(host),
-    bindHost: host.toLowerCase(),
+    allowedHosts: new Set(
+      [
+        hostHeaderName(host.includes(":") && !host.startsWith("[") ? `[${host}]` : host),
+        hostHeaderName(os.hostname()),
+        ...allowedHostsOption(options?.allowedHosts),
+        ...allowedHostsFromEnv(),
+      ].filter((name): name is string => name !== null),
+    ),
   };
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;

@@ -1,12 +1,15 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import * as http from "node:http";
 import * as net from "node:net";
+import * as os from "node:os";
 import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { redactJournalPath } from "../helpers.js";
 
 // The /__aimock control API (and /v1/_requests) accept only local callers by
-// default: loopback Origins and loopback Host names (when bound to loopback).
+// default: loopback Origins, and Host names a DNS-rebinding page cannot use
+// (loopback names, IP literals, single-label and internal names, the bind
+// host, the machine host name and `allowedHosts`), on every bind address.
 // The check covers WebSocket upgrades on those paths only; provider WebSocket
 // endpoints stay open like provider HTTP routes. `allowCrossOrigin` (or
 // AIMOCK_ALLOW_CROSS_ORIGIN=1) restores the permissive `*` behaviour. The
@@ -162,20 +165,11 @@ describe("control API origin lockdown (default)", () => {
     }
   });
 
-  it("does not check Host when bound to 0.0.0.0", async () => {
-    instance = await createServer([], { host: "0.0.0.0" });
-    const port = (instance.server.address() as net.AddressInfo).port;
-    const res = await request(`http://127.0.0.1:${port}/__aimock/health`, "GET", {
-      Host: "aimock:4010",
-    });
-    expect(res.status).toBe(200);
-  });
-
   it("leaves provider WebSocket upgrades open to any Origin and Host", async () => {
     instance = await createServer([]);
     const port = Number(new URL(instance.url).port);
     const realtime = "/v1/realtime?model=gpt-4o-realtime";
-    const foreignHost = `aimock.internal:${port}`;
+    const foreignHost = `rebind.attacker.example:${port}`;
     expect(await wsHandshake(port, EVIL, { path: realtime })).toMatch(/^HTTP\/1\.1 101/);
     expect(await wsHandshake(port, EVIL, { path: "/v1/responses" })).toMatch(/^HTTP\/1\.1 101/);
     expect(await wsHandshake(port, undefined, { path: realtime, host: foreignHost })).toMatch(
@@ -188,7 +182,7 @@ describe("control API origin lockdown (default)", () => {
   it("rejects a cross-origin or foreign-Host WebSocket upgrade on a control path", async () => {
     instance = await createServer([]);
     const port = Number(new URL(instance.url).port);
-    const foreignHost = `aimock.internal:${port}`;
+    const foreignHost = `rebind.attacker.example:${port}`;
     for (const path of ["/__aimock/journal", "/v1/_requests", "/openai/v1/_requests"]) {
       expect(await wsHandshake(port, EVIL, { path })).toMatch(/^HTTP\/1\.1 403/);
       expect(await wsHandshake(port, undefined, { path, host: foreignHost })).toMatch(
@@ -202,6 +196,145 @@ describe("control API origin lockdown (default)", () => {
     const res = await request(`${instance.url}/v1/models`, "GET", { Origin: EVIL });
     expect(res.status).toBe(200);
     expect(res.headers["access-control-allow-origin"]).toBe("*");
+  });
+});
+
+describe("control API Host check on a wildcard bind (DNS rebinding)", () => {
+  const REBIND = "rebind.attacker.example:4010";
+
+  async function wildcard(options: Parameters<typeof createServer>[1] = {}): Promise<number> {
+    instance = await createServer([], { host: "0.0.0.0", ...options });
+    return (instance.server.address() as net.AddressInfo).port;
+  }
+
+  function get(port: number, path: string, host: string): Promise<Reply> {
+    return request(`http://127.0.0.1:${port}${path}`, "GET", { Host: host });
+  }
+
+  it("rejects a rebinding Host on /__aimock/* and /v1/_requests with no Origin", async () => {
+    const port = await wildcard();
+    for (const path of ["/__aimock/journal", "/v1/_requests", "/openai/v1/_requests"]) {
+      const res = await get(port, path, REBIND);
+      expect(res.status, path).toBe(403);
+      expect(JSON.parse(res.body).error, path).toMatch(/Host/);
+    }
+  });
+
+  it("rejects a rebinding Host on a control-path WebSocket upgrade", async () => {
+    const port = await wildcard();
+    for (const path of ["/__aimock/journal", "/v1/_requests"]) {
+      expect(await wsHandshake(port, undefined, { path, host: REBIND })).toMatch(/^HTTP\/1\.1 403/);
+    }
+  });
+
+  it("rejects public multi-label names, including two-label ones", async () => {
+    const port = await wildcard();
+    for (const host of ["evil.example", "evil.com:4010", "aimock.default", "x.svc.evil.com"]) {
+      expect((await get(port, "/__aimock/journal", host)).status, host).toBe(403);
+    }
+  });
+
+  it("allows loopback, IP-literal, single-label and internal Host names", async () => {
+    const port = await wildcard();
+    for (const host of [
+      "localhost",
+      `localhost:${port}`,
+      "app.localhost:4010",
+      "127.0.0.1:4010",
+      "127.5.6.7",
+      "[::1]:4010",
+      "10.0.0.5:4010",
+      "192.168.1.20",
+      "[fd00::1]:4010",
+      "aimock:4010",
+      "AIMOCK",
+      "aimock.",
+      "host.docker.internal",
+      "host.docker.internal:4010",
+      "printer.local",
+      "aimock.default.svc",
+      "aimock.default.svc.cluster.local",
+      "aimock.default.svc.cluster.local.:4010",
+    ]) {
+      expect((await get(port, "/__aimock/journal", host)).status, host).toBe(200);
+    }
+  });
+
+  it("allows the machine host name", async () => {
+    const port = await wildcard();
+    expect((await get(port, "/__aimock/journal", `${os.hostname()}:${port}`)).status).toBe(200);
+  });
+
+  it("allows names listed in allowedHosts", async () => {
+    const port = await wildcard({ allowedHosts: ["mock.example.com", "Other.Example.ORG."] });
+    expect((await get(port, "/__aimock/journal", "mock.example.com:4010")).status).toBe(200);
+    expect((await get(port, "/__aimock/journal", "other.example.org")).status).toBe(200);
+    expect((await get(port, "/__aimock/journal", "sub.mock.example.com")).status).toBe(403);
+    expect((await get(port, "/__aimock/journal", REBIND)).status).toBe(403);
+  });
+
+  it("allows names listed in AIMOCK_ALLOWED_HOSTS, combined with allowedHosts", async () => {
+    vi.stubEnv("AIMOCK_ALLOWED_HOSTS", " mock.example.com , aimock.default ,");
+    const port = await wildcard({ allowedHosts: ["other.example.org"] });
+    for (const host of ["mock.example.com", "aimock.default:4010", "other.example.org"]) {
+      expect((await get(port, "/__aimock/journal", host)).status, host).toBe(200);
+    }
+    expect((await get(port, "/__aimock/journal", REBIND)).status).toBe(403);
+  });
+
+  it("rejects a non-array allowedHosts option at startup", async () => {
+    for (const value of ["mock.example.com", [1], [""], ["a b"], {}]) {
+      await expect(
+        createServer([], { allowedHosts: value as unknown as string[] }),
+        JSON.stringify(value),
+      ).rejects.toThrow(TypeError);
+    }
+  });
+
+  it("serves a request without a Host header", async () => {
+    const port = await wildcard();
+    const status = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(port, "127.0.0.1", () => {
+        socket.write("GET /__aimock/health HTTP/1.0\r\n\r\n");
+      });
+      let data = "";
+      socket.on("data", (c: Buffer) => (data += c.toString()));
+      socket.on("end", () => resolve(data.split("\r\n")[0]));
+      socket.on("error", reject);
+    });
+    expect(status).toMatch(/ 200 /);
+  });
+
+  it("leaves provider routes and provider WebSockets open to any Host", async () => {
+    const port = await wildcard();
+    for (const path of ["/v1/models", "/health"]) {
+      expect((await get(port, path, REBIND)).status, path).toBe(200);
+    }
+    const chat = await request(
+      `http://127.0.0.1:${port}/v1/chat/completions`,
+      "POST",
+      { Host: REBIND, "Content-Type": "application/json" },
+      JSON.stringify({ model: "gpt-4", messages: [{ role: "user", content: "hi" }] }),
+    );
+    expect(chat.status).not.toBe(403);
+    expect(
+      await wsHandshake(port, undefined, {
+        path: "/v1/realtime?model=gpt-4o-realtime",
+        host: REBIND,
+      }),
+    ).toMatch(/^HTTP\/1\.1 101/);
+  });
+
+  it("allowCrossOrigin and AIMOCK_ALLOW_CROSS_ORIGIN=1 turn the Host check off", async () => {
+    let port = await wildcard({ allowCrossOrigin: true });
+    expect((await get(port, "/__aimock/journal", REBIND)).status).toBe(200);
+    expect(
+      await wsHandshake(port, undefined, { path: "/__aimock/journal", host: REBIND }),
+    ).not.toMatch(/^HTTP\/1\.1 403/);
+    await new Promise<void>((resolve) => instance!.server.close(() => resolve()));
+    vi.stubEnv("AIMOCK_ALLOW_CROSS_ORIGIN", "1");
+    port = await wildcard();
+    expect((await get(port, "/v1/_requests", REBIND)).status).toBe(200);
   });
 });
 

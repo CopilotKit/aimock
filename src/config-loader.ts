@@ -163,6 +163,8 @@ export interface AimockConfig {
   metrics?: boolean;
   /** See `MockServerOptions.allowCrossOrigin`. */
   allowCrossOrigin?: boolean;
+  /** See `MockServerOptions.allowedHosts`. An array or a comma-separated string. */
+  allowedHosts?: string[] | string;
   strict?: boolean;
   port?: number;
   host?: string;
@@ -266,6 +268,25 @@ export async function startFromConfig(
       `allowCrossOrigin must be true or false, got ${JSON.stringify(allowCrossOrigin)}.`,
     );
   }
+  // `allowedHosts` widens a security control, so a malformed value fails
+  // startup. The server validates each host name.
+  const rawAllowedHosts: unknown = config.allowedHosts;
+  let allowedHosts: string[] | undefined;
+  if (typeof rawAllowedHosts === "string") {
+    allowedHosts = rawAllowedHosts
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== "");
+  } else if (
+    Array.isArray(rawAllowedHosts) &&
+    rawAllowedHosts.every((entry: unknown) => typeof entry === "string")
+  ) {
+    allowedHosts = rawAllowedHosts;
+  } else if (rawAllowedHosts !== undefined) {
+    throw new TypeError(
+      `allowedHosts must be an array of host names or a comma-separated string, got ${JSON.stringify(rawAllowedHosts)}.`,
+    );
+  }
   const mcpRecord = enableMcpRecording ? config.llm?.record?.mcp : undefined;
   // Misbehavior needs an explicit opt-in that a 1.44.0 config cannot contain.
   // 1.44.0 ignored `llm.misbehavior`, so without the opt-in the key is ignored
@@ -339,6 +360,7 @@ export async function startFromConfig(
       record: llmRecordOf(config.llm?.record),
       metrics: config.metrics,
       allowCrossOrigin,
+      ...(allowedHosts !== undefined ? { allowedHosts } : {}),
       strict: config.strict,
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
