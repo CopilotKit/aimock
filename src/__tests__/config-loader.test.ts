@@ -178,7 +178,17 @@ describe("startFromConfig: allowedHosts", () => {
   });
 
   it("rejects values that are not host-name lists", async () => {
-    for (const value of [true, 1, null, {}, [1], ["a b"], ["evil.com/x"]]) {
+    for (const value of [
+      true,
+      1,
+      null,
+      {},
+      [1],
+      ["a b"],
+      ["evil.com/x"],
+      ["*.example.com"],
+      "mock.example.com, *.example.com",
+    ]) {
       const config = { allowedHosts: value } as unknown as AimockConfig;
       await expect(startFromConfig(config), JSON.stringify(value)).rejects.toThrow(TypeError);
     }

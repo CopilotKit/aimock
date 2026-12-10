@@ -542,6 +542,14 @@ function hostHeaderName(host: string): string | null {
 }
 
 /**
+ * An `allowedHosts` or AIMOCK_ALLOWED_HOSTS entry, normalized. Wildcards such
+ * as `*.example.com` are not supported, so an entry with `*` is invalid.
+ */
+function allowedHostEntry(entry: string): string | null {
+  return entry.includes("*") ? null : hostHeaderName(entry);
+}
+
+/**
  * The validated `allowedHosts` server option. A value other than an array of
  * host names fails startup, as an invalid `allowCrossOrigin` does in a config.
  */
@@ -553,7 +561,7 @@ function allowedHostsOption(value: unknown): string[] {
     );
   }
   return value.map((entry: unknown) => {
-    const name = typeof entry === "string" ? hostHeaderName(entry.trim()) : null;
+    const name = typeof entry === "string" ? allowedHostEntry(entry.trim()) : null;
     if (name === null) {
       throw new TypeError(`allowedHosts: invalid host name ${JSON.stringify(entry)}.`);
     }
@@ -570,7 +578,7 @@ function allowedHostsFromEnv(): string[] {
     .map((entry) => entry.trim())
     .filter((entry) => entry !== "")
     .map((entry) => {
-      const name = hostHeaderName(entry);
+      const name = allowedHostEntry(entry);
       if (name === null) {
         throw new TypeError(`AIMOCK_ALLOWED_HOSTS: invalid host name ${JSON.stringify(entry)}.`);
       }

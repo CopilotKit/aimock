@@ -119,11 +119,18 @@ $ AIMOCK_ALLOW_CROSS_ORIGIN=1 npx @copilotkit/aimock --config aimock.json</code>
           <code>llmock</code> (comma-separated, repeatable), set <code>allowedHosts</code> in the
           server options or at the top level of <code>aimock.json</code> (an array or a
           comma-separated string), or set <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated). The
-          lists are combined. Entries are exact names, without wildcards. A value that is not a list
-          of host names fails startup. The Helm chart sets <code>AIMOCK_ALLOWED_HOSTS</code> to the
-          Service&rsquo;s <code>&lt;name&gt;.&lt;namespace&gt;</code> form, plus its
+          lists are combined. Entries are exact names, without wildcards; an entry with
+          <code>*</code> fails startup. A value that is not a list of host names fails startup. The
+          Helm chart sets <code>AIMOCK_ALLOWED_HOSTS</code> to the Service&rsquo;s
+          <code>&lt;name&gt;.&lt;namespace&gt;</code> form, plus its
           <code>allowedHosts</code>
           value.
+        </p>
+        <p>
+          If you reach the control API through any other DNS name, add that name to
+          <code>AIMOCK_ALLOWED_HOSTS</code> or <code>allowedHosts</code>. Examples: a public
+          deployment host name (Railway, an Ingress host), a cluster with a custom cluster domain,
+          or a Compose alias that contains a dot.
         </p>
         <div class="code-block">
           <div class="code-block-header">

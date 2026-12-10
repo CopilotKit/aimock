@@ -284,7 +284,9 @@ By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal 
   - a name in `allowedHosts`.
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 
-To accept more `Host` names, such as an Ingress host or a Kubernetes `<service>.<namespace>` name, pass `--allowed-hosts mock.example.com,other.example.org` (`llmock` only; repeatable), set `allowedHosts` (server option, or top-level `aimock.json` field as an array or a comma-separated string), or set `AIMOCK_ALLOWED_HOSTS` (comma-separated). The lists are combined. Entries are exact names, without wildcards. A value that is not a list of host names fails startup. The Helm chart sets `AIMOCK_ALLOWED_HOSTS` to the Service's `<name>.<namespace>` form, plus its `allowedHosts` value.
+To accept more `Host` names, such as an Ingress host or a Kubernetes `<service>.<namespace>` name, pass `--allowed-hosts mock.example.com,other.example.org` (`llmock` only; repeatable), set `allowedHosts` (server option, or top-level `aimock.json` field as an array or a comma-separated string), or set `AIMOCK_ALLOWED_HOSTS` (comma-separated). The lists are combined. Entries are exact names, without wildcards; an entry with `*` fails startup. A value that is not a list of host names fails startup. The Helm chart sets `AIMOCK_ALLOWED_HOSTS` to the Service's `<name>.<namespace>` form, plus its `allowedHosts` value.
+
+If you reach the control API through any other DNS name, add that name to `AIMOCK_ALLOWED_HOSTS` or `allowedHosts`. Examples: a public deployment host name (Railway, an Ingress host), a cluster with a custom cluster domain, or a Compose alias that contains a dot.
 
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 

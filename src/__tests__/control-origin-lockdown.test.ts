@@ -291,6 +291,20 @@ describe("control API Host check on a wildcard bind (DNS rebinding)", () => {
     }
   });
 
+  it("rejects a wildcard allowedHosts entry at startup", async () => {
+    for (const value of [["*.example.com"], ["mock.example.com", "*"], ["mock.*.example"]]) {
+      await expect(
+        createServer([], { allowedHosts: value }),
+        JSON.stringify(value),
+      ).rejects.toThrow(TypeError);
+    }
+  });
+
+  it("rejects a wildcard AIMOCK_ALLOWED_HOSTS entry at startup", async () => {
+    vi.stubEnv("AIMOCK_ALLOWED_HOSTS", "mock.example.com,*.example.com");
+    await expect(createServer([])).rejects.toThrow(TypeError);
+  });
+
   it("serves a request without a Host header", async () => {
     const port = await wildcard();
     const status = await new Promise<string>((resolve, reject) => {
