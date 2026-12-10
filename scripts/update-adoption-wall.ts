@@ -367,6 +367,11 @@ export const ADOPTER_DISPLAY: Record<string, AdopterDisplay> = {
   "pixtuoid/pixtuoid": { name: "Pixtuoid", url: "https://pixtuoid.dev" },
   "orka-agents/orka": { name: "Orka", url: "https://orka-agents.github.io/orka/" },
   "Innei/haklex": { name: "Haklex", url: "https://haklex.innei.dev" },
+  "MoonshotAI/kimi-code": { name: "Kimi Code", url: "https://www.kimi.com/code/docs/" },
+  "leepokai/Codync": { name: "Codync", url: "https://www.codync.dev" },
+  "rongxinzy/RongxinAI": { name: "RongxinAI", url: "https://www.rongxzyai.com" },
+  // No homepage: the repo declares none, so the repo URL stands in, as for Ant Chat.
+  "robertziel/busyyaks": { name: "BusyYaks", url: "https://github.com/robertziel/busyyaks" },
 };
 
 /**
