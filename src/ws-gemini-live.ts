@@ -40,6 +40,7 @@ import {
   flattenHeaders,
   formatToMime,
   generateToolCallId,
+  isJsonObject,
   resolveFixtureBlocks,
   resolveFixtureBlockOutcome,
   resolveResponse,
@@ -537,30 +538,16 @@ async function processMessage(
   const setupMsg = parsed.setup ?? parsed.config;
   if (setupMsg) {
     const { systemInstruction } = normalizeGeminiRequest(setupMsg);
-    if (
-      systemInstruction !== undefined &&
-      systemInstruction !== null &&
-      (typeof systemInstruction !== "object" ||
-        Array.isArray(systemInstruction) ||
-        (systemInstruction.parts !== undefined &&
-          systemInstruction.parts !== null &&
-          !Array.isArray(systemInstruction.parts)))
-    ) {
-      ws.send(
-        JSON.stringify({
-          error: {
-            code: 3,
-            message: "systemInstruction must be an object with an array of parts",
-            status: "INVALID_ARGUMENT",
-          },
-        }),
-      );
-      return;
-    }
     session.setupDone = true;
     session.model = setupMsg.model ?? defaults.model;
     session.tools = convertTools(setupMsg.tools);
-    session.systemText = geminiSystemText(systemInstruction);
+    // A malformed systemInstruction is ignored, not rejected: setup accepted
+    // it before it reached matching, and those sessions must keep working.
+    session.systemText =
+      isJsonObject(systemInstruction) &&
+      (systemInstruction.parts == null || Array.isArray(systemInstruction.parts))
+        ? geminiSystemText(systemInstruction)
+        : "";
     ws.send(JSON.stringify({ setupComplete: {} }));
     return;
   }

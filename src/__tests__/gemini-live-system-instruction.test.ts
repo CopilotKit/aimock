@@ -81,6 +81,24 @@ describe("Gemini Live: setup.systemInstruction", () => {
     ws.close();
   });
 
+  it("uses only the setup text when a client turn also has the system role", async () => {
+    const ws = await open({ systemInstruction: { parts: [{ text: "PIRATE" }] } });
+    ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            { role: "system", parts: [{ text: "NINJA" }] },
+            { role: "user", parts: [{ text: "hello" }] },
+          ],
+        },
+      }),
+    );
+    const raw = await ws.waitForMessages(3);
+    expect(JSON.parse(raw[1]).serverContent.modelTurn.parts[0].text).toBe("Arr!");
+    expect(lastSystemMessages()).toEqual(["PIRATE"]);
+    ws.close();
+  });
+
   it.each([
     ["no systemInstruction", {}],
     ["a null systemInstruction", { systemInstruction: null }],
@@ -98,14 +116,10 @@ describe("Gemini Live: setup.systemInstruction", () => {
     ["a string", "PIRATE"],
     ["an array", [{ text: "PIRATE" }]],
     ["non array parts", { parts: { text: "PIRATE" } }],
-  ])("rejects a systemInstruction that is %s and stays before setup", async (_, value) => {
-    instance = await createServer(fixtures);
-    const ws = await connectWebSocket(instance.url, WS_PATH);
-    ws.send(JSON.stringify({ setup: { systemInstruction: value } }));
-    ws.send(clientContent("hello"));
-    const [rejected, gated] = (await ws.waitForMessages(2)).map((m) => JSON.parse(m).error);
-    expect(rejected).toMatchObject({ code: 3, status: "INVALID_ARGUMENT" });
-    expect(gated).toMatchObject({ code: 9, status: "FAILED_PRECONDITION" });
+  ])("ignores a systemInstruction that is %s and matches as before", async (_, value) => {
+    const ws = await open({ systemInstruction: value });
+    expect(await reply(ws, "hello", 3)).toBe("Hi.");
+    expect(lastSystemMessages()).toEqual([]);
     ws.close();
   });
 });
