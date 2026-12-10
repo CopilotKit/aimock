@@ -161,6 +161,8 @@ export interface AimockConfig {
   vector?: VectorConfig;
   services?: { search?: boolean; rerank?: boolean; moderate?: boolean };
   metrics?: boolean;
+  /** See `MockServerOptions.allowCrossOrigin`. */
+  allowCrossOrigin?: boolean;
   strict?: boolean;
   port?: number;
   host?: string;
@@ -328,6 +330,7 @@ export async function startFromConfig(
       ...(enableMisbehavior ? { enableMisbehavior: true } : {}),
       record: llmRecordOf(config.llm?.record),
       metrics: config.metrics,
+      allowCrossOrigin: config.allowCrossOrigin,
       strict: config.strict,
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,

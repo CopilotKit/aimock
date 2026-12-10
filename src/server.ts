@@ -489,14 +489,110 @@ function setCorsHeaders(res: http.ServerResponse): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Local-only access for the /__aimock control API and WebSocket upgrades.
+// Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
+// ---------------------------------------------------------------------------
+
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function crossOriginAllowedByEnv(): boolean {
+  const v = process.env.AIMOCK_ALLOW_CROSS_ORIGIN;
+  return v === "1" || v === "true";
+}
+
+/** An http(s) origin on localhost, 127.0.0.1 or [::1], any port. */
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      LOOPBACK_HOSTNAMES.has(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The lower-case host name of a `Host` header value, or `null` if it will not parse. */
+function hostHeaderName(host: string): string | null {
+  try {
+    return new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** True when the listen address only accepts connections from this machine. */
+function isLoopbackBindAddress(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "localhost" || h === "::1" || h === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(h);
+}
+
+interface LocalAccessPolicy {
+  /** The opt-out: keep the permissive `*` behaviour. */
+  allowCrossOrigin: boolean;
+  /** Enforce the `Host` allowlist (only when bound to a loopback address). */
+  checkHost: boolean;
+  /** The configured listen host (lower case), also accepted as a `Host` name. */
+  bindHost: string;
+}
+
+/**
+ * Why a control-API or WebSocket request is refused, or `null` when allowed.
+ * A missing `Origin` (non-browser client) and a missing `Host` pass.
+ */
+function localAccessViolation(req: http.IncomingMessage, policy: LocalAccessPolicy): string | null {
+  if (policy.allowCrossOrigin) return null;
+  const origin = req.headers.origin;
+  if (origin !== undefined && !isLoopbackOrigin(origin)) {
+    return "Forbidden: cross-origin access to aimock is disabled (see --allow-cross-origin)";
+  }
+  const host = req.headers.host;
+  if (policy.checkHost && host !== undefined) {
+    const name = hostHeaderName(host);
+    if (name === null || (!LOOPBACK_HOSTNAMES.has(name) && name !== policy.bindHost)) {
+      return "Forbidden: Host header is not a loopback name (see --allow-cross-origin)";
+    }
+  }
+  return null;
+}
+
+/**
+ * CORS for the control API. With the opt-out on it is the provider `*` set.
+ * Otherwise a loopback `Origin` is reflected and any other gets no ACAO.
+ */
+function setControlCorsHeaders(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  policy: LocalAccessPolicy,
+): void {
+  if (policy.allowCrossOrigin) {
+    setCorsHeaders(res);
+    return;
+  }
+  res.setHeader("Vary", "Origin");
+  const origin = req.headers.origin;
+  if (origin === undefined || !isLoopbackOrigin(origin)) return;
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    res.setHeader(key, key === "Access-Control-Allow-Origin" ? origin : value);
+  }
+}
+
+function writeLocalAccessRejection(res: http.ServerResponse, message: string): void {
+  res.writeHead(403, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error: message }));
+}
+
 function handleOptions(res: http.ServerResponse): void {
   setCorsHeaders(res);
   res.writeHead(204);
   res.end();
 }
 
-function handleNotFound(res: http.ServerResponse, message: string): void {
-  setCorsHeaders(res);
+function handleNotFound(res: http.ServerResponse, message: string, cors = true): void {
+  // The control API sets its own CORS headers before routing; keep them.
+  if (cors) setCorsHeaders(res);
   writeErrorResponse(
     res,
     404,
@@ -933,7 +1029,7 @@ async function handleControlAPI(
   if (!pathname.startsWith(CONTROL_PREFIX)) return false;
 
   const subPath = pathname.slice(CONTROL_PREFIX.length);
-  setCorsHeaders(res);
+  // CORS headers are already set by the caller (setControlCorsHeaders).
 
   // GET /__aimock/streams, POST /__aimock/streams/{id}/release — stream hold.
   if (
@@ -1622,7 +1718,7 @@ async function handleControlAPI(
   }
 
   // Unknown control path
-  handleNotFound(res, `Unknown control endpoint: ${pathname}`);
+  handleNotFound(res, `Unknown control endpoint: ${pathname}`, false);
   return true;
 }
 
@@ -3085,6 +3181,11 @@ async function startServer(
   ensureRawFixturePositions();
 
   const host = options?.host ?? "127.0.0.1";
+  const localAccess: LocalAccessPolicy = {
+    allowCrossOrigin: options?.allowCrossOrigin ?? crossOriginAllowedByEnv(),
+    checkHost: isLoopbackBindAddress(host),
+    bindHost: host.toLowerCase(),
+  };
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;
   const serverOptions = options ?? {};
@@ -3834,6 +3935,29 @@ async function startServer(
     // the user who asked for it.
     const isBytePlusArk =
       defaults.record?.providers.byteplus !== undefined && originalPathname.startsWith("/api/v3/");
+
+    // The control API is local-only by default: refuse a non-loopback Origin
+    // or Host (preflights included) before any other handling.
+    if (pathname.startsWith(CONTROL_PREFIX)) {
+      const violation = localAccessViolation(req, localAccess);
+      if (violation !== null) {
+        logger.warn(`${req.method ?? "?"} ${pathname}: ${violation}`);
+        writeLocalAccessRejection(res, violation);
+        return;
+      }
+      setControlCorsHeaders(req, res, localAccess);
+      // Same preflight rule as below, with the control API CORS headers.
+      if (
+        req.method === "OPTIONS" &&
+        (!resolvedAuth.policy.enabled ||
+          (req.headers.origin !== undefined &&
+            req.headers["access-control-request-method"] !== undefined))
+      ) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
 
     // Browser CORS preflights do not carry application credentials. A bare
     // OPTIONS is still a route request and must pass the normal auth boundary.
@@ -5909,6 +6033,20 @@ async function startServer(
       return;
     }
     let pathname = parsedUrl.pathname;
+
+    const violation = localAccessViolation(req, localAccess);
+    if (violation !== null) {
+      logger.warn(`WebSocket upgrade ${pathname}: ${violation}`);
+      const body = JSON.stringify({ error: violation });
+      socket.end(
+        "HTTP/1.1 403 Forbidden\r\n" +
+          "Content-Type: application/json\r\n" +
+          `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+          "Connection: close\r\n\r\n" +
+          body,
+      );
+      return;
+    }
 
     if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
       writeApiKeyUpgradeRejection(socket);

@@ -256,6 +256,16 @@ $ docker run -d -p 4010:4010 \
               <td>Serve Prometheus metrics at <code>GET /metrics</code> (404 when off).</td>
             </tr>
             <tr>
+              <td><code>allowCrossOrigin</code></td>
+              <td>boolean</td>
+              <td>
+                Let any web origin use the <code>/__aimock/*</code> control API and WebSocket
+                upgrades. Off by default: only loopback origins and hosts are accepted (see
+                <a href="/control-api#local-only">Local-only access</a>). When absent,
+                <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code> turns it on.
+              </td>
+            </tr>
+            <tr>
               <td><code>strict</code></td>
               <td>boolean</td>
               <td>Return 503 instead of 404 when no fixture matches.</td>

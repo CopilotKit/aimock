@@ -54,6 +54,8 @@ Options:
       --misbehavior         Enable model misbehavior: fixture misbehavior keys and the
                             X-AIMock-Misbehavior header (ignored without this flag)
       --metrics             Enable Prometheus metrics at GET /metrics
+      --allow-cross-origin  Let any web origin use the /__aimock control API and WebSockets
+                            (default: loopback origins and hosts only; env AIMOCK_ALLOW_CROSS_ORIGIN=1)
       --record              Record mode: proxy unmatched requests and save fixtures
       --record-full-model-version  Record exact model version without date stripping (default: false)
       --proxy-only          Proxy mode: forward unmatched requests without saving
@@ -110,6 +112,7 @@ const { values } = parseArgs({
     "validate-on-load": { type: "boolean", default: false },
     misbehavior: { type: "boolean", default: false },
     metrics: { type: "boolean", default: false },
+    "allow-cross-origin": { type: "boolean", default: false },
     record: { type: "boolean", default: false },
     "record-full-model-version": { type: "boolean", default: false },
     "proxy-only": { type: "boolean", default: false },
@@ -763,6 +766,8 @@ async function main() {
       logLevel,
       chaos,
       metrics: values.metrics,
+      // Absent flag: the server falls back to AIMOCK_ALLOW_CROSS_ORIGIN.
+      ...(values["allow-cross-origin"] ? { allowCrossOrigin: true } : {}),
       record,
       strict: values.strict,
       policy,

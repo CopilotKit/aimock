@@ -1171,6 +1171,7 @@ interface MisbehaviorSummary {
 
 // @public (undocumented)
 export interface MockServerOptions {
+    allowCrossOrigin?: boolean;
     auth?: ApiKeyAuthConfig;
     bytePlusVideo?: FalQueueConfig;
     // (undocumented)

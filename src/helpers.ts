@@ -1072,11 +1072,60 @@ export function resolveReasoningArtifactsForModel(
   return { reasoningSignature, redactedThinking };
 }
 
+/** Non-API-key headers that carry credentials and are never journaled verbatim. */
+const JOURNAL_REDACTED_HEADERS = new Set(["cookie", "set-cookie", "proxy-authorization"]);
+
+/** True when a journaled header with this name is stored as `[REDACTED]`. */
+function isJournalRedactedHeader(name: string): boolean {
+  return isRecognizedApiKeyHeader(name) || JOURNAL_REDACTED_HEADERS.has(name.toLowerCase());
+}
+
+/** Query parameter names (case-insensitive) whose values the journal redacts. */
+const JOURNAL_REDACTED_QUERY_PARAMS = new Set([
+  "key",
+  "api_key",
+  "apikey",
+  "token",
+  "access_token",
+  "auth",
+  "signature",
+]);
+
+/**
+ * Replace the values of credential-like query parameters in a journaled
+ * request path with `[REDACTED]`. Other parameters, their order and their
+ * encoding are kept byte for byte. Only the journal copy is redacted; request
+ * handling and fixture matching read the original URL.
+ */
+export function redactJournalPath(path: string): string {
+  const q = path.indexOf("?");
+  if (q === -1) return path;
+  let changed = false;
+  const parts = path
+    .slice(q + 1)
+    .split("&")
+    .map((part) => {
+      const eq = part.indexOf("=");
+      if (eq === -1) return part;
+      const rawName = part.slice(0, eq);
+      let name = rawName;
+      try {
+        name = decodeURIComponent(rawName.replace(/\+/g, " "));
+      } catch {
+        // Malformed percent-encoding: compare the raw name.
+      }
+      if (!JOURNAL_REDACTED_QUERY_PARAMS.has(name.toLowerCase())) return part;
+      changed = true;
+      return `${rawName}=[REDACTED]`;
+    });
+  return changed ? `${path.slice(0, q + 1)}${parts.join("&")}` : path;
+}
+
 export function flattenHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
   const flat: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
     if (value === undefined) continue;
-    if (isRecognizedApiKeyHeader(key)) {
+    if (isJournalRedactedHeader(key)) {
       flat[key] = "[REDACTED]";
     } else {
       flat[key] = Array.isArray(value) ? value.join(", ") : value;

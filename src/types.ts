@@ -1850,6 +1850,17 @@ export interface MockServerOptions {
   chaos?: ChaosConfig;
   /** Enable Prometheus-compatible /metrics endpoint. */
   metrics?: boolean;
+  /**
+   * Let any web origin use the `/__aimock/*` control API and WebSocket
+   * endpoints (default: false). When off, the control API answers CORS only
+   * for loopback origins (`localhost`, `127.0.0.1`, `[::1]`), rejects a
+   * request whose `Origin` is not loopback, and — when the server is bound to
+   * a loopback address — rejects a `Host` header that is not a loopback name.
+   * WebSocket upgrades with a non-loopback `Origin` are rejected too. Requests
+   * without an `Origin` header (SDKs, curl) are not affected. When omitted,
+   * `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`) turns it on.
+   */
+  allowCrossOrigin?: boolean;
   /** Strict mode: return 503 instead of 404 when no fixture matches. */
   strict?: boolean;
   /** Optional request policy. Invalid entries warn and are ignored. */

@@ -270,6 +270,18 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 
 **Auth error bodies:** by default every HTTP route returns the 1.45 body `{"error":{"message":"Invalid API key","type":"authentication_error","code":"invalid_api_key"}}`. Set `policy.authErrors` to `"native"` (or `--policy authErrors=native`, or the request header `X-AIMock-Policy: authErrors=native`) to get provider-native 401 bodies on Anthropic Messages/count_tokens and Gemini/Vertex Google HTTP paths. Shared `/v1/models`, other HTTP paths, and WebSocket rejections always keep the legacy body. See the [Anthropic](docs/claude-messages/index.html#authentication-errors) and [Gemini](docs/gemini/index.html#authentication-errors) examples.
 
+### Local-only control API
+
+By default the `/__aimock/*` control API and WebSocket upgrades accept only local callers:
+
+- A request with an `Origin` header that is not `localhost`, `127.0.0.1` or `[::1]` (any port, `http` or `https`) gets `403`. A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) are not affected.
+- When the server is bound to a loopback address (the default `127.0.0.1`), a `Host` header other than `localhost`, `127.0.0.1` or `[::1]` gets `403`. A server bound to `0.0.0.0` (Docker) does not check `Host`.
+- Provider endpoints keep `Access-Control-Allow-Origin: *`.
+
+To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock`), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1`.
+
+The request journal stores `[REDACTED]` for API-key headers, `Cookie`, `Set-Cookie` and `Proxy-Authorization`, and for the values of `key`, `api_key`, `apikey`, `token`, `access_token`, `auth` and `signature` query parameters in the journaled path. Fixture matching still sees the real values.
+
 ### aimock-owned upstream keys — `AIMOCK_PROVIDER_*_KEY`
 
 In record or `--proxy-only` mode, aimock forwards the caller's auth header to the real provider unchanged. If your tests can only send a dummy placeholder key (e.g. an SDK that refuses to start without a non-empty API key), aimock can inject its own configured upstream key on a fixture-miss passthrough so the proxied call actually authenticates. Each provider has an independent env var, and the key is applied with the provider-correct wire scheme:
