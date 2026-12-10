@@ -21,6 +21,8 @@ import {
   type ResponsesSSEEvent,
   type ResponsesInputItem,
   type ResponsesToolDef,
+  type ResponsesTextFormat,
+  type ResponsesTextConfig,
 } from "./responses.js";
 import {
   fixtureToolCallErrorCode,
@@ -76,8 +78,8 @@ interface ResponseCreateMessage {
   stream?: boolean;
   temperature?: number;
   max_output_tokens?: number;
-  response_format?: { type: string; [key: string]: unknown };
-  text?: { format?: { type: string; [key: string]: unknown }; [key: string]: unknown };
+  response_format?: ResponsesTextFormat;
+  text?: ResponsesTextConfig;
   [key: string]: unknown;
 }
 

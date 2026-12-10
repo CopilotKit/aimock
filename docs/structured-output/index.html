@@ -50,9 +50,10 @@
       <main class="docs-content">
         <h1>Structured Output / JSON Mode</h1>
         <p class="lead">
-          aimock supports matching on <code>response_format</code> so you can return different
-          responses for JSON mode requests versus regular text requests. Use
-          <code>match.responseFormat</code> in fixtures or the
+          aimock supports matching on the requested output format so you can return different
+          responses for JSON mode requests versus regular text requests. Chat Completions requests
+          set it with <code>response_format.type</code>; Responses API requests set it with
+          <code>text.format.type</code>. Use <code>match.responseFormat</code> in fixtures or the
           <code>onJsonOutput()</code> convenience method.
         </p>
 
@@ -61,6 +62,12 @@
           <li>
             When a request includes <code>response_format: { type: "json_object" }</code>, the
             router checks <code>match.responseFormat</code>
+          </li>
+          <li>
+            On the Responses API (HTTP and WebSocket),
+            <code>text: { format: { type: "json_object" } }</code> counts the same way. If a request
+            sends both a top-level <code>response_format</code> and <code>text.format</code>,
+            <code>response_format</code> wins
           </li>
           <li>
             Fixtures with <code>responseFormat: "json_object"</code> only match JSON mode requests
@@ -138,7 +145,7 @@
         <table class="endpoint-table">
           <thead>
             <tr>
-              <th>Request response_format</th>
+              <th>Request response_format / text.format</th>
               <th>Fixture responseFormat</th>
               <th>Match?</th>
             </tr>
