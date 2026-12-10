@@ -7,14 +7,9 @@ type CacheUsage = {
   cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number };
 };
 type AnthropicUsage = { input_tokens: number; output_tokens: number } & CacheUsage;
-type AnthropicDeltaUsage = { output_tokens: number } & CacheUsage;
-type FullPosition =
-  | "messages-final"
-  | "messages-start"
-  | "messages-delta"
-  | "bedrock-final"
-  | "bedrock-start";
-type DeltaPosition = "bedrock-delta";
+type AnthropicDeltaUsage = { input_tokens?: number; output_tokens: number } & CacheUsage;
+type FinalPosition = "messages-final" | "messages-start" | "bedrock-final" | "bedrock-start";
+type DeltaPosition = "messages-delta" | "bedrock-delta";
 type Variant = "ordinary" | "applied-misbehavior";
 
 /** Retain native supplied values and insertion order alongside the serving counts. */
@@ -34,7 +29,7 @@ export function resolve(
 
 export function render(
   resolved: ReturnType<typeof resolve>,
-  position: FullPosition,
+  position: FinalPosition,
   variant?: Variant,
 ): AnthropicUsage;
 export function render(
@@ -44,7 +39,7 @@ export function render(
 ): AnthropicDeltaUsage;
 export function render(
   resolved: ReturnType<typeof resolve>,
-  position: FullPosition | DeltaPosition,
+  position: FinalPosition | DeltaPosition,
   variant: Variant = "ordinary",
 ): AnthropicUsage | AnthropicDeltaUsage {
   const cache: CacheUsage = {};
@@ -74,6 +69,17 @@ export function render(
             : 0,
       };
     }
+  }
+  if (position === "messages-delta") {
+    // The real API repeats input_tokens in message_delta.usage (#688). Send
+    // it when the fixture or a fault set the counts; a fixture with no usage
+    // keeps its exact bytes.
+    const repeatInput = resolved.native != null || variant === "applied-misbehavior";
+    return {
+      ...(repeatInput ? { input_tokens: resolved.inputTokens } : {}),
+      output_tokens: resolved.outputTokens,
+      ...cache,
+    };
   }
   if (position === "bedrock-delta") {
     return { output_tokens: variant === "ordinary" ? 0 : resolved.outputTokens, ...cache };

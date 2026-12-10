@@ -566,7 +566,6 @@ describe("POST /v1/messages (streaming)", () => {
       { input_tokens: 111, output_tokens: 22, cache_read_input_tokens: 5 },
       { input_tokens: 111, output_tokens: 22, cache_read_input_tokens: 5 },
     ],
-    [undefined, { input_tokens: 0, output_tokens: 0 }],
   ])(
     "message_delta usage repeats the input count for fixture usage %j",
     async (usage, expected) => {
@@ -589,6 +588,22 @@ describe("POST /v1/messages (streaming)", () => {
       expect(delta.usage).toEqual(expected);
     },
   );
+
+  it("message_delta usage stays output-only when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
+    ]);
+    const res = await post(`${instance.url}/v1/messages`, {
+      model: "claude-sonnet-4-6",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "usage-probe" }],
+      stream: true,
+    });
+
+    const events = parseClaudeSSEEvents(res.body);
+    const delta = events.find((e) => e.type === "message_delta") as SSEEvent & { usage: unknown };
+    expect(delta.usage).toEqual({ output_tokens: 0 });
+  });
 });
 
 describe("POST /v1/messages (non-streaming)", () => {
@@ -2009,7 +2024,7 @@ describe("POST /v1/messages (citations and files)", () => {
           sse("content_block_stop", ',"index":0'),
           sse(
             "message_delta",
-            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":0,"output_tokens":0}',
+            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":0}',
           ),
           sse("message_stop", ""),
         ].join(""),

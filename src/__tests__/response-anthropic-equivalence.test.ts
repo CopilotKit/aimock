@@ -289,7 +289,7 @@ describe("actual Anthropic usage and finish equivalence", () => {
           expect(bytes).not.toContain('\\"cache_creation\\":');
           if (wire === "messages-stream")
             expect(messageDeltaUsage(got)).toEqual({
-              input_tokens: input,
+              ...(usage === "absent" || usage === "null" ? {} : { input_tokens: input }),
               output_tokens: output,
               ...(usage === "conflicts"
                 ? { cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }
