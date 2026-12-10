@@ -66,7 +66,9 @@
         <p>
           By default the control API accepts only local callers. The same rules apply to the legacy
           <code>/v1/_requests</code> journal route (including prefixed aliases such as
-          <code>/openai/v1/_requests</code>) and to every WebSocket upgrade on the server.
+          <code>/openai/v1/_requests</code>), including WebSocket upgrades on those paths. Provider
+          WebSocket endpoints (Realtime, Responses, Gemini Live, mounts) are unchanged and accept
+          any <code>Origin</code> and <code>Host</code>.
         </p>
         <ul>
           <li>

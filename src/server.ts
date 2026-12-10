@@ -539,7 +539,8 @@ interface LocalAccessPolicy {
 }
 
 /**
- * Why a control-API or WebSocket request is refused, or `null` when allowed.
+ * Why a control-API request (HTTP or WebSocket upgrade) is refused, or `null`
+ * when allowed.
  * A missing `Origin` (non-browser client) and a missing `Host` pass.
  */
 function localAccessViolation(req: http.IncomingMessage, policy: LocalAccessPolicy): string | null {
@@ -6045,7 +6046,9 @@ async function startServer(
     }
     let pathname = parsedUrl.pathname;
 
-    const violation = localAccessViolation(req, localAccess);
+    // Only control paths are local-only. Provider WebSocket endpoints stay
+    // open to any Origin and Host, like the provider HTTP routes.
+    const violation = isControlSurface(pathname) ? localAccessViolation(req, localAccess) : null;
     if (violation !== null) {
       logger.warn(`WebSocket upgrade ${pathname}: ${violation}`);
       const body = JSON.stringify({ error: violation });

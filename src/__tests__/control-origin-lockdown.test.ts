@@ -5,9 +5,10 @@ import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { redactJournalPath } from "../helpers.js";
 
-// The /__aimock control API and WebSocket upgrades accept only local callers
-// by default: loopback Origins, loopback Host names (when bound to loopback),
-// and no cross-origin WebSocket handshakes. `allowCrossOrigin` (or
+// The /__aimock control API (and /v1/_requests) accept only local callers by
+// default: loopback Origins and loopback Host names (when bound to loopback).
+// The check covers WebSocket upgrades on those paths only; provider WebSocket
+// endpoints stay open like provider HTTP routes. `allowCrossOrigin` (or
 // AIMOCK_ALLOW_CROSS_ORIGIN=1) restores the permissive `*` behaviour. The
 // journal never stores cookie / proxy credentials or credential query values.
 
@@ -52,12 +53,16 @@ function request(
 }
 
 /** Send a raw WebSocket handshake and return the status line. */
-function wsHandshake(port: number, origin?: string): Promise<string> {
+function wsHandshake(
+  port: number,
+  origin?: string,
+  { path = "/v1/realtime", host = `127.0.0.1:${port}` }: { path?: string; host?: string } = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(port, "127.0.0.1", () => {
       socket.write(
-        "GET /v1/realtime HTTP/1.1\r\n" +
-          `Host: 127.0.0.1:${port}\r\n` +
+        `GET ${path} HTTP/1.1\r\n` +
+          `Host: ${host}\r\n` +
           "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" +
           (origin !== undefined ? `Origin: ${origin}\r\n` : "") +
@@ -166,12 +171,30 @@ describe("control API origin lockdown (default)", () => {
     expect(res.status).toBe(200);
   });
 
-  it("rejects a cross-origin WebSocket upgrade but accepts local ones", async () => {
+  it("leaves provider WebSocket upgrades open to any Origin and Host", async () => {
     instance = await createServer([]);
     const port = Number(new URL(instance.url).port);
-    expect(await wsHandshake(port, EVIL)).toMatch(/^HTTP\/1\.1 403/);
+    const realtime = "/v1/realtime?model=gpt-4o-realtime";
+    const foreignHost = `aimock.internal:${port}`;
+    expect(await wsHandshake(port, EVIL, { path: realtime })).toMatch(/^HTTP\/1\.1 101/);
+    expect(await wsHandshake(port, EVIL, { path: "/v1/responses" })).toMatch(/^HTTP\/1\.1 101/);
+    expect(await wsHandshake(port, undefined, { path: realtime, host: foreignHost })).toMatch(
+      /^HTTP\/1\.1 101/,
+    );
     expect(await wsHandshake(port)).toMatch(/^HTTP\/1\.1 101/);
     expect(await wsHandshake(port, "http://localhost:3000")).toMatch(/^HTTP\/1\.1 101/);
+  });
+
+  it("rejects a cross-origin or foreign-Host WebSocket upgrade on a control path", async () => {
+    instance = await createServer([]);
+    const port = Number(new URL(instance.url).port);
+    const foreignHost = `aimock.internal:${port}`;
+    for (const path of ["/__aimock/journal", "/v1/_requests", "/openai/v1/_requests"]) {
+      expect(await wsHandshake(port, EVIL, { path })).toMatch(/^HTTP\/1\.1 403/);
+      expect(await wsHandshake(port, undefined, { path, host: foreignHost })).toMatch(
+        /^HTTP\/1\.1 403/,
+      );
+    }
   });
 
   it("leaves provider endpoint CORS unchanged", async () => {
