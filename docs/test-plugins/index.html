@@ -138,8 +138,10 @@
               <td><code>number</code></td>
               <td><code>10000</code></td>
               <td>
-                Milliseconds to wait for the fake report before the read fails. Vitest&rsquo;s
-                default <code>hookTimeout</code> is also 10s: raise it for a larger value
+                Milliseconds to wait for the fake report before the read fails: a positive integer,
+                at most 2147483647. Vitest&rsquo;s default <code>hookTimeout</code> is also 10s:
+                raise it for a larger value. Jest&rsquo;s default hook timeout is 5s, so on Jest the
+                hook timeout fires first unless you raise it
               </td>
             </tr>
             <tr>
