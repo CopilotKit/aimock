@@ -69,9 +69,6 @@ importers:
       eslint-config-prettier:
         specifier: ^10.1.5
         version: 10.1.8(eslint@9.39.3(jiti@2.6.1))
-      eslint-plugin-reliability:
-        specifier: 5.1.1
-        version: 5.1.1(eslint@9.39.3(jiti@2.6.1))(typescript@5.9.3)
       husky:
         specifier: ^9.1.7
         version: 9.1.7
@@ -704,21 +701,6 @@ packages:
   '@humanwhocodes/retry@0.4.3':
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
-
-  '@interlace/eslint-devkit@2.5.3':
-    resolution: {integrity: sha512-4Pnf7PxZSve3Gc1tD8E9KKzTrZ07TgjZM/jmjMJwDJTYVZ5FUW1pYxYqMOQeDbH0Ruuga/aZFMvz3kI7P/LICg==}
-    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
-    peerDependencies:
-      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
-      oxc-resolver: ^11.24.2
-      typescript: '>=4.8.4'
-    peerDependenciesMeta:
-      eslint:
-        optional: true
-      oxc-resolver:
-        optional: true
-      typescript:
-        optional: true
 
   '@isaacs/cliui@8.0.2':
     resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
@@ -2057,15 +2039,6 @@ packages:
     hasBin: true
     peerDependencies:
       eslint: '>=7.0.0'
-
-  eslint-plugin-reliability@5.1.1:
-    resolution: {integrity: sha512-2C89fRbT9iEg2MG7nKtSkJpoVOPqy9pFNvV6Aby6J66pQQlulyP7jBJPbp7e5yzWamS+eOmMnRKmUhX5L754yg==}
-    engines: {node: '>=22.13.0'}
-    peerDependencies:
-      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
-    peerDependenciesMeta:
-      eslint:
-        optional: true
 
   eslint-scope@8.4.0:
     resolution: {integrity: sha512-sNXOfKCn74rt8RICKMvJS7XKV/Xk9kA7DyJr8mJik3S7Cwgy3qlkkmyS2uQB3jiJg6VNdZd/pDBJu0nvG2NlTg==}
@@ -4592,11 +4565,6 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@interlace/eslint-devkit@2.5.3(eslint@9.39.3(jiti@2.6.1))(typescript@5.9.3)':
-    optionalDependencies:
-      eslint: 9.39.3(jiti@2.6.1)
-      typescript: 5.9.3
-
   '@isaacs/cliui@8.0.2':
     dependencies:
       string-width: 5.1.2
@@ -5976,15 +5944,6 @@ snapshots:
   eslint-config-prettier@10.1.8(eslint@9.39.3(jiti@2.6.1)):
     dependencies:
       eslint: 9.39.3(jiti@2.6.1)
-
-  eslint-plugin-reliability@5.1.1(eslint@9.39.3(jiti@2.6.1))(typescript@5.9.3):
-    dependencies:
-      '@interlace/eslint-devkit': 2.5.3(eslint@9.39.3(jiti@2.6.1))(typescript@5.9.3)
-    optionalDependencies:
-      eslint: 9.39.3(jiti@2.6.1)
-    transitivePeerDependencies:
-      - oxc-resolver
-      - typescript
 
   eslint-scope@8.4.0:
     dependencies:

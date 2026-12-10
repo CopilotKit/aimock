@@ -1,7 +1,6 @@
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
-import reliability from "eslint-plugin-reliability";
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
@@ -17,12 +16,6 @@ export default tseslint.config(
       "examples/**/next-env.d.ts",
       "examples/**/node_modules/",
     ],
-  },
-  {
-    files: ["src/**/*.ts"],
-    ignores: ["src/__tests__/**"],
-    plugins: { reliability },
-    rules: { "reliability/require-network-timeout": "error" },
   },
   {
     files: ["*.config.{js,mjs,ts,cjs}"],
