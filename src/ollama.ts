@@ -200,6 +200,11 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
   };
 }
 
+/** True for an empty string prompt sent with a non-empty images array. */
+function isImageOnlyPrompt(req: OllamaGenerateRequest): boolean {
+  return req.prompt === "" && Array.isArray(req.images) && req.images.length > 0;
+}
+
 function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
 
@@ -208,7 +213,9 @@ function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatComp
     messages.push({ role: "system", content: req.system });
   }
 
-  messages.push({ role: "user", content: req.prompt });
+  // An empty prompt with images is an image only turn: map it to null, as
+  // ollamaToCompletionRequest does for an image only chat message.
+  messages.push({ role: "user", content: isImageOnlyPrompt(req) ? null : req.prompt });
 
   return {
     model: req.model,
@@ -1341,7 +1348,10 @@ export async function handleOllamaGenerate(
     return;
   }
 
-  if (!generateReq.prompt || typeof generateReq.prompt !== "string") {
+  if (
+    typeof generateReq.prompt !== "string" ||
+    (generateReq.prompt === "" && !isImageOnlyPrompt(generateReq))
+  ) {
     journal.add({
       method: req.method ?? "POST",
       path: urlPath,
