@@ -388,7 +388,10 @@ const instance = await createServer([], {
           Set <code>response.usage.cache_read_input_tokens</code> and
           <code>cache_creation_input_tokens</code> in a fixture to emit cache counts on Messages and
           Bedrock Claude invoke responses. Both fields appear in final responses,
-          <code>message_start</code>, and <code>message_delta</code> when supplied.
+          <code>message_start</code>, and <code>message_delta</code>. When a fixture sets
+          <code>usage</code> (or a misbehavior fault is applied), both fields are always present, as
+          on the real API, and default to <code>0</code> when the fixture omits them. A fixture with
+          no <code>usage</code> emits only <code>input_tokens</code> and <code>output_tokens</code>.
         </p>
         <p>
           The optional <code>cache_creation</code> object accepts
