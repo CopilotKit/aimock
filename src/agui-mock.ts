@@ -53,6 +53,9 @@ export class AGUIMock implements Mountable {
   // ---- Fluent registration API ----
 
   addFixture(fixture: AGUIFixture): this {
+    if ("hold" in fixture) {
+      throw new TypeError("hold is not supported on AG-UI fixtures");
+    }
     this.fixtures.push(fixture);
     return this;
   }

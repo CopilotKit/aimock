@@ -46,6 +46,19 @@ import { captureUsage } from "./response/usage/recording.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
 
+/**
+ * The event types that end an OpenAI stream which sends no `[DONE]`: a transcription's, and the
+ * Responses API's, which ends on exactly one of `response.completed`, `response.failed` or
+ * `response.incomplete` and then closes. A client that stops reading at that event (the Vercel AI
+ * SDK and TanStack AI do) closes before upstream's `end`, and the response must still be recorded.
+ */
+const TERMINAL_EVENT_TYPES = new Set([
+  "transcript.text.done",
+  "response.completed",
+  "response.failed",
+  "response.incomplete",
+]);
+
 /** True when an SSE frame completes an OpenAI stream. */
 function isTerminalSSEFrame(frame: string): boolean {
   const data = frame
@@ -58,7 +71,8 @@ function isTerminalSSEFrame(frame: string): boolean {
   if (data === "[DONE]") return true;
 
   try {
-    return (JSON.parse(data) as { type?: unknown }).type === "transcript.text.done";
+    const type = (JSON.parse(data) as { type?: unknown }).type;
+    return typeof type === "string" && TERMINAL_EVENT_TYPES.has(type);
   } catch {
     return false;
   }

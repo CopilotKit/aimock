@@ -14,6 +14,7 @@ import {
   captureHttp,
   serializeGolden,
   startGoldenServer,
+  type CapturedExchange,
   type GoldenServer,
 } from "./golden/harness.js";
 
@@ -126,7 +127,7 @@ describe("Anthropic codec boundary", () => {
     expect(resolveUsage().native).toBeUndefined();
   });
 
-  it("keeps ordinary delta quirks and applied estimates explicit", () => {
+  it("renders Bedrock deltas like Messages deltas and keeps applied estimates explicit", () => {
     const resolved = resolveUsage(
       { usage: { input_tokens: 111, output_tokens: 77 } },
       { inputTokens: 5, outputTokens: 6 },
@@ -135,8 +136,12 @@ describe("Anthropic codec boundary", () => {
       input_tokens: 5,
       output_tokens: 6,
     });
-    expect(renderUsage(resolved, "messages-delta")).toEqual({ output_tokens: 6 });
-    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 0 });
+    expect(renderUsage(resolved, "messages-delta")).toEqual({ input_tokens: 5, output_tokens: 6 });
+    expect(renderUsage(resolved, "messages-delta", "applied-misbehavior")).toEqual({
+      input_tokens: 5,
+      output_tokens: 6,
+    });
+    expect(renderUsage(resolved, "bedrock-delta")).toEqual({ output_tokens: 6 });
     expect(renderUsage(resolved, "bedrock-delta", "applied-misbehavior")).toEqual({
       output_tokens: 6,
     });
@@ -146,6 +151,11 @@ describe("Anthropic codec boundary", () => {
     });
   });
 });
+
+function messageDeltaUsage(got: CapturedExchange) {
+  const frame = (got.frames as string[]).find((text) => text.startsWith("event: message_delta\n"));
+  return JSON.parse(frame?.split("\ndata: ")[1] ?? "null")?.usage;
+}
 
 function evidence(id: string, value: unknown) {
   const bytes = serializeGolden(value);
@@ -277,10 +287,16 @@ describe("actual Anthropic usage and finish equivalence", () => {
           );
           if (usage !== "conflicts") expect(bytes).not.toContain("cache_read_input_tokens");
           expect(bytes).not.toContain('\\"cache_creation\\":');
-          if (wire.endsWith("-stream"))
-            expect(bytes).toContain(
-              `\\"usage\\":{\\"output_tokens\\":${wire === "bedrock-stream" ? 0 : output}${cache}}`,
-            );
+          if (wire === "messages-stream")
+            expect(messageDeltaUsage(got)).toEqual({
+              ...(usage === "absent" || usage === "null" ? {} : { input_tokens: input }),
+              output_tokens: output,
+              ...(usage === "conflicts"
+                ? { cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }
+                : {}),
+            });
+          if (wire === "bedrock-stream")
+            expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}${cache}}`);
           evidence(`${wire}-${shape}-${usage}`, got);
         });
       }
@@ -300,7 +316,9 @@ describe("actual Anthropic usage and finish equivalence", () => {
         expect(bytes).toContain(
           `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}}`,
         );
-        if (wire.endsWith("-stream"))
+        if (wire === "messages-stream")
+          expect(messageDeltaUsage(got)).toEqual({ input_tokens: input, output_tokens: output });
+        if (wire === "bedrock-stream")
           expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}}`);
         evidence(`${wire}-${fault}`, got);
       });

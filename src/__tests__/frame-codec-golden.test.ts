@@ -916,6 +916,74 @@ describe("frame codec goldens: WS Realtime", () => {
       record("ws-realtime", name, result);
     });
   }
+  // One case per hand-written response loop that no row above reaches, named
+  // `loop:<kind>-<line in src/ws-realtime.ts at f993ea18>`. The text-only loop
+  // (:2061) is reached by "text" and the transcription delta loop (:1133) by
+  // "transcription delay-text". Recorded timings pin each loop's schedule too.
+  const loopRows: Array<[string, FixtureResponse]> = [
+    // Combined content + tool calls: the content loop and the args loop.
+    ["loop:text-1674", RESPONSES.combined],
+    [
+      "loop:args-1845",
+      {
+        content: "Two calls.",
+        toolCalls: [
+          { name: "get_weather", arguments: '{"city":"Paris","units":"c"}', id: AUTHORED_IDS.g1 },
+          { name: "get_time", arguments: '{"zone":"Europe/Paris"}', id: AUTHORED_IDS.g2 },
+        ],
+      },
+    ],
+    // Tool calls only: the args loop.
+    ["loop:args-2273", RESPONSES.tool],
+    // Content blocks: the block text loop and the block args loop.
+    ["loop:block-text-2518", RESPONSES.blocks],
+    [
+      "loop:block-args-2658",
+      {
+        blocks: [
+          {
+            type: "toolCall",
+            name: "get_weather",
+            arguments: '{"city":"Oslo"}',
+            id: AUTHORED_IDS.g1,
+          },
+          { type: "text", text: "Between." },
+          { type: "toolCall", name: "get_time", arguments: '{"zone":"CET"}', id: AUTHORED_IDS.g3 },
+        ],
+      },
+    ],
+  ];
+  for (const [name, response] of loopRows) {
+    declare("ws-realtime", name);
+    it(name, async () => {
+      const fixture: Fixture = {
+        match: { userMessage: MATCH },
+        response,
+        chunkSize: 7,
+        recordedTimings: RECORDED,
+      };
+      const result = await capture(async (log, journal) => {
+        const ws = new RecordingWs(log);
+        handleWebSocketRealtime(asWs(ws), [fixture], journal, {
+          ...makeDefaults(journal),
+          model: "gpt-4o-realtime-preview",
+        });
+        ws.emit(
+          "message",
+          JSON.stringify({
+            type: "conversation.item.create",
+            item: {
+              type: "message",
+              role: "user",
+              content: [{ type: "input_text", text: MATCH }],
+            },
+          }),
+        );
+        ws.emit("message", JSON.stringify({ type: "response.create" }));
+      });
+      record("ws-realtime", name, result);
+    });
+  }
   it("has its golden file", () => {
     finishGolden("ws-realtime");
   });
@@ -989,10 +1057,29 @@ describe("frame codec goldens: OpenAI chat completions handler", () => {
 
 describe("frame codec goldens: Gemini Live", () => {
   const file = "ws-gemini-live";
-  for (const name of [...BYTE_CASES, ...DELAY_CASES]) {
+  // The misbehavior site (src/ws-gemini-live.ts:644 at f993ea18) serves two
+  // faults. "misbehavior" pins `tool-args-invalid-json`; this case pins
+  // `empty-response`. Every other hand-written site is reached by the
+  // byte and delay cases.
+  const EMPTY_RESPONSE_CASE = "loop:misbehavior-empty-response-644";
+  const emptyResponseFixture = (): Fixture => {
+    const fixture: Fixture = {
+      match: { userMessage: MATCH },
+      response: RESPONSES.text,
+      chunkSize: 7,
+      recordedTimings: RECORDED,
+      misbehavior: "empty-response",
+    };
+    setFixtureMisbehaviorPosition(fixture, "golden#0");
+    return fixture;
+  };
+  for (const name of [...BYTE_CASES, ...DELAY_CASES, EMPTY_RESPONSE_CASE]) {
     declare(file, name);
     it(name, async () => {
-      const fixture = fixtureFor(name, { userMessage: MATCH }, "tool-args-invalid-json");
+      const fixture =
+        name === EMPTY_RESPONSE_CASE
+          ? emptyResponseFixture()
+          : fixtureFor(name as CaseName, { userMessage: MATCH }, "tool-args-invalid-json");
       const result = await capture(async (log, journal) => {
         const ws = new RecordingWs(log);
         handleWebSocketGeminiLive(asWs(ws), [fixture], journal, {

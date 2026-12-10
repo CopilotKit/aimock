@@ -242,6 +242,24 @@
 }</code></pre>
         </div>
 
+        <h3 id="stream-hold">Combining with stream hold</h3>
+        <p>
+          A fixture can use both <a href="/streaming-physics#stream-hold"><code>hold</code></a>
+          and the stream interruptions above:
+        </p>
+        <ul>
+          <li>
+            <code>disconnectAfterMs</code> is wall-clock time. It keeps running while the stream is
+            held, and if it fires first the stream ends as <code>interrupted</code> with
+            <code>disconnectAfterMs</code>.
+          </li>
+          <li>
+            <code>truncateAfterChunks</code> counts as before. When it is &le;
+            <code>hold.afterFrames</code>, the stream is truncated before it is held, and the
+            fixture loader warns.
+          </li>
+        </ul>
+
         <h2>Per-Request Headers</h2>
         <p>
           Override chaos on individual requests using HTTP headers &mdash; one header per field,

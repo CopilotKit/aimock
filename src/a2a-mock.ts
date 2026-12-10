@@ -1,5 +1,5 @@
 import * as http from "node:http";
-import type { Mountable } from "./types.js";
+import type { FixtureHold, Mountable, StreamFilter, StreamInfo } from "./types.js";
 import type { Journal } from "./journal.js";
 import type { MetricsRegistry } from "./metrics.js";
 import type {
@@ -12,28 +12,147 @@ import type {
   A2AStreamEvent,
   A2ATask,
 } from "./a2a-types.js";
-import type { PatternEntry } from "./a2a-handler.js";
+import type { PatternEntry, StreamingTaskPatternEntry } from "./a2a-handler.js";
 import {
   buildAgentCard,
   createA2AMethods,
   extractText,
   findStreamingMatch,
+  HOLD_NOT_STREAMED,
   TERMINAL_STATES,
 } from "./a2a-handler.js";
-import { createJsonRpcDispatcher } from "./jsonrpc.js";
-import { generateId, flattenHeaders, readBody } from "./helpers.js";
-import { ConversationStore, conversationPattern } from "./a2a-conversation.js";
+import { createJsonRpcDispatcher, errorResponse } from "./jsonrpc.js";
+import type { JsonRpcResponse } from "./jsonrpc.js";
+import { generateId, flattenHeaders, readBody, resolveTestId } from "./helpers.js";
+import { ConversationStore, conversationPattern, matchesConversation } from "./a2a-conversation.js";
+import type { ConversationPatternEntry } from "./a2a-conversation.js";
+import {
+  handleStreamControl,
+  holdErrorMessage,
+  StreamHoldControls,
+  StreamHoldRegistry,
+  type HoldRecord,
+  type StreamRelease,
+} from "./response/hold.js";
+import { httpLifecycle, markInterrupted, type DeliveryLifecycle } from "./response/lifecycle.js";
+
+/**
+ * The conversation store, plus what stream hold needs: the turns each task
+ * belongs to, the turn a streamed send answers, and the rejection of a held
+ * turn reached by a non-streamed send (`SendMessage`, or a batched
+ * `SendStreamingMessage`).
+ */
+class HoldAwareConversationStore extends ConversationStore {
+  private turnsByTask = new Map<string, A2AConversationTurn[]>();
+
+  constructor(private readonly allTasks: Map<string, A2ATask>) {
+    super(allTasks);
+  }
+
+  override clear(): void {
+    super.clear();
+    this.turnsByTask.clear();
+  }
+
+  override send(
+    params: unknown,
+    id: string | number,
+    text: string,
+    entry?: ConversationPatternEntry,
+  ): JsonRpcResponse {
+    const taskId = (params as { message?: { taskId?: unknown } } | undefined)?.message?.taskId;
+    if (this.nextTurn(taskId, text, entry)?.hold !== undefined) {
+      return errorResponse(-32000, HOLD_NOT_STREAMED, id);
+    }
+    const { response, commit } = this.prepareTurn(params, id, text, entry);
+    commit();
+    return response;
+  }
+
+  /**
+   * A streamed send: the reply, the `hold` of the turn it answers, and
+   * `commit`, which records that turn. Nothing changes until `commit` runs,
+   * so a held stream that is cut leaves the conversation as it was.
+   */
+  sendStreamed(
+    params: unknown,
+    id: string | number,
+    text: string,
+    entry?: ConversationPatternEntry,
+  ): { response: JsonRpcResponse; hold: FixtureHold | undefined; commit: () => void } {
+    return this.prepareTurn(params, id, text, entry);
+  }
+
+  private prepareTurn(
+    params: unknown,
+    id: string | number,
+    text: string,
+    entry: ConversationPatternEntry | undefined,
+  ): { response: JsonRpcResponse; hold: FixtureHold | undefined; commit: () => void } {
+    const taskId = (params as { message?: { taskId?: unknown } } | undefined)?.message?.taskId;
+    const prepared = this.prepare(params, id, text, entry);
+    const task = answeredTask(prepared.response);
+    const turns =
+      entry?.turns ?? (typeof taskId === "string" ? this.turnsByTask.get(taskId) : undefined);
+    // Each answered turn adds a user and an agent message to the history.
+    const hold = task && turns?.[task.history.length / 2 - 1]?.hold;
+    const commit = (): void => {
+      prepared.commit?.();
+      if (task && turns) this.turnsByTask.set(task.id, turns);
+    };
+    return { response: prepared.response, hold, commit };
+  }
+
+  /** The turn a send would answer, when its pattern matches `text`. */
+  private nextTurn(
+    taskId: unknown,
+    text: string,
+    entry: ConversationPatternEntry | undefined,
+  ): A2AConversationTurn | undefined {
+    let turn: A2AConversationTurn | undefined;
+    if (typeof taskId === "string" && this.owns(taskId)) {
+      const task = this.allTasks.get(taskId);
+      turn = task && this.turnsByTask.get(taskId)?.[task.history.length / 2];
+    } else {
+      turn = entry?.turns[0];
+    }
+    return turn && matchesConversation(text, turn.pattern) ? turn : undefined;
+  }
+}
+
+function answeredTask(response: JsonRpcResponse): A2ATask | undefined {
+  if (response.error) return undefined;
+  return (response.result as { task?: A2ATask } | undefined)?.task;
+}
+
+/** Throw a `TypeError` naming `path` when `hold` is invalid. */
+function assertValidHold(hold: unknown, path: string): void {
+  const invalid = holdErrorMessage(hold, path);
+  if (invalid !== undefined) throw new TypeError(invalid);
+}
+
+interface HeldStream {
+  record: HoldRecord;
+  lifecycle: DeliveryLifecycle;
+}
 
 export class A2AMock implements Mountable {
   private agents: Map<string, { def: A2AAgentDefinition; patterns: PatternEntry[] }> = new Map();
   private tasks: Map<string, A2ATask> = new Map();
-  private conversations = new ConversationStore(this.tasks);
+  private conversations = new HoldAwareConversationStore(this.tasks);
   private server: http.Server | null = null;
   private journal: Journal | null = null;
   private registry: MetricsRegistry | null = null;
   private options: A2AMockOptions;
   private baseUrl = "";
   private dispatcher: ReturnType<typeof createJsonRpcDispatcher>;
+  /** The registry streams register in: this mock's own until a host sets one. */
+  private streamHolds = new StreamHoldRegistry();
+  private ownsHoldRegistry = true;
+  /** Whether `start()` or a host bound the registry (`holdRegistry()`). */
+  private holdRegistryBound = false;
+  private readonly holdControls = new StreamHoldControls(() => this.streamHolds);
+  private readonly streamingTaskHolds = new WeakMap<StreamingTaskPatternEntry, FixtureHold>();
 
   constructor(options?: A2AMockOptions) {
     this.options = options ?? {};
@@ -41,7 +160,9 @@ export class A2AMock implements Mountable {
   }
 
   private buildDispatcher() {
-    const methods = createA2AMethods(this.agents, this.tasks, this.conversations);
+    const methods = createA2AMethods(this.agents, this.tasks, this.conversations, (entry) =>
+      this.streamingTaskHolds.has(entry),
+    );
     return createJsonRpcDispatcher({ methods });
   }
 
@@ -72,17 +193,33 @@ export class A2AMock implements Mountable {
     return this;
   }
 
+  /**
+   * Stream `events` for a `SendStreamingMessage` that matches `pattern`.
+   * `opts.hold` holds the stream after `afterFrames` events until a test
+   * releases it; an invalid `hold` throws a `TypeError`.
+   */
   onStreamingTask(
     agentName: string,
     pattern: string | RegExp,
     events: A2AStreamEvent[],
     delayMs?: number,
+    opts?: { hold?: FixtureHold },
   ): this {
     const agent = this.agents.get(agentName);
     if (!agent) {
       throw new Error(`Agent "${agentName}" not registered`);
     }
-    agent.patterns.push({ kind: "streamingTask", pattern, agentName, events, delayMs });
+    const hold = opts?.hold;
+    if (hold !== undefined) assertValidHold(hold, "hold");
+    const entry: StreamingTaskPatternEntry = {
+      kind: "streamingTask",
+      pattern,
+      agentName,
+      events,
+      delayMs,
+    };
+    if (hold !== undefined) this.streamingTaskHolds.set(entry, hold);
+    agent.patterns.push(entry);
     return this;
   }
 
@@ -93,6 +230,11 @@ export class A2AMock implements Mountable {
   ): this {
     const agent = this.agents.get(agentName);
     if (!agent) throw new Error(`Agent "${agentName}" not registered`);
+    if (Array.isArray(turns)) {
+      turns.forEach((turn, index) => {
+        if (turn?.hold !== undefined) assertValidHold(turn.hold, `turns[${index}].hold`);
+      });
+    }
     agent.patterns.push(conversationPattern(agentName, turns, options));
     return this;
   }
@@ -204,12 +346,62 @@ export class A2AMock implements Mountable {
     this.registry = registry;
   }
 
+  /** Use the host's stream hold registry (a mount on LLMock). */
+  setStreamHoldRegistry(registry: StreamHoldRegistry): void {
+    this.streamHolds = registry;
+    this.ownsHoldRegistry = false;
+    this.holdRegistryBound = true;
+  }
+
+  // ---- Stream hold ----
+
+  /** Snapshots of the streams that have a hold, oldest first. */
+  streams(filter?: StreamFilter): StreamInfo[] {
+    return this.holdControls.streams(filter);
+  }
+
+  /**
+   * Resolve with the first matching stream that is held, at once if one
+   * already is. `filter.state` is ignored. Rejects when `timeoutMs` (default
+   * 5000) passes, when `filter.id` names a stream that finished, or on a
+   * reset or shutdown.
+   */
+  waitForHeld(filter?: StreamFilter & { timeoutMs?: number }): Promise<StreamInfo> {
+    return this.holdControls.waitForHeld(filter);
+  }
+
+  /**
+   * Release a held stream by `frames` more counted frames, or `all` of the
+   * rest. Throws an `Error` whose `code` is `unknown_stream`, `not_held` or
+   * `finished`, as the HTTP route answers 404, 409 or 410.
+   */
+  releaseStream(id: string, release: StreamRelease): StreamInfo {
+    return this.holdControls.releaseStream(id, release);
+  }
+
+  /**
+   * @internal The stream hold registry in use: this mock's own, or the
+   * host's once mounted.
+   */
+  holdRegistry(): StreamHoldRegistry | undefined {
+    return this.holdRegistryBound ? this.streamHolds : undefined;
+  }
+
+  /** Abort this mock's held streams: all of them standalone, only its own when mounted. */
+  private abortHolds(): void {
+    if (this.ownsHoldRegistry) this.streamHolds.abortAll();
+    else this.streamHolds.abortOwnedBy(this);
+  }
+
   // ---- Standalone mode ----
 
   async start(): Promise<string> {
     if (this.server) {
       throw new Error("A2AMock server already started");
     }
+    // Each standalone run gets a new registry, as each LLMock server does.
+    if (this.ownsHoldRegistry) this.streamHolds = new StreamHoldRegistry();
+    this.holdRegistryBound = true;
 
     const host = this.options.host ?? "127.0.0.1";
     const port = this.options.port ?? 0;
@@ -217,6 +409,25 @@ export class A2AMock implements Mountable {
     return new Promise<string>((resolve, reject) => {
       const srv = http.createServer(async (req, res) => {
         const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+        // The stream hold control routes, as on LLMock's control API.
+        if (url.pathname.startsWith("/__aimock/")) {
+          const handled = await handleStreamControl(
+            req,
+            res,
+            url.pathname.slice("/__aimock".length),
+            this.streamHolds,
+          ).catch((err) => {
+            console.error("A2AMock request error:", err);
+            if (!res.headersSent) {
+              res.writeHead(500);
+              res.end("Internal server error");
+            } else if (!res.writableEnded) {
+              res.end();
+            }
+            return true;
+          });
+          if (handled) return;
+        }
         await this.handleRequest(req, res, url.pathname).catch((err) => {
           console.error("A2AMock request error:", err);
           if (!res.headersSent) {
@@ -247,6 +458,8 @@ export class A2AMock implements Mountable {
       throw new Error("A2AMock server not started");
     }
     const srv = this.server;
+    if (this.ownsHoldRegistry) this.streamHolds.close();
+    else this.streamHolds.abortOwnedBy(this);
     await new Promise<void>((resolve, reject) => {
       srv.close((err: Error | undefined) => (err ? reject(err) : resolve()));
     });
@@ -263,6 +476,11 @@ export class A2AMock implements Mountable {
   // ---- Reset ----
 
   reset(): this {
+    this.abortHolds();
+    // Standalone, forget the records too, as LLMock's reset does. stop()
+    // keeps them, as LLMock.stop() does. A mounted mock never clears the
+    // host's registry.
+    if (this.ownsHoldRegistry) this.streamHolds.clear();
     this.agents.clear();
     this.tasks.clear();
     this.conversations.clear();
@@ -290,7 +508,7 @@ export class A2AMock implements Mountable {
     const entry = owned ? null : findStreamingMatch(text, this.agents);
 
     if (owned || entry?.kind === "conversation") {
-      const response = this.conversations.send(
+      const { response, hold, commit } = this.conversations.sendStreamed(
         params,
         id,
         text,
@@ -301,8 +519,35 @@ export class A2AMock implements Mountable {
         "Cache-Control": "no-cache",
         "A2A-Version": "1.0",
       });
-      res.end(response.error ? JSON.stringify(response) : `data: ${JSON.stringify(response)}\n\n`);
-      this.journalRequest(req, "/", res.statusCode);
+      if (hold === undefined) {
+        commit();
+        res.end(
+          response.error ? JSON.stringify(response) : `data: ${JSON.stringify(response)}\n\n`,
+        );
+        this.journalRequest(req, "/", res.statusCode);
+        return;
+      }
+      // Held turn: its one event is the completion frame, so the hold sits
+      // before it. The bytes are the same: write the event, then end.
+      const held = this.registerHold(req, res, hold, 0, 0, true);
+      let completed = false;
+      try {
+        if (held.record.gate.mustWait() && !(await this.waitAtGate(res, held.record, true))) {
+          this.journalInterrupted(req, res, held, req.url ?? "/");
+          return;
+        }
+        res.write(`data: ${JSON.stringify(response)}\n\n`);
+        // Only a reply that was written counts as an answered turn.
+        commit();
+        held.record.gate.completionWritten();
+        res.end();
+        completed = true;
+        const journalId = this.journalStreamed(req, res, req.url ?? "/");
+        if (journalId !== undefined) held.record.setJournalId(journalId);
+      } finally {
+        held.record.finish(completed ? "completed" : "interrupted", held.lifecycle.reason());
+        held.lifecycle.dispose();
+      }
       return;
     }
     extractText(params); // Non-conversation fixtures keep the legacy throw on null parts.
@@ -355,68 +600,198 @@ export class A2AMock implements Mountable {
 
     const delayMs = entry.delayMs ?? 0;
 
-    for (const event of entry.events) {
-      if (delayMs > 0) {
-        await delay(delayMs);
+    // Stream hold: every event is a counted frame, and the first terminal
+    // status is the completion frame. With no terminal status, the last gate
+    // is before `res.end()`. Without a hold, `held` and `gate` are undefined.
+    const hold = this.streamingTaskHolds.get(entry);
+    const completionIndex =
+      hold === undefined
+        ? -1
+        : entry.events.findIndex(
+            (event) => event.type === "status" && TERMINAL_STATES.has(event.state),
+          );
+    const held =
+      hold === undefined
+        ? undefined
+        : this.registerHold(
+            req,
+            res,
+            hold,
+            entry.events.length,
+            completionIndex === -1 ? entry.events.length : completionIndex,
+            completionIndex !== -1,
+          );
+    const gate = held?.record.gate;
+    let completed = false;
+
+    try {
+      for (let index = 0; index < entry.events.length; index++) {
+        const event = entry.events[index];
+        if (delayMs > 0) {
+          await delay(delayMs, held?.lifecycle.signal);
+        }
+
+        if (held !== undefined) {
+          if (
+            held.lifecycle.signal.aborted ||
+            (held.record.gate.mustWait() && !(await this.waitAtGate(res, held.record, index === 0)))
+          ) {
+            this.journalInterrupted(req, res, held, "/");
+            return;
+          }
+        }
+
+        let resultPayload: Record<string, unknown>;
+
+        if (event.type === "status") {
+          task.status = { state: event.state, timestamp: new Date().toISOString() };
+          resultPayload = {
+            task: {
+              id: task.id,
+              contextId: task.contextId,
+              status: task.status,
+            },
+          };
+        } else {
+          // artifact event
+          const artifact = {
+            parts: event.parts,
+            name: event.name,
+            append: event.append,
+            lastChunk: event.lastChunk,
+          };
+          task.artifacts.push({ parts: event.parts, name: event.name });
+          resultPayload = {
+            task: {
+              id: task.id,
+              contextId: task.contextId,
+              status: task.status,
+            },
+            artifact,
+          };
+        }
+
+        const envelope = JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: resultPayload,
+        });
+
+        res.write(`data: ${envelope}\n\n`);
+
+        if (gate !== undefined) {
+          gate.frameWritten();
+          if (index === completionIndex) gate.completionWritten();
+        }
       }
 
-      let resultPayload: Record<string, unknown>;
-
-      if (event.type === "status") {
-        task.status = { state: event.state, timestamp: new Date().toISOString() };
-        resultPayload = {
-          task: {
-            id: task.id,
-            contextId: task.contextId,
-            status: task.status,
-          },
-        };
-      } else {
-        // artifact event
-        const artifact = {
-          parts: event.parts,
-          name: event.name,
-          append: event.append,
-          lastChunk: event.lastChunk,
-        };
-        task.artifacts.push({ parts: event.parts, name: event.name });
-        resultPayload = {
-          task: {
-            id: task.id,
-            contextId: task.contextId,
-            status: task.status,
-          },
-          artifact,
-        };
+      // No terminal status: the last hold point is before `res.end()`.
+      if (held !== undefined && held.record.gate.mustWait()) {
+        if (!(await this.waitAtGate(res, held.record, entry.events.length === 0))) {
+          this.journalInterrupted(req, res, held, "/");
+          return;
+        }
       }
 
-      const envelope = JSON.stringify({
-        jsonrpc: "2.0",
-        id,
-        result: resultPayload,
-      });
+      // Final completion — only set COMPLETED if the task is not already in a terminal state
+      if (!TERMINAL_STATES.has(task.status.state)) {
+        task.status = { state: "TASK_STATE_COMPLETED", timestamp: new Date().toISOString() };
+      }
 
-      res.write(`data: ${envelope}\n\n`);
+      res.end();
+      completed = true;
+
+      // Journal
+      const journalId = this.journalStreamed(req, res, "/");
+      if (held !== undefined && journalId !== undefined) held.record.setJournalId(journalId);
+    } finally {
+      if (held !== undefined) {
+        held.record.finish(completed ? "completed" : "interrupted", held.lifecycle.reason());
+        held.lifecycle.dispose();
+      }
     }
+  }
 
-    // Final completion — only set COMPLETED if the task is not already in a terminal state
-    if (!TERMINAL_STATES.has(task.status.state)) {
-      task.status = { state: "TASK_STATE_COMPLETED", timestamp: new Date().toISOString() };
-    }
+  // ---- Private: stream hold ----
 
-    res.end();
+  /** Register a held stream, with the hold-only lifecycle (client close, abort). */
+  private registerHold(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    hold: FixtureHold,
+    totalFrames: number,
+    preCompletionFrames: number,
+    hasCompletion: boolean,
+  ): HeldStream {
+    const lifecycle = httpLifecycle(res, null, { streaming: true });
+    const record = this.streamHolds.register({
+      surface: "a2a",
+      testId: resolveTestId(req.headers, req.url),
+      method: req.method ?? "POST",
+      path: req.url ?? "/",
+      hold,
+      totalFrames,
+      preCompletionFrames,
+      hasCompletion,
+      owner: this,
+      lifecycle,
+    });
+    return { record, lifecycle };
+  }
 
-    // Journal
-    if (this.journal) {
-      this.journal.add({
-        method: "POST",
-        path: "/",
-        headers: flattenHeaders(req.headers),
-        body: null,
-        service: "a2a",
-        response: { status: res.statusCode, fixture: null },
-      });
-    }
+  /**
+   * Hold at the gate. When no body byte was written yet, flush the head
+   * first, so the client sees the response start: `writeHead` alone sends
+   * nothing (and already makes `headersSent` true).
+   */
+  private waitAtGate(
+    res: http.ServerResponse,
+    record: HoldRecord,
+    nothingWritten: boolean,
+  ): Promise<boolean> {
+    if (nothingWritten) res.flushHeaders();
+    return record.gate.wait();
+  }
+
+  /** Journal a finished stream as each path did before, and return the entry id. */
+  private journalStreamed(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    path: string,
+  ): string | undefined {
+    if (!this.journal) return undefined;
+    return this.journal.add({
+      method: "POST",
+      path,
+      headers: flattenHeaders(req.headers),
+      body: null,
+      service: "a2a",
+      response: { status: res.statusCode, fixture: null },
+    }).id;
+  }
+
+  /**
+   * The hold path's interrupted end: tear down, journal, mark interrupted.
+   * `path` is where a completed reply of the same kind is journaled.
+   */
+  private journalInterrupted(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    held: HeldStream,
+    path: string,
+  ): void {
+    if (!res.writableEnded) res.destroy();
+    if (!this.journal) return;
+    const entry = this.journal.add({
+      method: "POST",
+      path,
+      headers: flattenHeaders(req.headers),
+      body: null,
+      service: "a2a",
+      response: { status: res.statusCode, fixture: null },
+    });
+    markInterrupted(entry, held.lifecycle.reason());
+    held.record.setJournalId(entry.id);
   }
 }
 
@@ -428,6 +803,20 @@ function isStreamingRequest(parsed: unknown): boolean {
   return obj.method === "SendStreamingMessage";
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) return new Promise((resolve) => setTimeout(resolve, ms));
+  // Hold path only: the wait ends early when the stream is aborted.
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
 }

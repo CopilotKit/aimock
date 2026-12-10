@@ -12,6 +12,7 @@
 
 import { DEFAULT_TEST_ID, MCP_FAKES_ECHO_LIMIT } from "./constants.js";
 import { cutText, type CutUnits } from "./echo-text.js";
+import { holdErrorMessage } from "./response/hold.js";
 import {
   FixtureLoadError,
   type FixtureLoadErrorJSON,
@@ -30,6 +31,7 @@ import {
   type MessageValue,
 } from "./message-text.js";
 import type {
+  FixtureHold,
   McpFakeCallAnswer,
   McpFakeCallMatch,
   McpFakeDeepReadonly,
@@ -58,6 +60,7 @@ export const RECORD_REPLAY_LOAD_RULES = [
   "record-replay/fa-notifications",
   "record-replay/fa-duration",
   "record-replay/fa-timing",
+  "record-replay/fa-hold",
 ] as const;
 
 export type RecordReplayLoadRule = (typeof RECORD_REPLAY_LOAD_RULES)[number];
@@ -123,6 +126,7 @@ const CALL_KEYS = new Set([
   "id",
   "notifications",
   "durationMs",
+  "hold",
 ]);
 
 /**
@@ -158,6 +162,8 @@ export type ValidatedCall = Readonly<{
   notifications?: McpFakeDeepReadonly<McpFakeNotification[]>;
   /** FA4: recorded response time in ms. */
   durationMs?: number;
+  /** Stream hold on the call's SSE answer. */
+  hold?: Readonly<FixtureHold>;
 }> &
   McpFakeDeepReadonly<McpFakeCallMatch> &
   McpFakeDeepReadonly<McpFakeCallAnswer>;
@@ -1520,6 +1526,24 @@ function validateCall(
       errors.push(faError(ctx, "record-replay/fa-duration", msg`${where} ${problem}`, entryId));
     }
   }
+  if (has(raw, "hold")) {
+    const problem = holdErrorMessage(raw.hold, "hold");
+    if (problem !== undefined) {
+      errors.push(
+        faError(ctx, "record-replay/fa-hold", msg`${where} ${plainText(problem)}`, entryId),
+      );
+    } else if (has(raw, "error")) {
+      // Only a `result` answer streams: an error answer is plain JSON.
+      errors.push(
+        faError(
+          ctx,
+          "record-replay/fa-hold",
+          msg`${where} hold is set, but an error answer is not streamed`,
+          entryId,
+        ),
+      );
+    }
+  }
   if (has(raw, "id") && !isNonEmptyString(raw.id)) {
     bad("d", msg`id must be a non-empty string, got ${shown(raw.id)}`);
   }
@@ -1558,9 +1582,11 @@ function validateCall(
     recorded.notifications = copyJson(raw.notifications, true) as McpFakeNotification[];
   }
   if (has(raw, "durationMs")) recorded.durationMs = raw.durationMs as number;
+  const held: { hold?: Readonly<FixtureHold> } = {};
+  if (has(raw, "hold")) held.hold = holdOf(raw.hold as FixtureHold);
   return {
     entryId,
-    call: Object.freeze({ id: entryId, index, ...match, ...answer, ...recorded }),
+    call: Object.freeze({ id: entryId, index, ...match, ...answer, ...recorded, ...held }),
   };
 }
 
@@ -2424,6 +2450,7 @@ export class McpFakeStore {
     timing: "recorded" | "immediate";
     notifications: readonly McpFakeNotification[];
     durationMs: number | undefined;
+    hold: Readonly<FixtureHold> | undefined;
   } | null {
     for (const block of this.blocks) {
       for (const tool of block.tools) {
@@ -2433,6 +2460,7 @@ export class McpFakeStore {
             timing: block.timing,
             notifications: entry.notifications ?? NO_NOTIFICATIONS,
             durationMs: entry.durationMs,
+            hold: entry.hold,
           };
         }
       }
@@ -2579,9 +2607,17 @@ export class McpFakeStore {
    * result is built and checked to serialize as JSON before the entry is
    * marked, so a result that cannot be sent throws and leaves the entry
    * unconsumed. An `anyArgs` entry answers any `arguments`, a non-object
-   * value included; only an `args` entry needs an object.
+   * value included; only an `args` entry needs an object. With
+   * `keepHeld`, an entry that has a `hold` is returned but not marked: the
+   * caller cannot stream it and rejects the call, so a later call that
+   * can stream still claims it.
    */
-  claim(tool: string, args: unknown, identity: McpFakeIdentity): McpFakeClaim {
+  claim(
+    tool: string,
+    args: unknown,
+    identity: McpFakeIdentity,
+    options: { keepHeld?: boolean } = {},
+  ): McpFakeClaim {
     const selection = this.selectTier(tool, identity);
     if (!selection) return Object.freeze({ kind: "none" });
     const testId = identity.testId;
@@ -2615,7 +2651,9 @@ export class McpFakeStore {
           { cause: err },
         );
       }
-      this.stateFor(testId).add(entry.id);
+      if (!(options.keepHeld === true && entry.hold !== undefined)) {
+        this.stateFor(testId).add(entry.id);
+      }
       return Object.freeze({ kind: "answer", tool, entry, block, tier: selection.tier, result });
     }
 
@@ -2766,6 +2804,14 @@ export class McpFakeStore {
       this.reportOverflow.add(oldest);
     }
   }
+}
+
+/** A validated `hold`, frozen, with only its known keys (unknown ones are ignored). */
+function holdOf(raw: FixtureHold): Readonly<FixtureHold> {
+  return Object.freeze({
+    afterFrames: raw.afterFrames,
+    ...(raw.timeoutMs !== undefined ? { timeoutMs: raw.timeoutMs } : {}),
+  });
 }
 
 /** `replayOf` notifications of an entry that recorded none. */

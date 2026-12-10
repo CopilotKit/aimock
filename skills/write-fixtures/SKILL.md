@@ -493,6 +493,62 @@ mock.onMessage(
 );
 ```
 
+### Stream hold (pause mid-stream, release from the test)
+
+`hold: { afterFrames, timeoutMs? }` pauses a streamed reply after `afterFrames` counted frames until the test releases it. Use it instead of timing when a test must act mid-stream (for example, click Stop after the first token). The term is "stream hold"; it is not related to "held" misbehavior fixtures.
+
+```typescript
+mock.on(
+  { userMessage: "hi" },
+  { content: "Hello world!" },
+  { chunkSize: 6, hold: { afterFrames: 2 } },
+);
+// ... start the streaming request ...
+const held = await mock.waitForHeld(); // { id, framesSent: 2, totalFrames, surface, state: "held", ... }
+mock.releaseStream(held.id, { frames: 1 }); // budget = exactly 1 more counted frame, then hold again
+mock.releaseStream(held.id, { all: true }); // the rest; never holds again
+```
+
+HTTP: `GET /__aimock/streams?state=held&waitMs=10000` (long poll) and `POST /__aimock/streams/{id}/release` with `{"frames": n}` or `{"all": true}` (200, 400, 404 `unknown_stream`, 409 `not_held`, 410 `finished`). A caller with no test id, or with the default test id, sees every stream; with `X-Test-Id` / `?testId=` it sees only its own. `POST /__aimock/reset` aborts every held stream.
+
+Where `hold` goes, by owner:
+
+| Owner                                                                               | Where                                                                                            |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| LLM fixtures (HTTP providers, Responses WS, Realtime, Gemini Live, GPT-Live replay) | `hold` on the fixture (JSON file, `POST /__aimock/fixtures`, any `mock.on*()` options)           |
+| A2A streaming task                                                                  | `a2a.onStreamingTask(agent, pattern, events, delayMs, { hold })`; config `streamingTasks[].hold` |
+| A2A conversation turn                                                               | `hold` on the turn; config `conversations[].turns[].hold`. Always holds before its one event.    |
+| MCP fake call                                                                       | `hold` on a `calls[]` entry (with `result`, not `error`)                                         |
+| AG-UI                                                                               | not supported: a `hold` key throws a `TypeError`                                                 |
+
+Counted frames, for a plain text reply:
+
+| Surface                   | First text is frame                                                     | Last hold point is before                                                                        |
+| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| OpenAI chat SSE           | 2 (role chunk, then text); + ceil(reasoning / chunkSize) with reasoning | the usage chunk and `[DONE]` together                                                            |
+| OpenAI Responses SSE / WS | 5                                                                       | `response.completed`                                                                             |
+| Anthropic Messages        | 3                                                                       | `message_stop`                                                                                   |
+| Gemini SSE                | 1 (when the text spans more than one chunk)                             | the last chunk (it carries `finishReason`): at the clamp the client has every chunk but the last |
+| Gemini Interactions       | 1                                                                       | `interaction.completed`                                                                          |
+| Bedrock invoke            | 3; with reasoning 3 + 3 + ceil(reasoning / chunkSize)                   | the `message_stop` chunk                                                                         |
+| Bedrock converse          | 3; with reasoning 3 + 2 + ceil(reasoning / chunkSize)                   | `messageStop` (the `metadata` after it is never held)                                            |
+| Cohere                    | 3                                                                       | `message-end`                                                                                    |
+| Ollama                    | 1; + ceil(reasoning / chunkSize) with reasoning                         | the `done: true` line                                                                            |
+| Transcription SSE         | 1                                                                       | `transcript.text.done`                                                                           |
+| Raw fixture               | each event counts                                                       | the closing trailer (raw OpenAI chat: `data: [DONE]`)                                            |
+| Realtime / Gemini Live    | 1                                                                       | `response.done` / `turnComplete`                                                                 |
+| GPT-Live replay           | 1                                                                       | the final `session.closed` (not counted)                                                         |
+| A2A streaming task        | 1 (each event counts)                                                   | the first terminal `status`, else the end of the response                                        |
+| MCP fake call             | each notification counts                                                | the result event                                                                                 |
+
+Rules to remember:
+
+- When `afterFrames` is at least the frames before the completion frame, the first hold is clamped to just before the completion frame, so the client has not finalized. Only the first hold is clamped: a later `{frames: n}` larger than what is left completes the stream.
+- `timeoutMs` (default 30000, max 600000) **aborts** the stream with `interruptReason: "hold timeout"`; it never releases it. An HTTP response is destroyed, a WS connection is closed.
+- `hold` on a reply that cannot stream is an error, never ignored: non-streaming endpoints and static reply shapes (load error, or `TypeError` from `mock.on*()`), `stream: false` requests (HTTP 500), Gemini Live audio or empty-text replies, A2A `SendMessage` to a held turn, MCP calls without SSE `Accept`, in a batch, or in record mode (JSON-RPC `-32000`).
+- `truncateAfterChunks <= afterFrames` truncates before the hold (loader warning). `disconnectAfterMs` keeps running while held.
+- A standalone `A2AMock` / `MCPMock` serves `/__aimock/streams` and has `streams()`, `waitForHeld()` and `releaseStream()`; mounted on LLMock, it shares the LLMock ones.
+
 ### Chaos testing (probabilistic failures)
 
 ```typescript

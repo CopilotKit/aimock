@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "headers": {
+    "cache-control": "no-cache",
+    "content-type": "text/event-stream",
+    "x-request-id": "req-<#0>"
+  },
+  "frames": [
+    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"client-8\",\"progress\":1,\"total\":2}}",
+    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"client-8\",\"progress\":2,\"total\":2}}",
+    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"notified over sse\"}],\"isError\":false}}"
+  ]
+}

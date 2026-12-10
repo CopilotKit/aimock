@@ -6,6 +6,7 @@
 import type { Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
 import type { MetricsRegistry } from "./metrics.js";
+import type { StreamHoldRegistry } from "./response/hold.js";
 import type { McpFakeSource, Mountable } from "./types.js";
 import { FixtureLoadError } from "./fixture-loader.js";
 import { MCPMock } from "./mcp-mock.js";
@@ -27,6 +28,8 @@ export interface FakeMountWiring {
   logger?: Logger;
   /** T1: the server's replay speed for recorded fake timing (default 1). */
   replaySpeed?: number;
+  /** The host's stream hold registry, so a held fake call is listed on the host. */
+  streamHoldRegistry?: StreamHoldRegistry;
 }
 
 /**
@@ -117,6 +120,11 @@ function pushAutoMount(
   if (wiring.registry) handler.setRegistry(wiring.registry);
   if (wiring.logger) handler.setLogger(wiring.logger);
   handler.setReplaySpeed(wiring.replaySpeed ?? 1);
+  if (wiring.streamHoldRegistry) {
+    // Through the interface: MCPMock implements the hook once MCP holds land.
+    const mount: Mountable = handler;
+    mount.setStreamHoldRegistry?.(wiring.streamHoldRegistry);
+  }
   const others = mounts.filter((m) => m.path !== path && isFakeMount(m.handler));
   mounts.push({ path, handler });
   autoMounts.add(handler);

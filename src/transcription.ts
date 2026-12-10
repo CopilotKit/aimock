@@ -18,7 +18,7 @@ import type { Journal } from "./journal.js";
 import { applyChaosAsync } from "./chaos.js";
 import { proxyAndRecord } from "./recorder.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
-import { deliverStream } from "./response/deliver.js";
+import { deliverStream, rejectHeldNonStream } from "./response/deliver.js";
 import type { FrameCodec } from "./response/frame-loop.js";
 
 /** One `transcript.text.delta` frame of a streamed transcription. */
@@ -328,6 +328,9 @@ export async function handleTranscription(
     });
     return;
   }
+
+  // Spec 5.6: a held fixture cannot be served as one JSON reply.
+  if (fixture.hold !== undefined) rejectHeldNonStream(journalEntry);
 
   const useVerbose = responseFormat === "verbose_json" || t.words != null || t.segments != null;
 

@@ -109,6 +109,13 @@ interface Progress {
   accepted: Map<string, { parts: A2APart[]; task: A2ATask }>;
 }
 
+/** A conversation reply, and the change to the store that answering it makes. */
+export interface PreparedSend {
+  response: JsonRpcResponse;
+  /** Apply the turn to the store. Absent for an error or a replayed message. */
+  commit?: () => void;
+}
+
 export class ConversationStore {
   private progress = new Map<string, Progress>();
   // Tasks created by a conversation. Only these are continued by task ID. A send
@@ -133,8 +140,25 @@ export class ConversationStore {
     text: string,
     entry?: ConversationPatternEntry,
   ): JsonRpcResponse {
-    const fail = (code: number, message: string): JsonRpcResponse =>
-      errorResponse(code, message, id);
+    const prepared = this.prepare(params, id, text, entry);
+    prepared.commit?.();
+    return prepared.response;
+  }
+
+  /**
+   * Work out the reply to a send without changing the store. `commit` then
+   * records the answered turn. A held stream commits only once its reply is
+   * written, so a cut stream leaves the conversation as it was.
+   */
+  protected prepare(
+    params: unknown,
+    id: string | number,
+    text: string,
+    entry?: ConversationPatternEntry,
+  ): PreparedSend {
+    const fail = (code: number, message: string): PreparedSend => ({
+      response: errorResponse(code, message, id),
+    });
     const message = (params as { message?: A2AMessage } | undefined)?.message;
     if (!message || !Array.isArray(message.parts)) {
       return fail(-32602, "A conversation send requires message parts");
@@ -170,7 +194,9 @@ export class ConversationStore {
         if (!isDeepStrictEqual(message.parts, accepted.parts)) {
           return fail(-32602, "Message ID was already accepted with different parts");
         }
-        return { jsonrpc: "2.0", id, result: { task: structuredClone(accepted.task) } };
+        return {
+          response: { jsonrpc: "2.0", id, result: { task: structuredClone(accepted.task) } },
+        };
       }
       if (task.status.state !== "TASK_STATE_INPUT_REQUIRED" || !existing) {
         return fail(-32004, "Task cannot be continued");
@@ -214,24 +240,31 @@ export class ConversationStore {
       history: [...(task?.history ?? []), user, reply],
       artifacts: [...(task?.artifacts ?? []), ...structuredClone(turn.response.artifacts ?? [])],
     };
-    this.tasks.set(nextTask.id, nextTask);
-    this.owned.add(nextTask.id);
-    // Only successful keyed sends consume retention. Replaying never changes insertion order.
-    if (cursor.replayLimit > 0 && messageId !== undefined) {
-      cursor.accepted.set(messageId, {
-        parts: structuredClone(message.parts),
-        task: structuredClone(nextTask),
-      });
-      if (cursor.accepted.size > cursor.replayLimit) {
-        cursor.accepted.delete(cursor.accepted.keys().next().value!);
+    const response: JsonRpcResponse = {
+      jsonrpc: "2.0",
+      id,
+      result: { task: structuredClone(nextTask) },
+    };
+    const commit = (): void => {
+      this.tasks.set(nextTask.id, nextTask);
+      this.owned.add(nextTask.id);
+      // Only successful keyed sends consume retention. Replaying never changes insertion order.
+      if (cursor.replayLimit > 0 && messageId !== undefined) {
+        cursor.accepted.set(messageId, {
+          parts: structuredClone(message.parts),
+          task: structuredClone(nextTask),
+        });
+        if (cursor.accepted.size > cursor.replayLimit) {
+          cursor.accepted.delete(cursor.accepted.keys().next().value!);
+        }
       }
-    }
-    if (state === "TASK_STATE_INPUT_REQUIRED" || cursor.replayLimit > 0) {
-      // Terminal/canceled tasks still expose retained historical responses.
-      this.progress.set(nextTask.id, { ...cursor, next: cursor.next + 1 });
-    } else {
-      this.progress.delete(nextTask.id);
-    }
-    return { jsonrpc: "2.0", id, result: { task: structuredClone(nextTask) } };
+      if (state === "TASK_STATE_INPUT_REQUIRED" || cursor.replayLimit > 0) {
+        // Terminal/canceled tasks still expose retained historical responses.
+        this.progress.set(nextTask.id, { ...cursor, next: cursor.next + 1 });
+      } else {
+        this.progress.delete(nextTask.id);
+      }
+    };
+    return { response, commit };
   }
 }

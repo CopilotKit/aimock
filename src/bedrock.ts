@@ -57,6 +57,7 @@ import {
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { encodeEventStreamMessage, eventStreamCodec } from "./aws-event-stream.js";
+import type { FrameCodec } from "./response/frame-loop.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing.js";
@@ -882,11 +883,15 @@ export async function handleBedrock(
 
 const BEDROCK_INVOKE_STREAM_EVENT_TYPE = "chunk";
 /** Serialize Claude events as InvokeModel PayloadPart, leaving generic AWS framing unchanged. */
-const bedrockInvokeCodec = eventStreamCodec<{ eventType: string; payload: object }>((event) =>
-  encodeEventStreamMessage(event.eventType, {
-    bytes: Buffer.from(JSON.stringify(event.payload), "utf8").toString("base64"),
-  }),
-);
+const bedrockInvokeCodec: FrameCodec<{ eventType: string; payload: object }> = {
+  ...eventStreamCodec<{ eventType: string; payload: object }>((event) =>
+    encodeEventStreamMessage(event.eventType, {
+      bytes: Buffer.from(JSON.stringify(event.payload), "utf8").toString("base64"),
+    }),
+  ),
+  // Stream hold only: the chunk wrapping `message_stop` is the completion frame.
+  completes: (event) => "type" in event.payload && event.payload.type === "message_stop",
+};
 
 function buildBedrockInvokeMessageStart(
   model: string,
@@ -1617,9 +1622,17 @@ export async function handleBedrockStream(
       response: { status: 200, fixture },
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
+    const deltaUsage = renderAnthropicUsage(
+      resolveAnthropicUsage(undefined, {
+        inputTokens: prepared.usage.input_tokens,
+        outputTokens: prepared.usage.output_tokens,
+      }),
+      "bedrock-delta",
+      "applied-misbehavior",
+    );
     const events = prepared.events.map((event) => ({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-      payload: event,
+      payload: event.type === "message_delta" ? { ...event, usage: deltaUsage } : event,
     }));
     await deliverStream(res, entry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
