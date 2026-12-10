@@ -68,12 +68,20 @@ export function fakesTarget(url: string, testId: string, opts: FakesForOptions =
 /** How long RP6 waits for the report before failing the test hook instead of hanging it. */
 const FAKES_REPORT_TIMEOUT_MS = 10_000;
 
+/** The largest delay `AbortSignal.timeout` accepts (a 32-bit signed integer). */
+const FAKES_REPORT_TIMEOUT_MAX_MS = 2_147_483_647;
+
 /** Validate `useAimock({ fakesReportTimeoutMs })`; `undefined` means the 10s default. */
 export function fakesReportTimeoutMs(timeoutMs: number | undefined): number {
   if (timeoutMs === undefined) return FAKES_REPORT_TIMEOUT_MS;
-  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+  if (
+    typeof timeoutMs !== "number" ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs <= 0 ||
+    timeoutMs > FAKES_REPORT_TIMEOUT_MAX_MS
+  ) {
     throw new Error(
-      `useAimock(): fakesReportTimeoutMs must be a positive finite number of milliseconds; got ${String(timeoutMs)}`,
+      `useAimock(): fakesReportTimeoutMs must be a positive integer number of milliseconds, at most 2147483647; got ${String(timeoutMs)}`,
     );
   }
   return timeoutMs;

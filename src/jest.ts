@@ -55,7 +55,8 @@ export interface UseAimockOptions extends MockServerOptions {
   /**
    * How long, in milliseconds, the fakes report read may take before it
    * fails, both in `afterEach` and in `fakesReport()`. Default `10_000`.
-   * Must be a positive finite number; `useAimock` throws otherwise.
+   * Must be a positive integer number of milliseconds, at most 2147483647;
+   * `useAimock` throws otherwise.
    * Vitest’s default `hookTimeout` is also 10s (Jest’s default hook timeout
    * is 5s), so a larger value also needs the hook timeout raised.
    */

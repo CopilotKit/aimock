@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LLMock } from "../llmock.js";
-import { FakesPluginState, fakesReportMode } from "../fakes-plugin.js";
+import { FakesPluginState, fakesReportMode, fakesReportTimeoutMs } from "../fakes-plugin.js";
 import { AimockFakesReportError } from "../mcp-fakes-report.js";
 import { useAimock as useAimockVitest } from "../vitest.js";
 import { useAimock as useAimockJest } from "../jest.js";
@@ -122,16 +122,17 @@ describe("RP6: fakesReportTimeoutMs validation", () => {
   it("defaults to 10s", () => {
     expect(new FakesPluginState("fail").timeoutMs).toBe(10_000);
     expect(new FakesPluginState("fail", 250).timeoutMs).toBe(250);
+    expect(fakesReportTimeoutMs(2147483647)).toBe(2147483647);
   });
 
   for (const [plugin, useAimock] of [
     ["vitest", useAimockVitest],
     ["jest", useAimockJest],
   ] as const) {
-    for (const bad of [0, -1, NaN, Infinity]) {
+    for (const bad of [0, -1, NaN, Infinity, 1500.5, 2147483648, 3e9]) {
       it(`${plugin}: throws at setup for ${String(bad)}`, () => {
         expect(() => useAimock({ fakesReportTimeoutMs: bad })).toThrow(
-          `useAimock(): fakesReportTimeoutMs must be a positive finite number of milliseconds; got ${String(bad)}`,
+          `useAimock(): fakesReportTimeoutMs must be a positive integer number of milliseconds, at most 2147483647; got ${String(bad)}`,
         );
       });
     }
