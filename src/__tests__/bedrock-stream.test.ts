@@ -8,6 +8,8 @@ import {
   handleConverse,
   handleConverseStream,
 } from "../bedrock-converse.js";
+import { claudeToCompletionRequest } from "../messages.js";
+import { currentTurnHasToolResult } from "../router.js";
 import { Journal } from "../journal.js";
 import { createMockReq, createMockRes, createDefaults } from "./helpers/mock-res.js";
 
@@ -882,6 +884,46 @@ describe("POST /model/{modelId}/converse (non-streaming)", () => {
 
 // ─── Converse streaming ─────────────────────────────────────────────────────
 
+describe("POST /model/{modelId}/converse (bundled toolResult + text)", () => {
+  it("answers with the hasToolResult:true fixture", async () => {
+    const bundledFixtures: Fixture[] = [
+      {
+        match: { userMessage: "second question", hasToolResult: false },
+        response: { toolCalls: [{ name: "lookup", arguments: "{}" }] },
+      },
+      {
+        match: { userMessage: "second question", hasToolResult: true },
+        response: { content: "answered after tool" },
+      },
+    ];
+    instance = await createServer(bundledFixtures);
+    const res = await post(
+      `${instance.url}/model/anthropic.claude-3-5-sonnet-20241022-v2:0/converse`,
+      {
+        messages: [
+          { role: "user", content: [{ text: "first question" }] },
+          {
+            role: "assistant",
+            content: [{ toolUse: { toolUseId: "toolu_1", name: "lookup", input: {} } }],
+          },
+          {
+            role: "user",
+            content: [
+              { toolResult: { toolUseId: "toolu_1", content: [{ text: "r" }] } },
+              { text: "second question" },
+            ],
+          },
+        ],
+      },
+    );
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.output.message.content).toEqual([{ text: "answered after tool" }]);
+    expect(body.stopReason).toBe("end_turn");
+  });
+});
+
 describe("POST /model/{modelId}/converse-stream", () => {
   const MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0";
 
@@ -1397,14 +1439,15 @@ describe("converseToCompletionRequest", () => {
       "model-id",
     );
 
+    // Accompanying text is emitted BEFORE the tool message (Anthropic order).
     expect(result.messages[0]).toEqual({
+      role: "user",
+      content: "Tell me more",
+    });
+    expect(result.messages[1]).toEqual({
       role: "tool",
       content: "72F and sunny",
       tool_call_id: "toolu_123",
-    });
-    expect(result.messages[1]).toEqual({
-      role: "user",
-      content: "Tell me more",
     });
   });
 
@@ -1914,12 +1957,71 @@ describe("converseToCompletionRequest (edge cases)", () => {
       },
       "model",
     );
-    expect(result.messages[0]).toEqual({
+    // Accompanying text is emitted BEFORE the tool message, matching the
+    // Anthropic converter, so the tool message trails the last user message.
+    expect(result.messages[0]).toEqual({ role: "user", content: "extra info" });
+    expect(result.messages[1]).toEqual({
       role: "tool",
       content: "ok",
       tool_call_id: "toolu_x",
     });
-    expect(result.messages[1]).toEqual({ role: "user", content: "extra info" });
+  });
+
+  it("classifies a bundled [toolResult, text] user message like the Anthropic endpoint", () => {
+    const converse = converseToCompletionRequest(
+      {
+        messages: [
+          { role: "user", content: [{ text: "first question" }] },
+          {
+            role: "assistant",
+            content: [{ toolUse: { toolUseId: "toolu_1", name: "lookup", input: {} } }],
+          },
+          {
+            role: "user",
+            content: [
+              { toolResult: { toolUseId: "toolu_1", content: [{ text: "r" }] } },
+              { text: "second question" },
+            ],
+          },
+        ],
+      },
+      "anthropic.claude-3-5-sonnet",
+    );
+    const anthropic = claudeToCompletionRequest({
+      model: "claude-3-5-sonnet",
+      max_tokens: 100,
+      messages: [
+        { role: "user", content: "first question" },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "toolu_1", name: "lookup", input: {} }],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "toolu_1", content: "r" },
+            { type: "text", text: "second question" },
+          ],
+        },
+      ],
+    });
+
+    const expected = [
+      { role: "user", content: "first question" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "toolu_1", type: "function", function: { name: "lookup", arguments: "{}" } },
+        ],
+      },
+      { role: "user", content: "second question" },
+      { role: "tool", content: "r", tool_call_id: "toolu_1" },
+    ];
+    expect(anthropic.messages).toEqual(expected);
+    expect(converse.messages).toEqual(expected);
+    expect(currentTurnHasToolResult(converse.messages)).toBe(true);
+    expect(currentTurnHasToolResult(anthropic.messages)).toBe(true);
   });
 
   it("omits tools when no toolConfig is provided", () => {

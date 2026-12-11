@@ -485,6 +485,15 @@ export function converseToCompletionRequest(
       }
 
       if (toolResults.length > 0) {
+        // Emit accompanying text BEFORE the tool message(s), the same order
+        // claudeToCompletionRequest uses, so the tool message trails the last
+        // user message and currentTurnHasToolResult classifies this turn true.
+        if (textBlocks.length > 0) {
+          messages.push({
+            role: "user",
+            content: textBlocks.map((b) => b.text ?? "").join(""),
+          });
+        }
         for (const block of toolResults) {
           const tr = block.toolResult!;
           const resultContent = tr.content.map((c) => c.text ?? "").join("");
@@ -492,12 +501,6 @@ export function converseToCompletionRequest(
             role: "tool",
             content: resultContent,
             tool_call_id: tr.toolUseId,
-          });
-        }
-        if (textBlocks.length > 0) {
-          messages.push({
-            role: "user",
-            content: textBlocks.map((b) => b.text ?? "").join(""),
           });
         }
         continue;
