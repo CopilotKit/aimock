@@ -319,15 +319,25 @@ describe("actual legacy auth bytes", () => {
         headers: { authorization: "Bearer bad", "x-request-id": "e1-fixed" },
         body: requestBody("auth"),
       });
+      // Google reads a Bearer token as an OAuth token, so a wrong one is 401.
+      const googleBearer = id === "interactions" || id === "gemini";
+      const googleMetadata =
+        id === "gemini"
+          ? '{"service":"generativelanguage.googleapis.com","method":"google.ai.generativelanguage.v1beta.GenerativeService.GenerateContent"}'
+          : '{"service":"generativelanguage.googleapis.com"}';
       expect(got.status).toBe(401);
       const expectedBody =
         id === "messages"
-          ? '{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"}}'
-          : id === "interactions" || id === "gemini" || id === "vertex"
-            ? '{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}'
-            : authBody;
+          ? '{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"},"request_id":"req_<#0>"}'
+          : googleBearer
+            ? `{"error":{"code":401,"message":"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.","status":"UNAUTHENTICATED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"CREDENTIALS_MISSING","metadata":${googleMetadata}}]}}`
+            : id === "vertex"
+              ? '{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}'
+              : authBody;
       expect(got.body).toBe(expectedBody);
-      expect(got.headers["content-length"]).toBe(String(Buffer.byteLength(expectedBody)));
+      // A normalized req_<#n> id stands for req_ plus 24 raw characters.
+      const rawBody = expectedBody.replace(/req_<#\d+>/g, `req_${"x".repeat(24)}`);
+      expect(got.headers["content-length"]).toBe(String(Buffer.byteLength(rawBody)));
       if (id === "messages") expect(got.headers["request-id"]).toMatch(/^req_<#\d+>$/);
       else if (id === "interactions" || id === "gemini" || id === "vertex")
         expect(got.headers).not.toHaveProperty("request-id");
