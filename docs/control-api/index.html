@@ -73,9 +73,11 @@
         <ul>
           <li>
             A request whose <code>Origin</code> header is not a loopback origin
-            (<code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>, any port,
-            <code>http</code> or <code>https</code>) gets <code>403</code> with a JSON
-            <code>error</code>. This includes CORS preflights.
+            (<code>localhost</code>, <code>*.localhost</code>, <code>[::1]</code>, any
+            <code>127.0.0.0/8</code> address, IPv4-mapped loopback such as
+            <code>[::ffff:127.0.0.1]</code>, or <code>0.0.0.0</code>; any port, <code>http</code> or
+            <code>https</code>, any case, an optional trailing dot such as <code>localhost.</code>)
+            gets <code>403</code> with a JSON <code>error</code>. This includes CORS preflights.
           </li>
           <li>
             A loopback <code>Origin</code> is reflected in
@@ -103,25 +105,31 @@
         </ul>
         <p>
           To let any web origin use the control API (the behavior before this default), pass
-          <code>--allow-cross-origin</code> to <code>llmock</code> (the <code>aimock</code> command
-          has no such flag), set <code>allowCrossOrigin: true</code> in the server options or at the
-          top level of <code>aimock.json</code> (any value other than <code>true</code> or
-          <code>false</code> there fails startup), or set <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code>.
+          <code>--allow-cross-origin</code> to <code>llmock</code> or <code>aimock</code>, set
+          <code>allowCrossOrigin: true</code> in the server options or at the top level of
+          <code>aimock.json</code> (any value other than <code>true</code> or
+          <code>false</code> there fails startup), or set
+          <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code> (or <code>true</code>). The env var is read only
+          when <code>allowCrossOrigin</code> is not set, so an explicit <code>false</code> wins over
+          it. On <code>aimock</code> the flag wins over the config; no flag turns the opt-out off.
+          With the opt-out on, the <code>Host</code> check is skipped too.
         </p>
         <div class="code-block">
           <div class="code-block-header">Opt out <span class="lang-tag">shell</span></div>
           <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures --allow-cross-origin
+$ npx @copilotkit/aimock --config aimock.json --allow-cross-origin
 $ AIMOCK_ALLOW_CROSS_ORIGIN=1 npx @copilotkit/aimock --config aimock.json</code></pre>
         </div>
         <p>
           To accept more <code>Host</code> names, such as an Ingress host or a Kubernetes
           <code>&lt;service&gt;.&lt;namespace&gt;</code> name, pass <code>--allowed-hosts</code> to
-          <code>llmock</code> (comma-separated, repeatable), set <code>allowedHosts</code> in the
-          server options or at the top level of <code>aimock.json</code> (an array or a
-          comma-separated string), or set <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated). The
-          lists are combined. Entries are exact names, without wildcards; an entry with
-          <code>*</code> fails startup. A value that is not a list of host names fails startup. The
-          Helm chart sets <code>AIMOCK_ALLOWED_HOSTS</code> to the Service&rsquo;s
+          <code>llmock</code> or <code>aimock</code> (comma-separated, repeatable), set
+          <code>allowedHosts</code> in the server options or at the top level of
+          <code>aimock.json</code> (an array or a comma-separated string), or set
+          <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated). The lists are combined. Entries are
+          exact names, without wildcards; an entry with <code>*</code> fails startup. A value that
+          is not a list of host names fails startup. The Helm chart sets
+          <code>AIMOCK_ALLOWED_HOSTS</code> to the Service&rsquo;s
           <code>&lt;name&gt;.&lt;namespace&gt;</code> form, plus its
           <code>allowedHosts</code>
           value.
@@ -137,6 +145,7 @@ $ AIMOCK_ALLOW_CROSS_ORIGIN=1 npx @copilotkit/aimock --config aimock.json</code>
             Allow more Host names <span class="lang-tag">shell</span>
           </div>
           <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures -h 0.0.0.0 --allowed-hosts mock.example.com
+$ npx @copilotkit/aimock --config aimock.json --allowed-hosts mock.example.com
 $ AIMOCK_ALLOWED_HOSTS=mock.example.com,aimock.testing npx @copilotkit/aimock --config aimock.json</code></pre>
         </div>
 

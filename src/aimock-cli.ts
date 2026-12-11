@@ -27,6 +27,13 @@ Options:
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
                         authErrors=legacy|native, modelCatalog=legacy|native
                         Overrides individual llm.policy keys (defaults: off, legacy, legacy)
+      --allow-cross-origin  Let any web origin and any Host use the control API (/__aimock/*,
+                        /v1/_requests and its provider-prefixed forms, WebSocket upgrades on
+                        those paths). Precedence: this flag, then config allowCrossOrigin,
+                        then env AIMOCK_ALLOW_CROSS_ORIGIN=1 (read only when the config omits
+                        allowCrossOrigin). No flag turns it off; edit the config instead.
+      --allowed-hosts <list>  Extra Host names the control API accepts (comma-separated,
+                        repeatable; added to allowedHosts; env AIMOCK_ALLOWED_HOSTS)
   -h, --help            Show this help message
 
 Subcommands:
@@ -104,6 +111,8 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
         "strict-tool-arguments": { type: "boolean", default: false },
         "responses-tools": { type: "string" },
         policy: { type: "string", multiple: true },
+        "allow-cross-origin": { type: "boolean", default: false },
+        "allowed-hosts": { type: "string", multiple: true },
         help: { type: "boolean", short: "h", default: false },
       },
       strict: true,
@@ -144,6 +153,25 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
     logError(`Error: --${blank[0]} requires a non-empty value.\n\n${HELP}`);
     exit(1);
     return;
+  }
+  // --allowed-hosts is repeatable and comma-separated, as on llmock. The same
+  // rule applies to it: a blank value, or an empty entry in a list such as
+  // "a,,b", is a usage error rather than an entry dropped in silence. The
+  // server rejects an entry that is not a host name.
+  const allowedHosts: string[] = [];
+  for (const list of values["allowed-hosts"] ?? []) {
+    if (list.trim() === "") {
+      logError(`Error: --allowed-hosts requires a non-empty value.\n\n${HELP}`);
+      exit(1);
+      return;
+    }
+    const entries = list.split(",").map((entry) => entry.trim());
+    if (entries.includes("")) {
+      logError(`Error: --allowed-hosts ${JSON.stringify(list)} has an empty entry.\n\n${HELP}`);
+      exit(1);
+      return;
+    }
+    allowedHosts.push(...entries);
   }
 
   const configPath = resolve(values.config);
@@ -195,6 +223,8 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
     ...(values["strict-tool-arguments"] ? { strictToolArguments: true } : {}),
     ...(responsesTools !== undefined ? { responsesTools } : {}),
     ...(values.policy !== undefined ? { policy: parsedPolicy.policy } : {}),
+    ...(values["allow-cross-origin"] ? { allowCrossOrigin: true } : {}),
+    ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
   };
 
   async function main() {

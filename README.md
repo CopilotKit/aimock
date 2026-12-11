@@ -274,7 +274,7 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 
 By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal route (including prefixed aliases such as `/openai/v1/_requests`) accept only local callers. This covers WebSocket upgrades on those control paths:
 
-- A request with an `Origin` header that is not `localhost`, `127.0.0.1` or `[::1]` (any port, `http` or `https`) gets `403`. A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) pass the `Origin` check, but the `Host` check below still applies to them.
+- A request with an `Origin` header that is not a loopback origin gets `403`. Loopback origins are `localhost`, `*.localhost`, `[::1]`, any `127.0.0.0/8` address, IPv4-mapped loopback such as `[::ffff:127.0.0.1]`, and `0.0.0.0`, with any port, `http` or `https`, any case and an optional trailing dot (`localhost.`). A loopback `Origin` is reflected in `Access-Control-Allow-Origin`. Requests without an `Origin` (SDKs, curl, test runners) pass the `Origin` check, but the `Host` check below still applies to them.
 - On every bind address (`127.0.0.1`, `0.0.0.0`, `::`), a `Host` header gets `403` unless its name (port and trailing dot removed, any case) is one that a DNS-rebinding page cannot use:
   - `localhost`, `*.localhost`, `127.0.0.0/8` and `[::1]`;
   - any IPv4 or bracketed IPv6 literal, such as `10.0.0.5` or `[fd00::1]`;
@@ -284,13 +284,13 @@ By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal 
   - a name in `allowedHosts`.
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 
-To accept more `Host` names, such as an Ingress host or a Kubernetes `<service>.<namespace>` name, pass `--allowed-hosts mock.example.com,other.example.org` (`llmock` only; repeatable), set `allowedHosts` (server option, or top-level `aimock.json` field as an array or a comma-separated string), or set `AIMOCK_ALLOWED_HOSTS` (comma-separated). The lists are combined. Entries are exact names, without wildcards; an entry with `*` fails startup. A value that is not a list of host names fails startup. The Helm chart sets `AIMOCK_ALLOWED_HOSTS` to the Service's `<name>.<namespace>` form, plus its `allowedHosts` value.
+To accept more `Host` names, such as an Ingress host or a Kubernetes `<service>.<namespace>` name, pass `--allowed-hosts mock.example.com,other.example.org` (`llmock` or `aimock`; repeatable), set `allowedHosts` (server option, or top-level `aimock.json` field as an array or a comma-separated string), or set `AIMOCK_ALLOWED_HOSTS` (comma-separated). The lists are combined. Entries are exact names, without wildcards; an entry with `*` fails startup. A value that is not a list of host names fails startup. The Helm chart sets `AIMOCK_ALLOWED_HOSTS` to the Service's `<name>.<namespace>` form, plus its `allowedHosts` value.
 
 If you reach the control API through any other DNS name, add that name to `AIMOCK_ALLOWED_HOSTS` or `allowedHosts`. Examples: a public deployment host name (Railway, an Ingress host), a cluster with a custom cluster domain, or a Compose alias that contains a dot.
 
 - Provider endpoints keep `Access-Control-Allow-Origin: *`. Provider WebSocket endpoints (Realtime, Responses WebSocket, Gemini Live, mounts) are unchanged and accept any `Origin` and `Host`.
 
-To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock` only; the `aimock` command has no such flag), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1`.
+To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock` or `aimock`), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`). The env var is read only when `allowCrossOrigin` is not set, so an explicit `false` wins over it. On `aimock` the flag wins over the config; no flag turns the opt-out off. With the opt-out on, the `Host` check is skipped too.
 
 The request journal stores `[REDACTED]` for API-key headers, `Cookie`, `Set-Cookie` and `Proxy-Authorization`, and for the values of `key`, `api_key`, `apikey`, `token`, `access_token`, `auth` and `signature` query parameters in the journaled path. Fixture matching still sees the real values.
 

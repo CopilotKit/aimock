@@ -86,12 +86,34 @@ async function healthy(server: LLMock) {
   expect(body).toContain("PRESERVED");
 }
 
+// An unparseable target may be a control path, so its 400 carries the
+// control CORS headers: a loopback Origin is reflected, a foreign Origin
+// gets no Access-Control-Allow-Origin.
 test.each([
-  { path: "/v1/chat/completions", host: "[", body: "{}", method: "POST" },
-  { path: "//[", host: "localhost", body: undefined, method: "GET" },
+  {
+    path: "/v1/chat/completions",
+    host: "[",
+    body: "{}",
+    method: "POST",
+    origin: "http://localhost:3000",
+  },
+  {
+    path: "//[",
+    host: "localhost",
+    body: undefined,
+    method: "GET",
+    origin: "http://localhost:3000",
+  },
+  {
+    path: "//[",
+    host: "localhost",
+    body: undefined,
+    method: "GET",
+    origin: "https://evil.example",
+  },
 ])(
-  "C25 malformed HTTP request preserves rejection bookkeeping ($path)",
-  async ({ path, host, body, method }) => {
+  "C25 malformed HTTP request preserves rejection bookkeeping ($path, Origin $origin)",
+  async ({ path, host, body, method, origin }) => {
     const server = await start();
     const errors = vi.spyOn(console, "error");
     const debug = vi.spyOn(console, "log");
@@ -101,7 +123,7 @@ test.each([
       false,
       {
         Host: host,
-        Origin: "http://localhost:3000",
+        Origin: origin,
         "X-Request-Id": "cr-a1-invalid-host",
         "Content-Type": "application/json",
       },
@@ -122,13 +144,21 @@ test.each([
     expect(JSON.parse(result.body)).toEqual({
       error: { message: "Invalid request target", type: "invalid_request_error" },
     });
-    expect(result.headers).toMatchObject({
-      "x-request-id": "cr-a1-invalid-host",
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": expect.stringContaining("POST"),
-      "access-control-allow-headers": "*",
-      "access-control-expose-headers": expect.stringContaining("X-Request-Id"),
-    });
+    expect(result.headers["x-request-id"]).toBe("cr-a1-invalid-host");
+    if (origin === "http://localhost:3000") {
+      expect(result.headers).toMatchObject({
+        "access-control-allow-origin": "http://localhost:3000",
+        "access-control-allow-methods": expect.stringContaining("POST"),
+        "access-control-allow-headers": "*",
+        "access-control-expose-headers": expect.stringContaining("X-Request-Id"),
+      });
+    } else {
+      expect(result.headers).not.toHaveProperty("access-control-allow-origin");
+      expect(result.headers).not.toHaveProperty("access-control-allow-methods");
+      expect(result.headers).not.toHaveProperty("access-control-allow-headers");
+      expect(result.headers).not.toHaveProperty("access-control-expose-headers");
+    }
+    expect(result.headers.vary).toBe("Origin");
     expect(journal).toHaveLength(1);
     expect(journal[0]).toMatchObject({
       method,
@@ -136,7 +166,7 @@ test.each([
       body: null,
       headers: {
         host,
-        origin: "http://localhost:3000",
+        origin,
         "x-request-id": "cr-a1-invalid-host",
         "content-type": "application/json",
       },

@@ -1209,6 +1209,8 @@ export class MCPMock implements Mountable {
 
 // @public (undocumented)
 export interface MCPMockOptions {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     // (undocumented)
     host?: string;
     // (undocumented)

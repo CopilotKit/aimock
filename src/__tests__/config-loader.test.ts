@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import * as http from "node:http";
 import { join } from "node:path";
 import { loadConfig, startFromConfig } from "../config-loader.js";
-import type { AimockConfig } from "../config-loader.js";
+import type { AimockConfig, StartFromConfigOverrides } from "../config-loader.js";
 import type { RecordedTimings } from "../types.js";
 import { Logger } from "../logger.js";
 import * as llmockModule from "../llmock.js";
@@ -77,6 +77,21 @@ async function streamChunkCount(url: string): Promise<number> {
     .filter((frame) => frame.startsWith("data: ") && !frame.includes("[DONE]")).length;
 }
 
+/**
+ * Clears the env vars that change who may call the server, for one describe
+ * block, and restores them after each test. The shell may export them:
+ * AIMOCK_ALLOW_CROSS_ORIGIN=1 turns every expected 403 into a 200.
+ */
+function isolateAccessEnv(): void {
+  beforeEach(() => {
+    vi.stubEnv("AIMOCK_ALLOW_CROSS_ORIGIN", undefined);
+    vi.stubEnv("AIMOCK_ALLOWED_HOSTS", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+}
+
 describe("loadConfig", () => {
   let tmpDir: string;
 
@@ -109,6 +124,7 @@ describe("loadConfig", () => {
 });
 
 describe("startFromConfig: allowCrossOrigin must be a boolean", () => {
+  isolateAccessEnv();
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -144,9 +160,23 @@ describe("startFromConfig: allowCrossOrigin must be a boolean", () => {
     expect(await journalStatus({})).toBe(403);
     expect(await journalStatus({ allowCrossOrigin: true })).toBe(200);
   });
+
+  it("lets the --allow-cross-origin override turn the opt-out on over config false", async () => {
+    const { llmock, url } = await startFromConfig(
+      { allowCrossOrigin: false },
+      { allowCrossOrigin: true },
+    );
+    cleanups.push(() => llmock.stop());
+    const res = await fetch(`${url}/__aimock/journal`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    await res.text();
+    expect(res.status).toBe(200);
+  });
 });
 
 describe("startFromConfig: allowedHosts", () => {
+  isolateAccessEnv();
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -174,6 +204,40 @@ describe("startFromConfig: allowedHosts", () => {
       cleanups.push(() => llmock.stop());
       expect(await journalStatus(url, "mock.example.com:4010")).toBe(200);
       expect(await journalStatus(url, "rebind.attacker.example")).toBe(403);
+    }
+  });
+
+  it("adds the --allowed-hosts override to config allowedHosts", async () => {
+    const { llmock, url } = await startFromConfig(
+      { host: "0.0.0.0", allowedHosts: ["config.example.com"] },
+      { allowedHosts: ["flag.example.com"] },
+    );
+    cleanups.push(() => llmock.stop());
+    expect(await journalStatus(url, "config.example.com")).toBe(200);
+    expect(await journalStatus(url, "flag.example.com")).toBe(200);
+    expect(await journalStatus(url, "rebind.attacker.example")).toBe(403);
+  });
+
+  it("applies the --allowed-hosts override when the config has no allowedHosts", async () => {
+    const { llmock, url } = await startFromConfig(
+      { host: "0.0.0.0" },
+      { allowedHosts: ["flag.example.com"] },
+    );
+    cleanups.push(() => llmock.stop());
+    expect(await journalStatus(url, "flag.example.com")).toBe(200);
+    expect(await journalStatus(url, "rebind.attacker.example")).toBe(403);
+  });
+
+  it("rejects an override that is not an array of strings, naming the field", async () => {
+    // A string was spread into single characters: "abc" started a server that
+    // accepted the Hosts "a", "b" and "c", and "mock.example.com" failed with
+    // "invalid host name \".\"".
+    for (const value of ["abc", "mock.example.com", 1, null, {}, [1]]) {
+      const overrides = { allowedHosts: value } as unknown as StartFromConfigOverrides;
+      await expect(startFromConfig({}, overrides), JSON.stringify(value)).rejects.toMatchObject({
+        name: "TypeError",
+        message: `overrides.allowedHosts must be an array of host names, got ${JSON.stringify(value)}.`,
+      });
     }
   });
 

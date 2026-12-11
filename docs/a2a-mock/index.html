@@ -241,6 +241,29 @@ a2a.releaseStream(held.id, { all: <span class="kw">true</span> });</code></pre>
           <code>reset()</code> and <code>stop()</code> abort only its own held streams.
         </p>
         <p>
+          <strong>Local-only.</strong> The standalone <code>A2AMock</code> applies the same
+          <a href="/control-api#local-only">local-only access</a> rules as LLMock to
+          <code>/__aimock</code> and every <code>/__aimock/*</code> path, such as the
+          <code>/__aimock/streams</code> routes: a non-loopback <code>Origin</code> or a public
+          <code>Host</code> name gets <code>403</code>. Loopback origins include
+          <code>*.localhost</code>, <code>localhost.</code> and <code>[::ffff:127.0.0.1]</code>, and
+          <code>::1</code> is accepted in <code>allowedHosts</code>. A request that passes gets the
+          same control CORS headers as on LLMock: a loopback <code>Origin</code> is reflected in
+          <code>Access-Control-Allow-Origin</code> (with <code>Vary: Origin</code>), and an
+          <code>OPTIONS</code> preflight gets <code>204</code>.
+        </p>
+        <p>
+          To widen the rules, pass <code>allowCrossOrigin: true</code> (any web origin and any
+          <code>Host</code>; the response then has <code>Access-Control-Allow-Origin: *</code>) or
+          <code>allowedHosts</code> (extra <code>Host</code> names) to the constructor. Or set
+          <code>AIMOCK_ALLOW_CROSS_ORIGIN</code> to <code>1</code> or <code>true</code> (read only
+          when the <code>allowCrossOrigin</code> option is absent, so an explicit
+          <code>false</code> wins), or <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated).
+          <code>start()</code> rejects a non-boolean <code>allowCrossOrigin</code> and an invalid
+          <code>allowedHosts</code> or <code>AIMOCK_ALLOWED_HOSTS</code> entry; a failed
+          <code>start()</code> changes no state.
+        </p>
+        <p>
           In a config file, set <code>hold</code> on <code>streamingTasks[]</code> entries and on
           conversation turns:
         </p>

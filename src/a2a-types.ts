@@ -3,6 +3,21 @@ import type { FixtureHold } from "./types.js";
 export interface A2AMockOptions {
   port?: number;
   host?: string;
+  /**
+   * Let any web origin and any Host use the standalone server's
+   * `/__aimock/*` paths, such as the `/__aimock/streams` routes (default:
+   * false). When off, they get the same local-only Origin and Host checks
+   * as LLMock's control API (see `MockServerOptions.allowCrossOrigin`).
+   * When omitted, `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`) turns it on.
+   */
+  allowCrossOrigin?: boolean;
+  /**
+   * Extra `Host` names the standalone server's `/__aimock/*` paths
+   * accept (see `MockServerOptions.allowedHosts`). `AIMOCK_ALLOWED_HOSTS`
+   * adds more. A value other than an array of host names makes `start()`
+   * reject.
+   */
+  allowedHosts?: string[];
 }
 
 export interface A2AAgentDefinition {
