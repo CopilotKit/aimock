@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import http from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type ServerInstance } from "../../server.js";
@@ -26,12 +27,87 @@ import { emitLiveObservation, type ObservedResponse } from "./live-observations.
 import { nativeResponseDiffs } from "./sdk-shapes.js";
 
 let nativeAuthServer: GoldenServer;
+// Live Developer API body for a request with no API key (captured 2026-12-10).
 const nativeAuthExpected: ObservedResponse = {
+  status: 403,
+  body: {
+    error: {
+      code: 403,
+      message: "Permission denied on the service.",
+      status: "PERMISSION_DENIED",
+      details: [
+        {
+          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          reason: "ACCESS_DENIED",
+          domain: "googleapis.com",
+          metadata: { service: "generativelanguage.googleapis.com" },
+        },
+        {
+          "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+          locale: "en-US",
+          message: "Permission denied on the service.",
+        },
+      ],
+    },
+  },
+};
+// Google's gateway answers the same no-key request with one of two 403 bodies.
+// Live runs have returned each for the same countTokens request since
+// 2026-11-09, and generateContent returns the same body as countTokens.
+// aimock serves only `permissionDenied`. The vendor comparison accepts either
+// exact body as Google's answer, and still requires aimock's exact body.
+const googleNoKeyVariants: Record<string, ObservedResponse> = {
+  permissionDenied: nativeAuthExpected,
+  unregisteredCallers: {
+    status: 403,
+    body: {
+      error: {
+        code: 403,
+        message:
+          "Method doesn't allow unregistered callers (callers without established identity). Please use API Key or other form of API consumer identity to call this API.",
+        status: "PERMISSION_DENIED",
+      },
+    },
+  },
+};
+/** The value at a diff path in a response: "status", "body", or a body path. */
+function observedAt(response: ObservedResponse, path: string): unknown {
+  if (path === "status") return response.status;
+  if (path === "body" || path === "(root)") return response.body;
+  let value: unknown = response.body;
+  for (const segment of path.split(".")) {
+    const key = segment.replace(/\[\]$/, "");
+    value =
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+    if (segment.endsWith("[]")) value = Array.isArray(value) ? value[0] : undefined;
+  }
+  return value;
+}
+/**
+ * Compare aimock with Google's no-key answer. A documented gateway variant
+ * means Google behaves as aimock models it, so aimock must return its exact
+ * no-key body. Any other vendor body (a new message, a 401 status) is
+ * compared exactly and fails. The "real" column always shows what Google
+ * actually returned, not the modeled body.
+ */
+function geminiVendorAuthDiffs(vendor: ObservedResponse, actual: ObservedResponse) {
+  const variant = Object.keys(googleNoKeyVariants).find((name) =>
+    isDeepStrictEqual(vendor, googleNoKeyVariants[name]),
+  );
+  const diffs = nativeResponseDiffs(variant ? nativeAuthExpected : vendor, actual, true).map(
+    (diff) => ({ ...diff, real: JSON.stringify(observedAt(vendor, diff.path)) ?? "<absent>" }),
+  );
+  return { variant, diffs };
+}
+// Vertex paths keep the 401 UNAUTHENTICATED inbound auth body.
+const nativeVertexAuthExpected: ObservedResponse = {
   status: 401,
   body: { error: { code: 401, message: "Invalid API key", status: "UNAUTHENTICATED" } },
 };
 beforeAll(async () => {
-  // Native 401 bodies are opt-in; the drift gate compares the native contract.
+  // Native auth bodies are opt-in; the drift gate compares the native contract.
   nativeAuthServer = await startGoldenServer([], {
     auth: { apiKeys: ["local-native-auth"] },
     policy: { authErrors: "native" },
@@ -58,17 +134,28 @@ describe("native provider Gemini auth local contracts", () => {
       : path.endsWith("countTokens")
         ? "local:gemini-count-auth"
         : "local:gemini-auth";
-    emitLiveObservation({
-      surface: "gemini-native-auth",
-      caseId,
-      expected: nativeAuthExpected,
-      actual,
-    });
-    const diffs = nativeResponseDiffs(nativeAuthExpected, actual, true);
+    const expected = path.startsWith("/v1/projects")
+      ? nativeVertexAuthExpected
+      : nativeAuthExpected;
+    emitLiveObservation({ surface: "gemini-native-auth", caseId, expected, actual });
+    const diffs = nativeResponseDiffs(expected, actual, true);
     expect(
       diffs,
       formatDriftReport(`Gemini local auth ${path}`, diffs, "gemini-native-auth"),
     ).toEqual([]);
+  });
+  it("vendor comparison reports the body Google returned, not the modeled one", () => {
+    const vendor = googleNoKeyVariants.unregisteredCallers;
+    const drifted = structuredClone(nativeAuthExpected);
+    (drifted.body as { error: { message: string } }).error.message = "drifted";
+    const { variant, diffs } = geminiVendorAuthDiffs(vendor, drifted);
+    expect(variant).toBe("unregisteredCallers");
+    const body = diffs.find((diff) => diff.path === "body");
+    expect(body?.real).toBe(JSON.stringify(vendor.body));
+    expect(body?.expected).toBe(JSON.stringify(nativeAuthExpected.body));
+    expect(body?.mock).toBe(JSON.stringify(drifted.body));
+    // aimock's exact modeled body still passes against either variant.
+    expect(geminiVendorAuthDiffs(vendor, nativeAuthExpected).diffs).toEqual([]);
   });
 });
 describe.skipIf(process.env.AIMOCK_NATIVE_PROVIDER_DRIFT !== "1")(
@@ -115,14 +202,11 @@ describe.skipIf(process.env.AIMOCK_NATIVE_PROVIDER_DRIFT !== "1")(
       const { expected, actual } = await receive();
       if ([429].includes(expected.status) || expected.status >= 500)
         context.skip("Comparison UNAVAILABLE: rate/service error; vendor conformance unverified");
-      // Configured inbound mock authentication is not Google's API-key gateway.
-      // Preserve the vendor body/status without treating intentional dialect
-      // differences as a production fix mandate.
-      const diffs = nativeResponseDiffs(expected, actual);
+      const { variant, diffs } = geminiVendorAuthDiffs(expected, actual);
       expect(
         diffs,
         formatDriftReport(
-          "Gemini vendor auth (inbound policy divergence)",
+          `Gemini vendor no-key 403 (Google variant: ${variant ?? "undocumented"})`,
           diffs,
           "gemini-native-auth",
         ),

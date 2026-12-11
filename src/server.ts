@@ -127,7 +127,11 @@ import { DEFAULT_TEST_ID } from "./constants.js";
 import { collect, idsFor } from "./response/catalog/collect.js";
 import { anthropicPage } from "./response/catalog/anthropic-page.js";
 import { geminiPage } from "./response/catalog/gemini-page.js";
-import { isAnthropicModelRequest, missingRequiredHeader } from "./response/profiles.js";
+import {
+  isAnthropicModelRequest,
+  isGeminiDeveloperApiPath,
+  missingRequiredHeader,
+} from "./response/profiles.js";
 import {
   coreModelIds,
   renderOpenAIModel,
@@ -378,6 +382,7 @@ import { proxyAndRecord } from "./recorder.js";
 import {
   resolveInboundAuth,
   markAuthenticatedRequest,
+  googleApiKeyRejectionReason,
   validateRequestApiKey,
   writeApiKeyHttpRejection,
   writeApiKeyUpgradeRejection,
@@ -3905,13 +3910,25 @@ async function startServer(
       req.method === "GET" &&
       (pathname === HEALTH_PATH || pathname === READY_PATH || pathname === METRICS_PATH);
     if (!isPublicProbe) {
-      if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
+      // Only validateRequestApiKey decides accept or reject. The auth error
+      // policy changes the rejection body, never whether a request passes.
+      const authResult = validateRequestApiKey(req, resolvedAuth.policy);
+      if (!authResult.ok) {
+        // The request is not authenticated: resolve the policy, but do not
+        // write caller-controlled X-AIMock-Policy text to the log.
+        const authErrors = resolvePolicy(defaults, req.headers, () => {}).authErrors;
+        // Native Gemini Developer API bodies follow the headers Google reads as credentials.
+        const reason =
+          authErrors === "native" && isGeminiDeveloperApiPath(pathname)
+            ? googleApiKeyRejectionReason(req, resolvedAuth.policy)
+            : authResult.reason;
         writeApiKeyHttpRejection(
           res,
           // A control request keeps the control CORS headers, never `*`.
           controlSurface ? (r) => setControlCorsHeaders(req, r, localAccess) : setCorsHeaders,
           pathname,
-          resolvePolicy(defaults, req.headers).authErrors,
+          authErrors,
+          reason,
         );
         return;
       }

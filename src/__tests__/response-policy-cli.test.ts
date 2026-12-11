@@ -274,20 +274,23 @@ describe.each(binaries)("built %s policy", (binary) => {
       {
         path: "/v1/messages/count_tokens",
         native:
-          '{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"}}',
+          '{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"},"request_id":"req_<#0>"}',
       },
       {
         path: "/v1beta/models/gemini-test:countTokens",
-        native: '{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}',
+        key: "x-goog-api-key",
+        status: 400,
+        native:
+          '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}},{"@type":"type.googleapis.com/google.rpc.LocalizedMessage","locale":"en-US","message":"API key not valid. Please pass a valid API key."}]}}',
       },
     ];
-    for (const { path, native } of cases) {
-      const init = { method: "POST", headers: { "x-api-key": "bad" }, body: "{}" };
+    for (const { path, native, key = "x-api-key", status = 401 } of cases) {
+      const init = { method: "POST", headers: { [key]: "bad" }, body: "{}" };
       const byDefault = await captureHttp(legacyUrl + path, init);
       expect(byDefault.status).toBe(401);
       expect(byDefault.body).toBe(legacy);
       const optedIn = await captureHttp(nativeUrl + path, init);
-      expect(optedIn.status).toBe(401);
+      expect(optedIn.status).toBe(status);
       expect(optedIn.body).toBe(native);
     }
   });

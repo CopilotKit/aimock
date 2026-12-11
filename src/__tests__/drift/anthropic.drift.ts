@@ -7,12 +7,19 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import type { Message, RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 import { LLMock } from "../../llmock.js";
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import type { ServerInstance } from "../../server.js";
-import { extractShape, triangulate, compareSSESequences, formatDriftReport } from "./schema.js";
+import {
+  extractShape,
+  triangulate,
+  compareSSESequences,
+  formatDriftReport,
+  type ShapeDiff,
+} from "./schema.js";
 import {
   anthropicMessageShape,
   anthropicMessageToolCallShape,
@@ -32,13 +39,13 @@ import {
 } from "./providers.js";
 import { httpPost, parseTypedSSE, startDriftServer, stopDriftServer } from "./helpers.js";
 import { startGoldenServer, type GoldenServer } from "../golden/harness.js";
-import { emitLiveObservation, type ObservedResponse } from "./live-observations.js";
+import {
+  emitLiveObservation,
+  parseLiveObservation,
+  type ObservedResponse,
+} from "./live-observations.js";
 import { nativeResponseDiffs } from "./sdk-shapes.js";
 
-const nativeAuthExpected: ObservedResponse = {
-  status: 401,
-  body: { type: "error", error: { type: "authentication_error", message: "Invalid API key" } },
-};
 // F4B observes the default permissive version behavior; F5 owns enforcement.
 const nativeCountRequest = {
   model: "claude-sonnet-4-6",
@@ -58,6 +65,39 @@ const nativeVersionExpected: ObservedResponse = {
     request_id: "req_f6b_required_version",
   },
 };
+/**
+ * Record the local auth receipt, then check it. The receipt is written first
+ * so a missing or malformed request-id header still reaches the drift gate as
+ * a specific mismatch, not as a missing receipt.
+ */
+async function checkLocalAnthropicAuth(path: string, response: Response): Promise<void> {
+  const actual: ObservedResponse = { status: response.status, body: await response.json() };
+  // The live body carries a fresh request id; check its form, then compare exactly.
+  const requestId = response.headers.get("request-id") ?? "";
+  const expected: ObservedResponse = {
+    status: 401,
+    body: {
+      type: "error",
+      error: { type: "authentication_error", message: "Invalid API key" },
+      request_id: requestId,
+    },
+  };
+  emitLiveObservation({
+    surface: "anthropic-native-errors",
+    caseId: path.endsWith("count_tokens") ? "local:anthropic-count-auth" : "local:anthropic-auth",
+    expected,
+    actual,
+  });
+  expect(
+    requestId,
+    `Anthropic local auth ${path}: request-id header is missing or malformed`,
+  ).toMatch(/^req_[A-Za-z0-9]{24}$/);
+  const diffs = nativeResponseDiffs(expected, actual, true);
+  expect(
+    diffs,
+    formatDriftReport(`Anthropic local auth ${path}`, diffs, "anthropic-native-errors"),
+  ).toEqual([]);
+}
 const nativeVersionRequest = (path: string) =>
   path === "/v1/messages" ? { ...nativeCountRequest, max_tokens: 1 } : nativeCountRequest;
 beforeAll(async () => {
@@ -83,18 +123,90 @@ describe("native provider Anthropic auth and missing-version local contracts", (
       headers: { "content-type": "application/json" },
       body: JSON.stringify(nativeCountRequest),
     });
-    const actual: ObservedResponse = { status: response.status, body: await response.json() };
-    emitLiveObservation({
-      surface: "anthropic-native-errors",
-      caseId: path.endsWith("count_tokens") ? "local:anthropic-count-auth" : "local:anthropic-auth",
-      expected: nativeAuthExpected,
-      actual,
+    await checkLocalAnthropicAuth(path, response);
+  });
+  it("local auth writes its receipt before failing on a missing request-id header", async () => {
+    const body = {
+      type: "error",
+      error: { type: "authentication_error", message: "Invalid API key" },
+      request_id: "req_sanitizedLocalAuthId0001",
+    };
+    const logged: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => logged.push(String(line)));
+    try {
+      const response = new Response(JSON.stringify(body), { status: 401 });
+      await expect(checkLocalAnthropicAuth("/v1/messages/count_tokens", response)).rejects.toThrow(
+        /request-id header is missing or malformed/,
+      );
+    } finally {
+      log.mockRestore();
+    }
+    const receipts = logged.flatMap((line) => parseLiveObservation(line) ?? []);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      caseId: "local:anthropic-count-auth",
+      matched: false,
+      expected: { body: { request_id: "" } },
+      actual: { status: 401, body },
     });
-    const diffs = nativeResponseDiffs(nativeAuthExpected, actual, true);
+  });
+  it("documented missing-version divergence compares each side to its own contract", () => {
+    // Nightly vendor observation (request id redacted) and the permissive mock answer.
+    const vendor: ObservedResponse = {
+      status: 400,
+      body: {
+        type: "error",
+        error: { type: "invalid_request_error", message: "anthropic-version: header is required" },
+        request_id: "req_redacted",
+      },
+    };
+    const mock: ObservedResponse = { status: 200, body: { input_tokens: 1 } };
+    // Same rule as the nightly comparison: any diff is drift.
+    const diffs = missingVersionDivergenceDiffs(vendor, mock);
     expect(
       diffs,
-      formatDriftReport(`Anthropic local auth ${path}`, diffs, "anthropic-native-errors"),
+      formatDriftReport("Anthropic missing-version divergence", diffs, "anthropic-native-errors"),
     ).toEqual([]);
+    // A vendor without a request id still matches the documented contract.
+    const vendorBodyWithoutId = withoutStringRequestId(vendor.body);
+    expect(vendorBodyWithoutId).not.toHaveProperty("request_id");
+    expect(missingVersionDivergenceDiffs({ ...vendor, body: vendorBodyWithoutId }, mock)).toEqual(
+      [],
+    );
+    const paths = (vendorSide: ObservedResponse, mockSide: ObservedResponse) =>
+      missingVersionDivergenceDiffs(vendorSide, mockSide).map((d) => d.path);
+    // A changed vendor message is vendor drift, reported in the real column.
+    const vendorMessage: ObservedResponse = {
+      ...vendor,
+      body: {
+        type: "error",
+        error: { type: "invalid_request_error", message: "anthropic-version header missing" },
+        request_id: "req_redacted",
+      },
+    };
+    const messageDiffs = missingVersionDivergenceDiffs(vendorMessage, mock);
+    expect(messageDiffs).toEqual([
+      {
+        path: "vendor.body",
+        severity: "critical",
+        issue: "Vendor response differs from documented missing-version contract",
+        expected: JSON.stringify(vendorBodyWithoutId),
+        real: JSON.stringify({
+          type: "error",
+          error: { type: "invalid_request_error", message: "anthropic-version header missing" },
+        }),
+        mock: "<not compared: vendor-side check>",
+      },
+    ]);
+    // A vendor that stops rejecting is vendor drift; a mock that starts rejecting is aimock drift.
+    expect(paths(mock, mock)).toContain("vendor.status");
+    expect(paths(mock, mock).every((p) => p.startsWith("vendor."))).toBe(true);
+    expect(paths(vendor, vendor)).toContain("mock.status");
+    expect(paths(vendor, vendor).every((p) => p.startsWith("mock."))).toBe(true);
+    // Both sides changed: every reported path is unique.
+    const both = paths(mock, vendor);
+    expect(both).toEqual(expect.arrayContaining(["vendor.status", "mock.status"]));
+    expect(new Set(both).size).toBe(both.length);
   });
   it("local missing-version count remains permissive", async () => {
     const response = await fetch(`${nativeAuthServer.url}/v1/messages/count_tokens`, {
@@ -149,6 +261,65 @@ describe("native provider Anthropic auth and missing-version local contracts", (
   });
 });
 
+// KNOWN DIVERGENCE: without anthropic-version the live API answers 400
+// invalid_request_error, while aimock's default policy accepts the request
+// (requiredHeaders: "enforce" opts into the vendor answer). The vendor leg is
+// therefore not diffed against the mock. It checks each side against its own
+// documented contract: real drift is the vendor changing its answer, or the
+// aimock default no longer being permissive. Each side reports at most a
+// "<side>.status" and a "<side>.body" diff, so paths stay unique, and the
+// observed value goes in the column of the side that produced it.
+const permissiveMissingVersionExpected: ObservedResponse = {
+  status: 200,
+  body: { input_tokens: 1 },
+};
+// The vendor sends a fresh request id (or none); the rest of its body is exact.
+function withoutStringRequestId(body: ObservedResponse["body"]): ObservedResponse["body"] {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  if (typeof body.request_id !== "string") return body;
+  return Object.fromEntries(Object.entries(body).filter(([key]) => key !== "request_id"));
+}
+function missingVersionSideDiffs(
+  side: "vendor" | "mock",
+  documented: ObservedResponse,
+  observed: ObservedResponse,
+): ShapeDiff[] {
+  const issue =
+    side === "vendor"
+      ? "Vendor response differs from documented missing-version contract"
+      : "aimock default differs from documented permissive missing-version contract";
+  const values: [string, unknown, unknown][] = [
+    ["status", documented.status, observed.status],
+    ["body", documented.body, observed.body],
+  ];
+  return values
+    .filter(([, want, got]) => !isDeepStrictEqual(want, got))
+    .map(([field, want, got]) => ({
+      path: `${side}.${field}`,
+      severity: "critical" as const,
+      issue,
+      expected: JSON.stringify(want),
+      real: side === "vendor" ? JSON.stringify(got) : "<not compared: aimock-side check>",
+      mock: side === "mock" ? JSON.stringify(got) : "<not compared: vendor-side check>",
+    }));
+}
+function missingVersionDivergenceDiffs(
+  vendor: ObservedResponse,
+  mock: ObservedResponse,
+): ShapeDiff[] {
+  const documentedVendor: ObservedResponse = {
+    status: nativeVersionExpected.status,
+    body: withoutStringRequestId(nativeVersionExpected.body),
+  };
+  return [
+    ...missingVersionSideDiffs("vendor", documentedVendor, {
+      status: vendor.status,
+      body: withoutStringRequestId(vendor.body),
+    }),
+    ...missingVersionSideDiffs("mock", permissiveMissingVersionExpected, mock),
+  ];
+}
+
 // Official errors docs establish 401/authentication_error. Missing-version
 // exact body is measured only by this explicit, bounded vendor leg.
 function registerNativeAnthropicObservation(
@@ -156,6 +327,10 @@ function registerNativeAnthropicObservation(
   caseId: string,
   unavailable: readonly number[],
   capture: () => Promise<{ expected: ObservedResponse; actual: ObservedResponse }>,
+  compare: (expected: ObservedResponse, actual: ObservedResponse) => ShapeDiff[] = (
+    expected,
+    actual,
+  ) => nativeResponseDiffs(expected, actual),
 ) {
   let captured: ReturnType<typeof capture> | undefined;
   const receive = () => (captured ??= capture());
@@ -168,7 +343,7 @@ function registerNativeAnthropicObservation(
       context.skip(
         "Comparison UNAVAILABLE: access/rate/service error; vendor conformance unverified",
       );
-    const diffs = nativeResponseDiffs(expected, actual);
+    const diffs = compare(expected, actual);
     expect(diffs, formatDriftReport(id, diffs, "anthropic-native-errors")).toEqual([]);
   });
 }
@@ -233,6 +408,7 @@ describe.skipIf(process.env.AIMOCK_NATIVE_PROVIDER_DRIFT !== "1")(
             // divergence. Keep it visible in both channels without claiming equivalence.
             return { expected, actual };
           },
+          missingVersionDivergenceDiffs,
         );
       },
     );

@@ -209,26 +209,44 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
         <p>
           To get the provider-native body instead, set <code>policy.authErrors</code> to
           <code>"native"</code>, pass <code>--policy authErrors=native</code>, or send the request
-          header <code>X-AIMock-Policy: authErrors=native</code>. Gemini and Vertex Google HTTP
-          paths then return:
+          header <code>X-AIMock-Policy: authErrors=native</code>. Gemini Developer API paths under
+          <code>/v1beta/</code> (except <code>/v1beta/openai/</code>) then return Google-shaped
+          bodies. The setting changes only the body, never whether a request is accepted: every
+          supported key header is checked as usual. The no-key and wrong-key bodies match live
+          captures. To pick the body, aimock reads only <code>x-goog-api-key</code> as an API key
+          and <code>Authorization: Bearer</code> as an OAuth token, as Google does. A rejected
+          request with neither credential gets HTTP 403. Other key headers,
+          <code>Authorization: Key</code>, and a Bearer header with no token count as no credential
+          (for example, a wrong key only in <code>x-api-key</code>):
         </p>
         <div class="code-block">
           <div class="code-block-header">
-            Native inbound rejection <span class="lang-tag">json</span>
+            Native inbound rejection, no key <span class="lang-tag">json</span>
           </div>
-          <pre><code>{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}</code></pre>
+          <pre><code>{"error":{"code":403,"message":"Permission denied on the service.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_DENIED","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}},{"@type":"type.googleapis.com/google.rpc.LocalizedMessage","locale":"en-US","message":"Permission denied on the service."}]}}</code></pre>
         </div>
         <p>
-          The native body uses the numeric <code>error.code: 401</code> and
-          <code>error.status: "UNAUTHENTICATED"</code> in place of the string
-          <code>error.code: "invalid_api_key"</code>. With the native policy, check HTTP 401 or the
-          status string.
-        </p>
-        <p>
-          A live unauthenticated Gemini count probe returned 403 <code>PERMISSION_DENIED</code>
-          for an unregistered caller. The native aimock body intentionally keeps 401
-          <code>UNAUTHENTICATED</code> for configured inbound authentication. These policies differ.
-          WebSocket authentication always returns the default body.
+          A request with a wrong <code>Authorization: Bearer</code> token gets HTTP 401 with
+          <code>error.status: "UNAUTHENTICATED"</code> and the ErrorInfo reason
+          <code>CREDENTIALS_MISSING</code>. The ErrorInfo carries the RPC method only on
+          <code>/v1beta/models</code> and <code>/v1beta/models/{id}:{action}</code> paths, where the
+          body matches live captures. Other paths omit the method. A request with a wrong or
+          malformed <code>x-goog-api-key</code> (and no wrong Bearer token) gets HTTP 400. The body
+          has <code>error.status: "INVALID_ARGUMENT"</code>, the message
+          <code>API key not valid. Please pass a valid API key.</code>, and the ErrorInfo reason
+          <code>API_KEY_INVALID</code>. A request with credentials that resolve to two different
+          keys also gets HTTP 400 with <code>error.status: "INVALID_ARGUMENT"</code>, but with an
+          aimock-written message (not a live Google string) and no ErrorInfo, because neither key is
+          invalid. Google ignores other headers, so it would accept a valid Google credential next
+          to a wrong key in another header. aimock still rejects that request and picks a body. A
+          wrong <code>x-api-key</code>, <code>api-key</code>, or <code>xi-api-key</code> gets HTTP
+          400 <code>API_KEY_INVALID</code>. Otherwise, a wrong <code>Authorization</code> header
+          that is not a Bearer token (for example <code>Key</code>, <code>Basic</code>, or a Bearer
+          header with no token) gets HTTP 401 <code>UNAUTHENTICATED</code>. Otherwise, the other
+          header holds a different valid key and gets the two-keys HTTP 400. Vertex and
+          <code>/v1beta/openai/</code> paths return HTTP 401 with
+          <code>{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}</code
+          >. WebSocket authentication always returns the default body.
         </p>
 
         <h2>Unit Test: Streaming Text</h2>

@@ -216,7 +216,7 @@ curl 'http://localhost:4010/v1/models/claude-test' \
           <div class="code-block-header">
             Native inbound rejection <span class="lang-tag">json</span>
           </div>
-          <pre><code>{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"}}</code></pre>
+          <pre><code>{"type":"error","error":{"type":"authentication_error","message":"Invalid API key"},"request_id":"req_..."}</code></pre>
         </div>
         <p>
           The native body omits <code>error.code</code>. With the native policy, check HTTP 401 or
@@ -227,10 +227,10 @@ curl 'http://localhost:4010/v1/models/claude-test' \
           headers and the native policy. WebSocket authentication also always returns it.
         </p>
         <p>
-          A live unauthenticated count probe returned Anthropic 401 with
-          <code>"x-api-key header is required"</code> and a body <code>request_id</code>. aimock
-          native bodies retain <code>"Invalid API key"</code> and omit that body field. The response
-          header does not make these bodies identical.
+          As in the live API, the body <code>request_id</code> has the same value as the
+          <code>request-id</code> response header. The live API varies the message (for example
+          <code>"x-api-key header is required"</code>). aimock always uses
+          <code>"Invalid API key"</code>.
         </p>
         <p>
           Missing <code>anthropic-version</code> remains accepted by default, including with strict

@@ -1189,7 +1189,7 @@ jobs:
             return JSON.stringify([diff.severity, diff.issue, diff.path, diff.expected, diff.real, diff.mock]);
           };
           const classifyNative = (reportPath: string, observationPath: string, evidenceDir: string,
-              options: { allowLegacyCursorPolicy?: boolean } = {}) => {
+              options: { allowLegacyBasePolicy?: boolean } = {}) => {
             const report = object(read(reportPath));
             const artifact = object(read(observationPath));
             if (typeof report.generatedAt !== "string" || report.generatedAt !== artifact.generatedAt || !Array.isArray(artifact.observations) || !Array.isArray(report.entries))
@@ -1230,13 +1230,19 @@ jobs:
             if (row.actual.status !== 200 || !isDeepStrictEqual(row.actual.body, { input_tokens: 1 })) throw new Error("Unexpected default-policy response");
             const entries = report.entries.map(object);
             const intentional = entries.filter((entry) => entry.provider === "Anthropic native authentication and version" && entry.scenario === "intentional default divergence");
-            if (intentional.length !== 1 || intentional[0].builderFile !== "src/response/errors.ts" ||
-                !isDeepStrictEqual(intentional[0].builderFunctions, ["renderError"]) || !Array.isArray(intentional[0].diffs)) throw new Error("Missing/ambiguous intentional native report entry");
-            const expectedDiffs = nativeResponseDiffs(row.expected, row.actual).map(normalizeDiff).sort();
-            if (!isDeepStrictEqual(intentional[0].diffs.map(normalizeDiff).sort(), expectedDiffs)) throw new Error("Intentional entry does not match complete received diffs");
             const defaultAssertions = drift.assertions.map(object).filter((value) => value.title === "Anthropic vendor missing-version (intentional default divergence) comparison");
-            if (defaultAssertions.length !== 1 || defaultAssertions[0].status !== "failed") throw new Error("Intentional comparison invocation mismatch");
-            const validatedEntries = [intentional[0]];
+            const validatedEntries: Record<string, unknown>[] = [];
+            // Each side now matches its own documented contract, so the comparison
+            // passes and emits no entry. Only cached BASE receipts may still carry
+            // the old failing comparison and its intentional-divergence entry.
+            if (options.allowLegacyBasePolicy === true && intentional.length === 1 && defaultAssertions.length === 1 && defaultAssertions[0].status === "failed") {
+              if (intentional[0].builderFile !== "src/response/errors.ts" ||
+                  !isDeepStrictEqual(intentional[0].builderFunctions, ["renderError"]) || !Array.isArray(intentional[0].diffs)) throw new Error("Missing/ambiguous intentional native report entry");
+              const expectedDiffs = nativeResponseDiffs(row.expected, row.actual).map(normalizeDiff).sort();
+              if (!isDeepStrictEqual(intentional[0].diffs.map(normalizeDiff).sort(), expectedDiffs)) throw new Error("Intentional entry does not match complete received diffs");
+              validatedEntries.push(intentional[0]);
+            } else if (intentional.length !== 0 || defaultAssertions.length !== 1 || defaultAssertions[0].status !== "passed")
+              throw new Error("Intentional comparison invocation mismatch");
             const policyAssertions = drift.assertions.map(object);
             const assertion = (title: string, status: "passed" | "failed", ancestor: string) => {
               const matches = policyAssertions.filter((value) => value.title === title &&
@@ -1272,15 +1278,41 @@ jobs:
                 throw new Error(`Retained-policy entry differs from complete received diffs: ${scenario}`);
               validatedEntries.push(matches[0]);
             };
-            // Approved exact inbound auth contracts intentionally differ from vendor gateways.
+            // Native auth bodies now carry a fresh request_id, so the vendor
+            // comparison passes and emits no entry. Only cached BASE receipts may
+            // retain the old body without request_id and its failing comparison.
             const auth = receipt("vendor:anthropic-auth", "anthropic-native-errors");
             anthropicError(auth.expected, 401, "authentication_error", "x-api-key header is required");
-            const anthropicLocal = { status: 401, body: { type: "error", error: { type: "authentication_error", message: "Invalid API key" } } };
+            const anthropicCountAuth = receipt("local:anthropic-count-auth", "anthropic-native-errors");
+            const legacyAnthropicAuth = options.allowLegacyBasePolicy === true &&
+              !("request_id" in object(anthropicCountAuth.actual.body));
             assertion("Anthropic vendor auth received status/body (evidence only)", "passed", "native provider Anthropic vendor errors");
-            assertion("Anthropic vendor auth comparison", "failed", "native provider Anthropic vendor errors");
-            localContract("local:anthropic-count-auth", "anthropic-native-errors", "local auth /v1/messages/count_tokens",
-              "native provider Anthropic auth and missing-version local contracts", anthropicLocal);
-            retain("Anthropic native authentication and version", "Anthropic vendor auth", "src/response/errors.ts", ["renderError"], auth, anthropicLocal);
+            assertion("Anthropic vendor auth comparison", legacyAnthropicAuth ? "failed" : "passed", "native provider Anthropic vendor errors");
+            if (legacyAnthropicAuth) {
+              const anthropicLocal = { status: 401, body: { type: "error", error: { type: "authentication_error", message: "Invalid API key" } } };
+              localContract("local:anthropic-count-auth", "anthropic-native-errors", "local auth /v1/messages/count_tokens",
+                "native provider Anthropic auth and missing-version local contracts", anthropicLocal);
+              retain("Anthropic native authentication and version", "Anthropic vendor auth", "src/response/errors.ts", ["renderError"], auth, anthropicLocal);
+            } else {
+              // request_id is random per response. The drift test copies it from the
+              // request-id header into the expected body, so expected and actual
+              // must carry the same well-formed value; the literal is not pinned.
+              const requestId = (response: ObservedResponse) => {
+                anthropicError(response, 401, "authentication_error", "Invalid API key");
+                const value = object(response.body).request_id;
+                if (typeof value !== "string" || !/^req_[A-Za-z0-9]{24}$/.test(value))
+                  throw new Error("Native auth request_id is missing or malformed");
+                return value;
+              };
+              const anthropicLocal = { status: 401, body: { type: "error", error: { type: "authentication_error", message: "Invalid API key" },
+                request_id: requestId(anthropicCountAuth.actual) } };
+              localContract("local:anthropic-count-auth", "anthropic-native-errors", "local auth /v1/messages/count_tokens",
+                "native provider Anthropic auth and missing-version local contracts", anthropicLocal);
+              requestId(auth.actual);
+              if (nativeResponseDiffs(auth.expected, auth.actual).length !== 0 ||
+                  entries.some((entry) => entry.provider === "Anthropic native authentication and version" && entry.scenario === "Anthropic vendor auth"))
+                throw new Error("Unexpected native auth differences: anthropic-auth");
+            }
 
             const gemini = receipt("vendor:gemini-auth", "gemini-native-auth");
             // Google's gateway alternates between these two exact unauthenticated
@@ -1297,12 +1329,23 @@ jobs:
             ];
             if (!geminiGateway.some((shape) => isDeepStrictEqual(gemini.expected, shape)))
               throw new Error("Unexpected retained-policy Gemini gateway response");
-            const geminiLocal = { status: 401, body: { error: { code: 401, message: "Invalid API key", status: "UNAUTHENTICATED" } } };
+            // aimock serves the "Permission denied" 403 body. The drift test accepts
+            // either gateway body from Google and then requires that exact local
+            // body, so the comparison passes and emits no entry. Only cached BASE
+            // receipts may retain the old 401 UNAUTHENTICATED body.
+            const legacyGeminiLocal = { status: 401, body: { error: { code: 401, message: "Invalid API key", status: "UNAUTHENTICATED" } } };
+            const legacyGemini = options.allowLegacyBasePolicy === true &&
+              isDeepStrictEqual(receipt("local:gemini-count-auth", "gemini-native-auth").actual, legacyGeminiLocal);
+            const geminiLocal = legacyGemini ? legacyGeminiLocal : geminiGateway[1];
             assertion("vendor unauthenticated received status/body (evidence only)", "passed", "native provider Gemini vendor auth observation");
-            assertion("vendor unauthenticated comparison", "failed", "native provider Gemini vendor auth observation");
+            assertion("vendor unauthenticated comparison", legacyGemini ? "failed" : "passed", "native provider Gemini vendor auth observation");
             localContract("local:gemini-count-auth", "gemini-native-auth", "local auth /v1beta/models/gemini-test:countTokens",
               "native provider Gemini auth local contracts", geminiLocal);
-            retain("Gemini native authentication", "inbound policy divergence", "src/response/errors.ts", ["renderError"], gemini, geminiLocal);
+            if (legacyGemini) {
+              retain("Gemini native authentication", "inbound policy divergence", "src/response/errors.ts", ["renderError"], gemini, geminiLocal);
+            } else if (!isDeepStrictEqual(gemini.actual, geminiLocal) ||
+                entries.some((entry) => entry.provider === "Gemini native authentication"))
+              throw new Error("Unexpected native auth differences: gemini-auth");
 
             // Current cursors match native 400 errors. Only cached BASE receipts may
             // retain the old exact empty-page policy from before this fix.
@@ -1312,7 +1355,7 @@ jobs:
               const cursor = receipt(`vendor:${id}`, "anthropic-catalog");
               anthropicError(cursor.expected, 400, "invalid_request_error", "Model with id aimock-nonexistent-model not found");
               assertion(`${id} received status/body (evidence only)`, "passed", "native provider Anthropic catalog vendor observations");
-              const legacy = options.allowLegacyCursorPolicy === true && isDeepStrictEqual(cursor.actual, emptyPage);
+              const legacy = options.allowLegacyBasePolicy === true && isDeepStrictEqual(cursor.actual, emptyPage);
               const local = legacy ? emptyPage : { status: 400, body: { type: "error", error: {
                 type: "invalid_request_error", message: "Model with id aimock-nonexistent-model not found"
               } } };
@@ -1343,8 +1386,7 @@ jobs:
             const hasOtherCritical = entries.filter((entry) => !validatedEntries.includes(entry)).some((entry) => Array.isArray(entry.diffs) && entry.diffs.some((diff) => object(diff).severity === "critical"));
             const quarantineCount = Array.isArray(report.quarantine) ? report.quarantine.length : 0;
             const timeoutCount = Array.isArray(report.timeouts) ? report.timeouts.length : 0;
-            const keys = new Set((intentional[0].diffs as unknown[]).map((value) => String(object(value).id ?? object(value).path)));
-            return { effectiveExit: hasOtherCritical ? 2 : quarantineCount > 0 ? 5 : timeoutCount > 0 ? 6 : 0, invocationId: invocation.invocationId, keys, policyKeys };
+            return { effectiveExit: hasOtherCritical ? 2 : quarantineCount > 0 ? 5 : timeoutCount > 0 ? 6 : 0, invocationId: invocation.invocationId, policyKeys };
           };
           const mode = process.env.NATIVE_DISPOSITION_MODE ?? "delta";
           if (mode === "scheduled-retry") {
@@ -1388,7 +1430,7 @@ jobs:
             try {
               const disposition = classifyNative(process.env.NATIVE_REPORT_PATH ?? "drift-report.json",
                 process.env.NATIVE_OBSERVATIONS_PATH ?? "drift-observations.json", process.env.NATIVE_EVIDENCE_DIR ?? "drift-evidence",
-                { allowLegacyCursorPolicy: mode === "cache" });
+                { allowLegacyBasePolicy: mode === "cache" });
               const rawExit = Number(process.env.NATIVE_RAW_EXIT_CODE);
               const effectiveExit = rawExit === 2 ? disposition.effectiveExit : rawExit;
               console.log(JSON.stringify({ rawExit, effectiveExit, invocationId: disposition.invocationId, policy: "validated documented native policy differences" }));

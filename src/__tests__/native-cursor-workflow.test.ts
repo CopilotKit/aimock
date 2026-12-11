@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -16,7 +15,9 @@ const gateBody = workflow.match(
   /cat > "\$DELTA_FILE" <<'DELTAGATE'\n([\s\S]*?)^\s*DELTAGATE\s*$/m,
 )?.[1];
 if (!gateBody) throw new Error("Native workflow gate is missing");
-const gate = gateBody.replace(/^ {10}/gm, "");
+// The gate runs from a temp dir, so its repo-relative imports become absolute.
+const rootUrl = pathToFileURL(root).href;
+const gate = gateBody.replace(/^ {10}/gm, "").replace(/(from ")\.\//g, `$1${rootUrl}/`);
 const cursorError = {
   status: 400,
   body: {
@@ -27,6 +28,41 @@ const cursorError = {
     },
   },
 };
+
+const geminiPermissionDenied = {
+  status: 403,
+  body: {
+    error: {
+      code: 403,
+      message: "Permission denied on the service.",
+      status: "PERMISSION_DENIED",
+      details: [
+        {
+          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          reason: "ACCESS_DENIED",
+          domain: "googleapis.com",
+          metadata: { service: "generativelanguage.googleapis.com" },
+        },
+        {
+          "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+          locale: "en-US",
+          message: "Permission denied on the service.",
+        },
+      ],
+    },
+  },
+};
+/** aimock's native 401; request_id is the fresh request-id header value. */
+const anthropicAuth = (requestId: string) => ({
+  status: 401,
+  body: {
+    type: "error",
+    error: { type: "authentication_error", message: "Invalid API key" },
+    request_id: requestId,
+  },
+});
+const missingVersionTitle =
+  "Anthropic vendor missing-version (intentional default divergence) comparison";
 
 /** Historical receipts remain the base control; head gets the new local response. */
 function evidence(legacy = false): Evidence {
@@ -49,13 +85,65 @@ function evidence(legacy = false): Evidence {
       (row) => row.scenario !== `Native catalog comparison ${id}`,
     );
   }
+  const rows = data.observations.observations;
+  const row = (caseId: string) => rows.find((value) => value.caseId === caseId)!;
+  const assertion = (title: string) =>
+    data.invocation.drift.assertions.find((value) => value.title === title)!;
+  // Native auth bodies now match the vendor, so these comparisons pass and
+  // emit no report entry (receipts as emitted by the drift tests at head).
+  const localAuth = anthropicAuth("req_sanitizedLocalAuthId0001");
+  Object.assign(row("local:anthropic-count-auth"), {
+    expected: structuredClone(localAuth),
+    actual: structuredClone(localAuth),
+  });
+  row("vendor:anthropic-auth").actual = anthropicAuth("req_sanitizedLocalAuthId0002");
+  assertion("Anthropic vendor auth comparison").status = "passed";
+  Object.assign(row("local:gemini-count-auth"), {
+    expected: structuredClone(geminiPermissionDenied),
+    actual: structuredClone(geminiPermissionDenied),
+  });
+  row("vendor:gemini-auth").actual = structuredClone(geminiPermissionDenied);
+  assertion("vendor unauthenticated comparison").status = "passed";
+  // A vendor matching the documented missing-version contract passes too.
+  assertion(missingVersionTitle).status = "passed";
+  data.report.entries = data.report.entries.filter(
+    (entry) =>
+      ![
+        "Anthropic vendor auth",
+        "inbound policy divergence",
+        "intentional default divergence",
+      ].includes(entry.scenario),
+  );
+  return data;
+}
+
+/** Current head receipts with only the historical empty-page cursor receipts. */
+function legacyCursorAtHead(): Evidence {
+  const data = evidence();
+  for (const direction of ["after", "before"]) {
+    const id = `anthropic-${direction}-unknown`;
+    const rows = data.observations.observations;
+    for (const caseId of [`vendor:${id}`, `local:${id}`]) {
+      const index = rows.findIndex((row) => row.caseId === caseId);
+      rows[index] = structuredClone(
+        fixture.observations.observations.find((row) => row.caseId === caseId)!,
+      );
+    }
+    data.invocation.drift.assertions.find((row) => row.title === `${id} comparison`)!.status =
+      "failed";
+    data.report.entries.push(
+      structuredClone(
+        fixture.report.entries.find((row) => row.scenario === `Native catalog comparison ${id}`)!,
+      ),
+    );
+  }
   return data;
 }
 
 /** Execute the actual workflow CLI with receipts, report, and collector sidecar. */
 function runGate(data: Evidence, mode = "scheduled") {
   const dir = mkdtempSync(join(tmpdir(), "aimock-cursor-gate-"));
-  const script = join(root, `.native-cursor-gate-${randomUUID()}.mts`);
+  const script = join(dir, "native-cursor-gate.mts");
   try {
     mkdirSync(join(dir, "evidence"));
     writeFileSync(join(dir, "report.json"), JSON.stringify(data.report));
@@ -66,8 +154,7 @@ function runGate(data: Evidence, mode = "scheduled") {
     writeFileSync(join(dir, "drift-observations-head.json"), JSON.stringify(data.observations));
     writeFileSync(script, gate);
     const env = { ...process.env };
-    for (const key of ["ANTHROPIC_API_KEY", "BASE_RUN_ID", "NATIVE_ALLOW_LEGACY_CURSOR_POLICY"])
-      delete env[key];
+    for (const key of ["ANTHROPIC_API_KEY", "BASE_RUN_ID"]) delete env[key];
     const result = spawnSync(process.execPath, ["--import", tsx, script], {
       cwd: dir,
       encoding: "utf8",
@@ -93,7 +180,6 @@ function runGate(data: Evidence, mode = "scheduled") {
       stderr: result.stderr,
     };
   } finally {
-    rmSync(script, { force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -111,8 +197,9 @@ it("accepts exact historical empty-page cursor policy only when grading cached b
 });
 
 it("rejects historical empty-page policy at scheduled head", () => {
-  const result = runGate(evidence(true));
+  const result = runGate(legacyCursorAtHead());
   expect(result.disposition?.effectiveExit).toBe(1);
+  expect(result.stderr).toContain("Unbound retained-policy assertion: anthropic-after-unknown");
 });
 
 it("accepts current cursor behavior in cached base evidence too", () => {
@@ -263,12 +350,12 @@ it("accepts current head against historical base in the actual PR delta CLI", ()
 });
 
 it("rejects legacy empty pages in the actual PR head delta CLI", () => {
-  const result = runGate(evidence(true), "delta");
+  const result = runGate(legacyCursorAtHead(), "delta");
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Unbound retained-policy assertion");
 });
 
-it.each(["report timestamp", "invocation binding", "AG-UI failure", "auth diff omission"])(
+it.each(["report timestamp", "invocation binding", "AG-UI failure", "auth report entry"])(
   "retains unrelated evidence guard: %s",
   (name) => {
     const data = evidence();
@@ -278,8 +365,12 @@ it.each(["report timestamp", "invocation binding", "AG-UI failure", "auth diff o
         (row) => row.title === "anthropic-after-unknown comparison",
       )!.consoleContext.availability = "unavailable";
     if (name === "AG-UI failure") data.invocation.agui.exitCode = 1;
-    if (name === "auth diff omission")
-      data.report.entries.find((entry) => entry.scenario === "Anthropic vendor auth")!.diffs = [];
+    if (name === "auth report entry")
+      data.report.entries.push(
+        structuredClone(
+          fixture.report.entries.find((entry) => entry.scenario === "Anthropic vendor auth")!,
+        ),
+      );
     const result = runGate(data);
     expect(result.disposition?.effectiveExit).toBe(1);
   },
@@ -309,58 +400,196 @@ it.each(["changed empty page", "changed comparison", "missing report diff", "ext
   },
 );
 
-const geminiPermissionDenied = {
-  status: 403,
-  body: {
-    error: {
-      code: 403,
-      message: "Permission denied on the service.",
-      status: "PERMISSION_DENIED",
-      details: [
-        {
-          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-          reason: "ACCESS_DENIED",
-          domain: "googleapis.com",
-          metadata: { service: "generativelanguage.googleapis.com" },
-        },
-        {
-          "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
-          locale: "en-US",
-          message: "Permission denied on the service.",
-        },
-      ],
-    },
-  },
-};
-
-/** Live Gemini receipt (runs 42697621424, 42766538763) with its received report diffs. */
+/** Live Gemini receipt (runs 42697621424, 42766538763): the other gateway variant. */
 function geminiCurrent(): Evidence {
   const data = evidence();
   data.observations.observations.find((row) => row.caseId === "vendor:gemini-auth")!.expected =
     structuredClone(geminiPermissionDenied);
-  data.report.entries
-    .find((entry) => entry.provider === "Gemini native authentication")!
-    .diffs.unshift({
-      severity: "warning",
-      issue: "PROVIDER ADDED FIELD — in real API but not in SDK or mock",
-      path: "error.details",
-      expected: "<absent>",
-      real: "array<object { @type: string, reason: string, domain: string, ... +3 }>",
-      mock: "<absent>",
-      id: "error.details",
-    });
   return data;
 }
 
 it.each(["scheduled", "delta"])(
-  "accepts Gemini's current unauthenticated 403 body in %s mode",
+  "accepts both Google no-key variants in %s mode",
   (mode) => {
-    const result = runGate(geminiCurrent(), mode);
-    expect(result.status, result.stderr).toBe(0);
-    if (mode === "delta") expect(result.stdout).toContain("Drift gate PASSED");
-    else expect(result.disposition?.effectiveExit).toBe(0);
+    const variants: Array<[string, Evidence]> = [
+      ["unregistered callers", evidence()],
+      ["Permission denied", geminiCurrent()],
+    ];
+    for (const [variant, data] of variants) {
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:gemini-auth",
+      )!;
+      expect(vendor.expected.body.error!.message, variant).toContain(variant);
+      const result = runGate(data, mode);
+      expect(result.status, `${variant}: ${result.stderr}`).toBe(0);
+      if (mode === "delta") expect(result.stdout, variant).toContain("Drift gate PASSED");
+      else expect(result.disposition?.effectiveExit, variant).toBe(0);
+    }
   },
+  30_000,
 );
+
+it.each([
+  [
+    "Gemini local back to 401",
+    (data: Evidence) => {
+      const local = data.observations.observations.find(
+        (row) => row.caseId === "local:gemini-count-auth",
+      )!;
+      local.actual = structuredClone(
+        fixture.observations.observations.find((row) => row.caseId === "local:gemini-count-auth")!
+          .actual,
+      );
+    },
+    "Retained local contract changed: local:gemini-count-auth",
+  ],
+  [
+    "Anthropic local body missing request_id",
+    (data: Evidence) => {
+      const local = data.observations.observations.find(
+        (row) => row.caseId === "local:anthropic-count-auth",
+      )!;
+      delete (local.actual.body as { request_id?: string }).request_id;
+    },
+    "Unexpected retained-policy Anthropic response",
+  ],
+  [
+    "Anthropic local request_id malformed",
+    (data: Evidence) => {
+      // A string request_id passes the response check; only the format
+      // guard rejects it. Expected and actual agree, so nothing else fires.
+      const local = data.observations.observations.find(
+        (row) => row.caseId === "local:anthropic-count-auth",
+      )!;
+      (local.expected.body as { request_id?: string }).request_id = "req_short";
+      (local.actual.body as { request_id?: string }).request_id = "req_short";
+    },
+    "Native auth request_id is missing or malformed",
+  ],
+  [
+    "Anthropic vendor-leg request_id malformed",
+    (data: Evidence) => {
+      // Only the vendor-leg actual changes. Shape diffs ignore request_id
+      // values, so only the vendor-side format guard rejects it.
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:anthropic-auth",
+      )!;
+      (vendor.actual.body as { request_id?: string }).request_id = "req_short";
+    },
+    "Native auth request_id is missing or malformed",
+  ],
+  [
+    "Anthropic vendor-leg request_id missing",
+    (data: Evidence) => {
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:anthropic-auth",
+      )!;
+      delete (vendor.actual.body as { request_id?: string }).request_id;
+    },
+    "Unexpected retained-policy Anthropic response",
+  ],
+  [
+    "Anthropic vendor-leg message changed",
+    (data: Evidence) => {
+      // Shape diffs ignore error.message, so only the vendor-side
+      // response check rejects it.
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:anthropic-auth",
+      )!;
+      vendor.actual.body.error!.message = "wrong message";
+    },
+    "Unexpected retained-policy Anthropic response",
+  ],
+  [
+    "Anthropic vendor auth comparison failed",
+    (data: Evidence) => {
+      data.invocation.drift.assertions.find(
+        (row) => row.title === "Anthropic vendor auth comparison",
+      )!.status = "failed";
+    },
+    "Unbound retained-policy assertion: Anthropic vendor auth comparison",
+  ],
+  [
+    "Anthropic vendor auth report entry",
+    (data: Evidence) => {
+      data.report.entries.push(
+        structuredClone(
+          fixture.report.entries.find((entry) => entry.scenario === "Anthropic vendor auth")!,
+        ),
+      );
+    },
+    "Unexpected native auth differences: anthropic-auth",
+  ],
+  [
+    "Gemini vendor unauthenticated comparison failed",
+    (data: Evidence) => {
+      data.invocation.drift.assertions.find(
+        (row) => row.title === "vendor unauthenticated comparison",
+      )!.status = "failed";
+    },
+    "Unbound retained-policy assertion: vendor unauthenticated comparison",
+  ],
+  [
+    "Gemini vendor leg still sees the legacy local 401",
+    (data: Evidence) => {
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:gemini-auth",
+      )!;
+      vendor.actual = structuredClone(
+        fixture.observations.observations.find((row) => row.caseId === "vendor:gemini-auth")!
+          .actual,
+      );
+    },
+    "Unexpected native auth differences: gemini-auth",
+  ],
+  [
+    "Gemini native auth report entry",
+    (data: Evidence) => {
+      data.report.entries.push(
+        structuredClone(
+          fixture.report.entries.find((entry) => entry.scenario === "inbound policy divergence")!,
+        ),
+      );
+    },
+    "Unexpected native auth differences: gemini-auth",
+  ],
+  [
+    "Anthropic local request_id differs from its header",
+    (data: Evidence) => {
+      const local = data.observations.observations.find(
+        (row) => row.caseId === "local:anthropic-count-auth",
+      )!;
+      (local.expected.body as { request_id?: string }).request_id = "req_sanitizedLocalAuthId0099";
+    },
+    "Retained local contract changed: local:anthropic-count-auth",
+  ],
+  [
+    "Anthropic vendor missing-version message change",
+    (data: Evidence) => {
+      const vendor = data.observations.observations.find(
+        (row) => row.caseId === "vendor:anthropic-missing-version",
+      )!;
+      vendor.expected.body.error!.message = "anthropic-version header missing";
+      data.invocation.drift.assertions.find((row) => row.title === missingVersionTitle)!.status =
+        "failed";
+    },
+    "Unexpected vendor missing-version response",
+  ],
+  [
+    "Anthropic missing-version comparison failed",
+    (data: Evidence) => {
+      data.invocation.drift.assertions.find((row) => row.title === missingVersionTitle)!.status =
+        "failed";
+    },
+    "Intentional comparison invocation mismatch",
+  ],
+])("rejects a native auth regression at head: %s", (_name, mutate, message) => {
+  const data = evidence();
+  mutate(data);
+  const result = runGate(data);
+  expect(result.disposition?.effectiveExit).toBe(1);
+  expect(result.stderr).toContain(message);
+});
 
 it.each(["server error", "extra error key", "changed message"])(
   "rejects an unexpected Gemini gateway response: %s",

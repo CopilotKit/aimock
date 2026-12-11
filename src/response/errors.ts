@@ -22,7 +22,10 @@ export interface ErrorDetails {
   param?: string | null;
   /** Explicitly retain the native OpenAI param slot; omitted preserves legacy templates. */
   includeParam?: true;
-  /** Normalized correlation metadata explicitly supplied by native header-policy rejects. */
+  /**
+   * Anthropic `request_id` body field, set by native header-policy and auth rejects.
+   * On native auth rejects it equals the `request-id` response header.
+   */
   requestId?: string;
   code?: string | null;
   bodyCode?: number;
@@ -33,7 +36,60 @@ export interface ErrorDetails {
     domain: string;
     metadata: { code: string };
   }[];
+  /**
+   * Gemini Developer API inbound rejection: no key, a malformed or unknown
+   * x-goog-api-key, a rejected bearer token, or credentials that match two
+   * different configured keys. A bad non-Google header next to one valid
+   * Google key also maps to one of these (see googleApiKeyRejectionReason).
+   */
+  googleApiKeyRejection?: GoogleApiKeyRejection;
+  /** RPC method for the `unauthenticated` ErrorInfo metadata; omitted when the path names none. */
+  googleMethod?: string;
 }
+
+export type GoogleApiKeyRejection = "missing" | "invalid" | "conflict" | "unauthenticated";
+
+/**
+ * Gemini Developer API key rejections. `code` is the HTTP status and the body
+ * `error.code`. `status` is the gRPC status, `reason` is the ErrorInfo reason,
+ * and `message` is the body message. `missing`, `invalid`, and
+ * `unauthenticated` match live captures. `conflict` (two different valid
+ * keys) has no live capture. It uses Google's INVALID_ARGUMENT shape with an
+ * aimock-written message and no ErrorInfo, rather than claim the key is
+ * invalid. `unauthenticated` is a rejected `Authorization: Bearer` token,
+ * which Google reads as an OAuth token. Its ErrorInfo has no domain and comes
+ * without a LocalizedMessage. It carries the RPC method only on `/v1beta/models`
+ * and `/v1beta/models/{id}:{action}` paths; other paths omit `method`.
+ */
+export const GOOGLE_API_KEY_REJECTIONS = {
+  missing: {
+    code: 403,
+    status: "PERMISSION_DENIED",
+    reason: "ACCESS_DENIED",
+    message: "Permission denied on the service.",
+  },
+  invalid: {
+    code: 400,
+    status: "INVALID_ARGUMENT",
+    reason: "API_KEY_INVALID",
+    message: "API key not valid. Please pass a valid API key.",
+  },
+  conflict: {
+    code: 400,
+    status: "INVALID_ARGUMENT",
+    message: "Multiple different API keys were provided. Pass exactly one API key.",
+  },
+  unauthenticated: {
+    code: 401,
+    status: "UNAUTHENTICATED",
+    reason: "CREDENTIALS_MISSING",
+    message:
+      "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.",
+  },
+} as const satisfies Record<
+  GoogleApiKeyRejection,
+  { code: number; status: string; reason?: string; message: string }
+>;
 
 type OpenAIInnerDetails = Pick<
   ErrorDetails,
@@ -121,6 +177,62 @@ export function renderError(
           body: JSON.stringify({
             type: "error",
             error: { type: "authentication_error", message: details.message },
+            ...(details.requestId !== undefined ? { request_id: details.requestId } : {}),
+          }),
+        };
+      }
+      if (wire === "gemini" && details.googleApiKeyRejection !== undefined) {
+        const rejection = GOOGLE_API_KEY_REJECTIONS[details.googleApiKeyRejection];
+        if (details.googleApiKeyRejection === "unauthenticated") {
+          return {
+            body: JSON.stringify({
+              error: {
+                code: rejection.code,
+                message: rejection.message,
+                status: rejection.status,
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    reason: GOOGLE_API_KEY_REJECTIONS.unauthenticated.reason,
+                    metadata: {
+                      service: "generativelanguage.googleapis.com",
+                      ...(details.googleMethod !== undefined
+                        ? { method: details.googleMethod }
+                        : {}),
+                    },
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        if (!("reason" in rejection)) {
+          return {
+            body: JSON.stringify({
+              error: { code: rejection.code, message: rejection.message, status: rejection.status },
+            }),
+          };
+        }
+        return {
+          body: JSON.stringify({
+            error: {
+              code: rejection.code,
+              message: rejection.message,
+              status: rejection.status,
+              details: [
+                {
+                  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                  reason: rejection.reason,
+                  domain: "googleapis.com",
+                  metadata: { service: "generativelanguage.googleapis.com" },
+                },
+                {
+                  "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+                  locale: "en-US",
+                  message: rejection.message,
+                },
+              ],
+            },
           }),
         };
       }

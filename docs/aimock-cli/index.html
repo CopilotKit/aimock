@@ -362,17 +362,26 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
 
         <h3 id="auth-error-policy">Auth Error Body Policy</h3>
         <p>
-          The policy key <code>authErrors</code> selects the 401 body for rejected inbound API keys.
-          The default, <code>legacy</code>, returns the 1.45 body on every route:
+          The policy key <code>authErrors</code> selects the status and body for rejected inbound
+          API keys. The default, <code>legacy</code>, returns the 1.45 body on every route:
           <code
             >{"error":{"message":"Invalid API
             key","type":"authentication_error","code":"invalid_api_key"}}</code
           >. Set <code>native</code> (for example <code>--policy authErrors=native</code>) to return
           provider-native bodies on Anthropic Messages/count_tokens and Gemini/Vertex Google HTTP
-          paths. See <a href="/claude-messages#authentication-errors">Claude Messages</a> and
-          <a href="/gemini#authentication-errors">Gemini</a> for these bodies. Shared
-          <code>/v1/models</code>, other HTTP paths, and WebSocket rejections always return the
-          default body. The same input sources, precedence, and invalid-entry rules apply.
+          paths. The setting changes only the body, never whether a request is accepted. See
+          <a href="/claude-messages#authentication-errors">Claude Messages</a> and
+          <a href="/gemini#authentication-errors">Gemini</a> for these bodies. Anthropic, Vertex,
+          and <code>/v1beta/openai/</code> native errors use HTTP 401. Other
+          <code>/v1beta/</code> Gemini paths read only <code>x-goog-api-key</code> and
+          <code>Authorization: Bearer</code>, as Google does. They use HTTP 403 when neither is sent
+          (other key headers, <code>Authorization: Key</code>, and a Bearer header with no token
+          count as no key), HTTP 401 for a wrong Bearer token, and HTTP 400 for a wrong, malformed,
+          or conflicting key. Next to one valid Google credential, a wrong key in another key header
+          gets HTTP 400 and a wrong <code>Authorization</code> header that is not a Bearer token
+          gets HTTP 401. Shared <code>/v1/models</code>, other HTTP paths, and WebSocket rejections
+          always return the default body. The same input sources, precedence, and invalid-entry
+          rules apply.
         </p>
 
         <h3 id="model-catalog-policy">Model Catalog Policy</h3>

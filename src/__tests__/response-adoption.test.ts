@@ -908,7 +908,7 @@ const frozenRegistryCoverage = {
     provider: "Anthropic native authentication and version",
     liveCoverage: "live",
     coverageNote:
-      "Local auth and permissive missing-version behavior run always. Bounded vendor auth/version observations require AIMOCK_NATIVE_PROVIDER_DRIFT=1; missing-version also requires ANTHROPIC_API_KEY. This records intentional default-policy divergence; it does not enforce headers.",
+      "Local checks run always: the native 401 auth body (its request_id equals the request-id header), missing-version accepted by default, and the 400 missing-version body under requiredHeaders=enforce. Bounded vendor observations require AIMOCK_NATIVE_PROVIDER_DRIFT=1; missing-version also requires ANTHROPIC_API_KEY. Vendor auth and enforced missing-version checks compare status and shape. The default missing-version answer is a documented divergence: each side is checked against its own contract.",
     builderFile: "src/response/errors.ts",
     builderFunctions: ["renderError"],
     typesFile: null,
@@ -917,7 +917,7 @@ const frozenRegistryCoverage = {
     provider: "Gemini native authentication",
     liveCoverage: "live",
     coverageNote:
-      "Local mock HTTP auth401 runs always. Bounded unauthenticated Developer API observations require AIMOCK_NATIVE_PROVIDER_DRIFT=1. Google API-key rejection may differ from the mock's configured inbound auth; no 401 vendor equivalence is assumed.",
+      "Local native auth runs always: Developer API no-key requests get the exact live 403 PERMISSION_DENIED body, and Vertex gets the 401 UNAUTHENTICATED body. The bounded vendor no-key observation requires AIMOCK_NATIVE_PROVIDER_DRIFT=1. It accepts either documented Google 403 body and requires aimock's exact 403 body.",
     builderFile: "src/response/errors.ts",
     builderFunctions: ["renderError"],
     typesFile: null,

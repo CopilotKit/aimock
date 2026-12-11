@@ -202,8 +202,16 @@ describe("required-version policy on real entry points", () => {
       expect(result.status).toBe(401);
       const body = JSON.parse(result.body);
       expect(body.error.type).toBe("authentication_error");
-      expect(body.type).toBe(path.startsWith("/v1/models") ? undefined : "error");
-      expect(body).not.toHaveProperty("request_id");
+      if (path.startsWith("/v1/models")) {
+        expect(body.type).toBeUndefined();
+        expect(body).not.toHaveProperty("request_id");
+      } else {
+        // Native Anthropic: the body request_id equals the request-id header.
+        // Capture normalizes ids per value, so equal tokens mean equal ids.
+        expect(body.type).toBe("error");
+        expect(body.request_id).toMatch(/^req_<#\d+>$/);
+        expect(body.request_id).toBe(result.headers["request-id"]);
+      }
       expect(server.journal.getAll()).toEqual([]);
     },
   );

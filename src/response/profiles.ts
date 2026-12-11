@@ -1,5 +1,16 @@
 import type { IncomingHttpHeaders } from "node:http";
 
+/**
+ * True for /v1beta/ paths other than /v1beta/openai/. With the native auth
+ * error policy, these paths answer 403/400 for API key rejections and 401 for
+ * a rejected bearer token. Google's OpenAI-compatible base URL
+ * (/v1beta/openai/) is served by the OpenAI handlers. Its auth rejections keep
+ * the Google 401 UNAUTHENTICATED body.
+ */
+export function isGeminiDeveloperApiPath(pathname: string): boolean {
+  return pathname.startsWith("/v1beta/") && !pathname.startsWith("/v1beta/openai/");
+}
+
 /** Inbound HTTP auth uses only provider-owned paths; shared routes stay legacy. */
 export function authErrorDialectForPath(pathname: string): "messages" | "gemini" | "openai" {
   if (pathname === "/v1/messages" || pathname === "/v1/messages/count_tokens") return "messages";
