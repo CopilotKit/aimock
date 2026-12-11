@@ -4,6 +4,7 @@ import * as http from "node:http";
 import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { geminiToCompletionRequest } from "../gemini.js";
+import { currentTurnHasToolResult } from "../router.js";
 import { SKIPPED_BY_STATE_RE } from "./helpers/strict-matchers.js";
 
 // --- helpers ---
@@ -592,6 +593,39 @@ describe("POST /v1beta/models/{model}:generateContent (non-streaming)", () => {
 
 // ─── Integration tests: Gemini streaming ────────────────────────────────────
 
+describe("POST /v1beta/models/{model}:generateContent (bundled functionResponse + text)", () => {
+  it("answers with the hasToolResult:true fixture", async () => {
+    const bundledFixtures: Fixture[] = [
+      {
+        match: { userMessage: "second question", hasToolResult: false },
+        response: { toolCalls: [{ name: "lookup", arguments: "{}" }] },
+      },
+      {
+        match: { userMessage: "second question", hasToolResult: true },
+        response: { content: "answered after tool" },
+      },
+    ];
+    instance = await createServer(bundledFixtures);
+    const res = await post(`${instance.url}/v1beta/models/gemini-2.0-flash:generateContent`, {
+      contents: [
+        { role: "user", parts: [{ text: "first question" }] },
+        { role: "model", parts: [{ functionCall: { name: "lookup", args: {} } }] },
+        {
+          role: "user",
+          parts: [
+            { functionResponse: { name: "lookup", response: { result: "r" } } },
+            { text: "second question" },
+          ],
+        },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.candidates[0].content.parts).toEqual([{ text: "answered after tool" }]);
+  });
+});
+
 describe("POST /v1beta/models/{model}:streamGenerateContent (streaming)", () => {
   it("streams text response as SSE", async () => {
     instance = await createServer(allFixtures);
@@ -982,11 +1016,38 @@ describe("geminiToCompletionRequest — additional branches", () => {
       "gemini-2.0-flash",
       false,
     );
-    // functionResponse → tool message, then text → user message
+    // Accompanying text → user message FIRST, then functionResponse → tool
+    // message, matching the Anthropic converter.
     expect(result.messages).toHaveLength(2);
-    expect(result.messages[0].role).toBe("tool");
-    expect(result.messages[1].role).toBe("user");
-    expect(result.messages[1].content).toBe("Additional context");
+    expect(result.messages[0].role).toBe("user");
+    expect(result.messages[0].content).toBe("Additional context");
+    expect(result.messages[1].role).toBe("tool");
+  });
+
+  it("classifies a bundled [functionResponse, text] user Content like the Anthropic endpoint", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          { role: "user", parts: [{ text: "first question" }] },
+          { role: "model", parts: [{ functionCall: { name: "lookup", args: {} } }] },
+          {
+            role: "user",
+            parts: [
+              { functionResponse: { name: "lookup", response: { result: "r" } } },
+              { text: "second question" },
+            ],
+          },
+        ],
+      },
+      "gemini-2.0-flash",
+      false,
+    );
+
+    expect(result.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "tool"]);
+    expect(result.messages[2].content).toBe("second question");
+    // The tool message keeps the id matched from the preceding functionCall.
+    expect(result.messages[3].tool_call_id).toBe(result.messages[1].tool_calls?.[0].id);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
   });
 
   it("handles tools with empty functionDeclarations", () => {
