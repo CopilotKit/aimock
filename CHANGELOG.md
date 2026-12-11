@@ -1,5 +1,21 @@
 # @copilotkit/aimock
 
+## [1.51.0] - 2026-12-11
+
+### Added
+
+- `authErrors: "native"`: Gemini and Anthropic key errors match live status and body (#709)
+- CLI `--allow-cross-origin` / `--allowed-hosts`; MCPMock and A2AMock take the same options (#708)
+
+### Fixed
+
+- Bedrock/Gemini bundled tool results match `hasToolResult` fixtures, as on Anthropic (#703)
+- Control API: non-boolean `allowCrossOrigin` fails at start; refusals name the blocked host (#708)
+
+### Changed
+
+- `aimock-pytest` 0.7.13 defaults to `@copilotkit/aimock` 1.51.0
+
 ## [1.50.3] - 2026-12-10
 
 ### Security
