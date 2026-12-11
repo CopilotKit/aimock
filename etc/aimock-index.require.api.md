@@ -167,6 +167,8 @@ export class A2AMock implements Mountable {
 
 // @public (undocumented)
 export interface A2AMockOptions {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     // (undocumented)
     host?: string;
     // (undocumented)
@@ -4157,6 +4159,8 @@ export class MCPMock implements Mountable {
 
 // @public (undocumented)
 export interface MCPMockOptions {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     // (undocumented)
     host?: string;
     // (undocumented)
@@ -5150,6 +5154,8 @@ export function startFromConfig(config: AimockConfig, overrides?: StartFromConfi
 
 // @public
 interface StartFromConfigOverrides {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     enableMisbehavior?: boolean;
     // (undocumented)
     host?: string;

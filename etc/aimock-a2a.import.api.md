@@ -120,6 +120,8 @@ export class A2AMock implements Mountable {
 
 // @public (undocumented)
 export interface A2AMockOptions {
+    allowCrossOrigin?: boolean;
+    allowedHosts?: string[];
     // (undocumented)
     host?: string;
     // (undocumented)
