@@ -1,5 +1,4 @@
 import * as http from "node:http";
-import * as os from "node:os";
 import {
   parsePolicy,
   resolvePolicy,
@@ -404,6 +403,14 @@ import {
   handleStreamControl,
   hostHoldRegistry,
 } from "./response/hold.js";
+import {
+  localAccessViolation,
+  resolveLocalAccessPolicy,
+  setControlCorsHeaders,
+  setCorsHeaders,
+  writeLocalAccessRejection,
+  type LocalAccessPolicy,
+} from "./local-access.js";
 
 const liveClosers = new WeakMap<HandlerDefaults, (testId?: string) => void>();
 
@@ -471,187 +478,12 @@ function normalizeCompatPath(pathname: string, logger?: Logger): string {
 // content/status REs are shared with the route registry and metrics.ts
 // path-label normalization (imported above).
 
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  // Every method the dispatcher serves: PUT is dispatched for
-  // `/fal/queue/requests/{requestId}` (status/cancel/result), so a preflight
-  // that omits it makes browsers refuse that call.
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "*",
-  // Response headers are invisible to cross-origin JS unless exposed. The
-  // journal's pagination total is a response header (the body stays a bare
-  // array for back-compat), so a browser harness needs this to read it.
-  "Access-Control-Expose-Headers": "X-Total-Count, X-Request-Id",
-};
-
-function setCorsHeaders(res: http.ServerResponse): void {
-  for (const [key, value] of Object.entries(CORS_HEADERS)) {
-    res.setHeader(key, value);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Local-only access for the control paths (/__aimock/*, /v1/_requests and its
 // provider-prefixed forms), HTTP and WebSocket upgrades alike, on every bind
-// address. Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
+// address. Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1. The policy,
+// the Host and Origin checks and the control CORS headers are in local-access.ts.
 // ---------------------------------------------------------------------------
-
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/**
- * Host name suffixes that public DNS does not serve, so a DNS-rebinding page
- * cannot use them: Docker (`host.docker.internal`), mDNS (`.local`) and
- * Kubernetes Service names (`<svc>.<ns>.svc`, `<svc>.<ns>.svc.cluster.local`).
- */
-const INTERNAL_HOST_SUFFIXES = [".localhost", ".internal", ".local", ".svc", ".svc.cluster.local"];
-
-const IPV4_LITERAL = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
-
-function crossOriginAllowedByEnv(): boolean {
-  const v = process.env.AIMOCK_ALLOW_CROSS_ORIGIN;
-  return v === "1" || v === "true";
-}
-
-/** An http(s) origin on localhost, 127.0.0.1 or [::1], any port. */
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
-    return (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      LOOPBACK_HOSTNAMES.has(url.hostname)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The host name of a `Host` header value (or an `allowedHosts` entry): port
- * removed, lower case, no trailing dot. IPv4 literals are in dotted form and
- * IPv6 literals keep their brackets. `null` if it will not parse as a host.
- */
-function hostHeaderName(host: string): string | null {
-  if (host === "" || /[\s/\\@?#]/.test(host)) return null;
-  try {
-    const name = new URL(`http://${host}`).hostname.toLowerCase();
-    const trimmed = name.endsWith(".") ? name.slice(0, -1) : name;
-    return trimmed === "" ? null : trimmed;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * An `allowedHosts` or AIMOCK_ALLOWED_HOSTS entry, normalized. Wildcards such
- * as `*.example.com` are not supported, so an entry with `*` is invalid.
- */
-function allowedHostEntry(entry: string): string | null {
-  return entry.includes("*") ? null : hostHeaderName(entry);
-}
-
-/**
- * The validated `allowedHosts` server option. A value other than an array of
- * host names fails startup, as an invalid `allowCrossOrigin` does in a config.
- */
-function allowedHostsOption(value: unknown): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) {
-    throw new TypeError(
-      `allowedHosts must be an array of host names, got ${JSON.stringify(value)}.`,
-    );
-  }
-  return value.map((entry: unknown) => {
-    const name = typeof entry === "string" ? allowedHostEntry(entry.trim()) : null;
-    if (name === null) {
-      throw new TypeError(`allowedHosts: invalid host name ${JSON.stringify(entry)}.`);
-    }
-    return name;
-  });
-}
-
-/** The comma-separated AIMOCK_ALLOWED_HOSTS list. An invalid entry fails startup. */
-function allowedHostsFromEnv(): string[] {
-  const raw = process.env.AIMOCK_ALLOWED_HOSTS;
-  if (raw === undefined) return [];
-  return raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "")
-    .map((entry) => {
-      const name = allowedHostEntry(entry);
-      if (name === null) {
-        throw new TypeError(`AIMOCK_ALLOWED_HOSTS: invalid host name ${JSON.stringify(entry)}.`);
-      }
-      return name;
-    });
-}
-
-interface LocalAccessPolicy {
-  /** The opt-out: keep the permissive `*` behaviour. */
-  allowCrossOrigin: boolean;
-  /**
-   * Extra `Host` names to accept: the listen host, the machine host name,
-   * `allowedHosts` and AIMOCK_ALLOWED_HOSTS (all normalized by hostHeaderName).
-   */
-  allowedHosts: ReadonlySet<string>;
-}
-
-/**
- * True when a page on this host name cannot be a DNS-rebinding attack: the
- * attacker needs a public DNS name, and none of these is one.
- */
-function isAllowedControlHost(name: string, policy: LocalAccessPolicy): boolean {
-  return (
-    name === "localhost" ||
-    IPV4_LITERAL.test(name) ||
-    name.startsWith("[") ||
-    !name.includes(".") ||
-    INTERNAL_HOST_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
-    policy.allowedHosts.has(name)
-  );
-}
-
-/**
- * Why a control-API request (HTTP or WebSocket upgrade) is refused, or `null`
- * when allowed.
- * A missing `Origin` (non-browser client) and a missing `Host` pass.
- */
-function localAccessViolation(req: http.IncomingMessage, policy: LocalAccessPolicy): string | null {
-  if (policy.allowCrossOrigin) return null;
-  const origin = req.headers.origin;
-  if (origin !== undefined && !isLoopbackOrigin(origin)) {
-    return "Forbidden: cross-origin access to aimock is disabled (see --allow-cross-origin)";
-  }
-  const host = req.headers.host;
-  if (host !== undefined) {
-    const name = hostHeaderName(host);
-    if (name === null || !isAllowedControlHost(name, policy)) {
-      return "Forbidden: Host header is not an allowed name (see --allowed-hosts)";
-    }
-  }
-  return null;
-}
-
-/**
- * CORS for the control API. With the opt-out on it is the provider `*` set.
- * Otherwise a loopback `Origin` is reflected and any other gets no ACAO.
- */
-function setControlCorsHeaders(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  policy: LocalAccessPolicy,
-): void {
-  if (policy.allowCrossOrigin) {
-    setCorsHeaders(res);
-    return;
-  }
-  res.setHeader("Vary", "Origin");
-  const origin = req.headers.origin;
-  if (origin === undefined || !isLoopbackOrigin(origin)) return;
-  for (const [key, value] of Object.entries(CORS_HEADERS)) {
-    res.setHeader(key, key === "Access-Control-Allow-Origin" ? origin : value);
-  }
-}
 
 /**
  * True for every path that reads or changes server state: the /__aimock
@@ -662,9 +494,19 @@ function isControlSurface(pathname: string): boolean {
   return pathname.startsWith(CONTROL_PREFIX) || normalizeCompatPath(pathname) === REQUESTS_PATH;
 }
 
-function writeLocalAccessRejection(res: http.ServerResponse, message: string): void {
-  res.writeHead(403, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: message }));
+/**
+ * {@link isControlSurface} for a raw request target (path and query, or the
+ * absolute form). A target that does not parse counts as control: no route
+ * serves it, so it never gets the provider `*` set.
+ */
+function isControlTarget(target: string): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(target, "http://localhost").pathname;
+  } catch {
+    return true;
+  }
+  return isControlSurface(pathname);
 }
 
 function handleOptions(res: http.ServerResponse): void {
@@ -3264,17 +3106,7 @@ async function startServer(
   ensureRawFixturePositions();
 
   const host = options?.host ?? "127.0.0.1";
-  const localAccess: LocalAccessPolicy = {
-    allowCrossOrigin: options?.allowCrossOrigin ?? crossOriginAllowedByEnv(),
-    allowedHosts: new Set(
-      [
-        hostHeaderName(host.includes(":") && !host.startsWith("[") ? `[${host}]` : host),
-        hostHeaderName(os.hostname()),
-        ...allowedHostsOption(options?.allowedHosts),
-        ...allowedHostsFromEnv(),
-      ].filter((name): name is string => name !== null),
-    ),
-  };
+  const localAccess: LocalAccessPolicy = resolveLocalAccessPolicy(host, options);
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;
   const serverOptions = options ?? {};
@@ -3792,7 +3624,9 @@ async function startServer(
           );
         }
       }
-      setCorsHeaders(res);
+      // A control request keeps the control CORS headers, never `*`.
+      if (isControlTarget(pathname)) setControlCorsHeaders(req, res, localAccess);
+      else setCorsHeaders(res);
       writeErrorResponse(
         res,
         status,
@@ -3997,7 +3831,9 @@ async function startServer(
           `${route}: journal write failed after handler error: ${jErr instanceof Error ? jErr.message : String(jErr)}`,
         );
       }
-      setCorsHeaders(res);
+      // The path is unknown, so this may be a control request: use the control
+      // CORS headers (a loopback Origin only, or `*` with allowCrossOrigin).
+      setControlCorsHeaders(req, res, localAccess);
       writeErrorResponse(
         res,
         400,
@@ -4033,6 +3869,9 @@ async function startServer(
       const violation = localAccessViolation(req, localAccess);
       if (violation !== null) {
         logger.warn(`${req.method ?? "?"} ${pathname}: ${violation}`);
+        // Reflects only a loopback Origin (refused for its Host), so the page
+        // can read the message. A refused foreign Origin still gets no ACAO.
+        setControlCorsHeaders(req, res, localAccess);
         writeLocalAccessRejection(res, violation);
         return;
       }
@@ -4069,7 +3908,8 @@ async function startServer(
       if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
         writeApiKeyHttpRejection(
           res,
-          setCorsHeaders,
+          // A control request keeps the control CORS headers, never `*`.
+          controlSurface ? (r) => setControlCorsHeaders(req, r, localAccess) : setCorsHeaders,
           pathname,
           resolvePolicy(defaults, req.headers).authErrors,
         );
@@ -4116,7 +3956,9 @@ async function startServer(
         body: null,
         response: { status: 400, fixture: null, source: "internal", error: message },
       });
-      setCorsHeaders(res);
+      // A control request keeps the control CORS headers, never `*`.
+      if (controlSurface) setControlCorsHeaders(req, res, localAccess);
+      else setCorsHeaders(res);
       writeErrorResponse(
         res,
         400,
