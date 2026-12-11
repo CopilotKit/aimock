@@ -45,6 +45,15 @@ import { McpRecorder, mcpRecordEnv, type RecorderHost } from "./mcp-recorder.js"
 import { validateSecretValues } from "./record-sanitize.js";
 import { StreamHoldControls, StreamHoldRegistry, handleStreamControl } from "./response/hold.js";
 import { markInterrupted } from "./response/lifecycle.js";
+import {
+  clearControlCorsHeaders,
+  isCorsPreflight,
+  localAccessViolation,
+  resolveLocalAccessPolicy,
+  setControlCorsHeaders,
+  standalonePathname,
+  writeLocalAccessRejection,
+} from "./local-access.js";
 
 export class MCPMock implements Mountable {
   private tools: Map<
@@ -421,12 +430,11 @@ export class MCPMock implements Mountable {
     if (this.server) {
       throw new Error("Server already started");
     }
-    // Each standalone run gets a new registry, as each LLMock server does.
-    if (this.ownsRegistry) this.streamHoldRegistry = new StreamHoldRegistry();
-    this.holdRegistryBound = true;
-
     const host = this.options.host ?? "127.0.0.1";
     const port = this.options.port ?? 0;
+    // A non-boolean allowCrossOrigin, a non-array allowedHosts or an invalid
+    // host name throws here. A failed start changes nothing.
+    const localAccess = resolveLocalAccessPolicy(host, this.options);
 
     return new Promise((resolve, reject) => {
       // The standalone server serves every path, as it always has: every
@@ -435,8 +443,29 @@ export class MCPMock implements Mountable {
       // optional GET SSE stream is declined, not mishandled.
       const srv = http.createServer((req, res) => {
         // Spec 4.5: the standalone server answers the stream hold routes.
-        const pathname = new URL(req.url ?? "/", "http://mcp.invalid").pathname;
-        if (pathname === "/__aimock/streams" || pathname.startsWith("/__aimock/streams/")) {
+        const pathname = standalonePathname(req, res, localAccess);
+        if (pathname === null) return;
+        // Every /__aimock path is local-only, as on LLMock's control API; one
+        // that is not a stream hold route is then served as before.
+        if (pathname === "/__aimock" || pathname.startsWith("/__aimock/")) {
+          const violation = localAccessViolation(req, localAccess);
+          if (violation !== null) {
+            // Logged as LLMock logs it; the standalone server always prints.
+            console.warn(`MCPMock: ${req.method ?? "?"} ${pathname}: ${violation}`);
+            // A loopback Origin refused only for its Host can read the 403;
+            // a foreign Origin still gets no ACAO, as on LLMock.
+            setControlCorsHeaders(req, res, localAccess);
+            writeLocalAccessRejection(res, violation);
+            return;
+          }
+          // The control CORS headers and preflight answer, as on LLMock. Any
+          // other OPTIONS goes to the handler, as before (record mode forwards it).
+          setControlCorsHeaders(req, res, localAccess);
+          if (isCorsPreflight(req)) {
+            res.writeHead(204);
+            res.end();
+            return;
+          }
           this.serveStreamControl(req, res, pathname.slice("/__aimock".length));
           return;
         }
@@ -444,6 +473,10 @@ export class MCPMock implements Mountable {
       });
 
       srv.listen(port, host, () => {
+        // Only a listening server binds a new registry, as each LLMock server
+        // does: a listen error (EADDRINUSE) leaves the old one in place.
+        if (this.ownsRegistry) this.streamHoldRegistry = new StreamHoldRegistry();
+        this.holdRegistryBound = true;
         this.server = srv;
         const addr = srv.address();
         if (typeof addr === "object" && addr !== null) {
@@ -504,7 +537,13 @@ export class MCPMock implements Mountable {
   ): void {
     handleStreamControl(req, res, subPath, this.streamHoldRegistry)
       .then((handled) => {
-        if (!handled) return this.serveStandalone(req, res);
+        if (handled) return;
+        // Record mode relays the upstream's response, CORS headers included,
+        // as before the control API was made local-only. The local-only
+        // check has passed, so the control CORS headers set above go: the
+        // client gets the upstream's set alone, never a mix of the two.
+        if (this.recorder) clearControlCorsHeaders(res);
+        return this.serveStandalone(req, res);
       })
       .catch((err: unknown) => failStandaloneRequest(res, err));
   }

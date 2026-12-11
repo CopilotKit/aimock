@@ -35,6 +35,14 @@ import {
   type StreamRelease,
 } from "./response/hold.js";
 import { httpLifecycle, markInterrupted, type DeliveryLifecycle } from "./response/lifecycle.js";
+import {
+  isCorsPreflight,
+  localAccessViolation,
+  resolveLocalAccessPolicy,
+  setControlCorsHeaders,
+  standalonePathname,
+  writeLocalAccessRejection,
+} from "./local-access.js";
 
 /**
  * The conversation store, plus what stream hold needs: the turns each task
@@ -399,22 +407,42 @@ export class A2AMock implements Mountable {
     if (this.server) {
       throw new Error("A2AMock server already started");
     }
-    // Each standalone run gets a new registry, as each LLMock server does.
-    if (this.ownsHoldRegistry) this.streamHolds = new StreamHoldRegistry();
-    this.holdRegistryBound = true;
-
     const host = this.options.host ?? "127.0.0.1";
     const port = this.options.port ?? 0;
+    // A non-boolean allowCrossOrigin, a non-array allowedHosts or an invalid
+    // host name throws here. A failed start changes nothing.
+    const localAccess = resolveLocalAccessPolicy(host, this.options);
 
     return new Promise<string>((resolve, reject) => {
       const srv = http.createServer(async (req, res) => {
-        const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-        // The stream hold control routes, as on LLMock's control API.
-        if (url.pathname.startsWith("/__aimock/")) {
+        // The local-access check below reads the raw Host header itself.
+        const pathname = standalonePathname(req, res, localAccess);
+        if (pathname === null) return;
+        // Every /__aimock path is local-only, as on LLMock's control API;
+        // the stream hold routes are served here, any other as before.
+        if (pathname === "/__aimock" || pathname.startsWith("/__aimock/")) {
+          const violation = localAccessViolation(req, localAccess);
+          if (violation !== null) {
+            // Logged as LLMock logs it; the standalone server always prints.
+            console.warn(`A2AMock: ${req.method ?? "?"} ${pathname}: ${violation}`);
+            // A loopback Origin refused only for its Host can read the 403;
+            // a foreign Origin still gets no ACAO, as on LLMock.
+            setControlCorsHeaders(req, res, localAccess);
+            writeLocalAccessRejection(res, violation);
+            return;
+          }
+          // The control CORS headers and preflight answer, as on LLMock. Any
+          // other OPTIONS goes to the handler, as before (record mode forwards it).
+          setControlCorsHeaders(req, res, localAccess);
+          if (isCorsPreflight(req)) {
+            res.writeHead(204);
+            res.end();
+            return;
+          }
           const handled = await handleStreamControl(
             req,
             res,
-            url.pathname.slice("/__aimock".length),
+            pathname.slice("/__aimock".length),
             this.streamHolds,
           ).catch((err) => {
             console.error("A2AMock request error:", err);
@@ -428,7 +456,7 @@ export class A2AMock implements Mountable {
           });
           if (handled) return;
         }
-        await this.handleRequest(req, res, url.pathname).catch((err) => {
+        await this.handleRequest(req, res, pathname).catch((err) => {
           console.error("A2AMock request error:", err);
           if (!res.headersSent) {
             res.writeHead(500);
@@ -436,13 +464,17 @@ export class A2AMock implements Mountable {
           } else if (!res.writableEnded) {
             res.end();
           }
-          this.journalRequest(req, url.pathname, res.statusCode);
+          this.journalRequest(req, pathname, res.statusCode);
         });
       });
 
       srv.on("error", reject);
 
       srv.listen(port, host, () => {
+        // Only a listening server binds a new registry, as each LLMock server
+        // does: a listen error (EADDRINUSE) leaves the old one in place.
+        if (this.ownsHoldRegistry) this.streamHolds = new StreamHoldRegistry();
+        this.holdRegistryBound = true;
         const addr = srv.address();
         if (typeof addr === "object" && addr !== null) {
           this.baseUrl = `http://${host}:${addr.port}`;
