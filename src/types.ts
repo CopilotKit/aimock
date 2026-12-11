@@ -1853,9 +1853,11 @@ export interface MockServerOptions {
   /**
    * Let any web origin use the `/__aimock/*` control API and the legacy
    * `/v1/_requests` route (default: false). When off, the control API answers
-   * CORS only for loopback origins (`localhost`, `127.0.0.1`, `[::1]`), rejects
-   * a request whose `Origin` is not loopback, and rejects a `Host` header that
-   * is not an allowed name, on every bind address (see `allowedHosts`).
+   * CORS only for loopback origins (`localhost`, `*.localhost`, `[::1]`, any
+   * `127.0.0.0/8` address, IPv4-mapped loopback such as `[::ffff:127.0.0.1]`,
+   * and `0.0.0.0`), rejects a request whose `Origin` is not loopback, and
+   * rejects a `Host` header that is not an allowed name, on every bind address
+   * (see `allowedHosts`).
    * WebSocket upgrades on control paths get the same check; provider routes and
    * provider WebSocket endpoints are not affected. Requests without an `Origin`
    * header (SDKs, curl) pass the `Origin` check but still get the `Host` check.
