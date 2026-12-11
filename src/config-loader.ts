@@ -205,6 +205,10 @@ export interface StartFromConfigOverrides {
   responsesTools?: ResponsesToolsMode;
   /** `aimock --policy`: overrides individual keys from `llm.policy`. */
   policy?: AimockPolicy;
+  /** `aimock --allow-cross-origin`: overrides `allowCrossOrigin`. */
+  allowCrossOrigin?: boolean;
+  /** `aimock --allowed-hosts`: added to `allowedHosts`. */
+  allowedHosts?: string[];
 }
 
 /** Both CLI entry points use the shared policy parser and treat failures as usage errors. */
@@ -287,6 +291,21 @@ export async function startFromConfig(
       `allowedHosts must be an array of host names or a comma-separated string, got ${JSON.stringify(rawAllowedHosts)}.`,
     );
   }
+  // The override is typed `string[]`, but a JavaScript caller can pass a
+  // string, which the spread below would split into single characters. Check
+  // it as the config field is checked, so a bad value names the field.
+  const rawOverrideHosts: unknown = overrides?.allowedHosts;
+  if (
+    rawOverrideHosts !== undefined &&
+    !(
+      Array.isArray(rawOverrideHosts) &&
+      rawOverrideHosts.every((entry: unknown) => typeof entry === "string")
+    )
+  ) {
+    throw new TypeError(
+      `overrides.allowedHosts must be an array of host names, got ${JSON.stringify(rawOverrideHosts)}.`,
+    );
+  }
   const mcpRecord = enableMcpRecording ? config.llm?.record?.mcp : undefined;
   // Misbehavior needs an explicit opt-in that a 1.44.0 config cannot contain.
   // 1.44.0 ignored `llm.misbehavior`, so without the opt-in the key is ignored
@@ -359,8 +378,10 @@ export async function startFromConfig(
       ...(enableMisbehavior ? { enableMisbehavior: true } : {}),
       record: llmRecordOf(config.llm?.record),
       metrics: config.metrics,
-      allowCrossOrigin,
-      ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+      allowCrossOrigin: overrides?.allowCrossOrigin ?? allowCrossOrigin,
+      ...(allowedHosts !== undefined || overrides?.allowedHosts !== undefined
+        ? { allowedHosts: [...(allowedHosts ?? []), ...(overrides?.allowedHosts ?? [])] }
+        : {}),
       strict: config.strict,
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
