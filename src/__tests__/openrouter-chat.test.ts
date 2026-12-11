@@ -266,6 +266,45 @@ describe("OpenRouter chat: streaming shaping", () => {
     expect(usageChunk?.service_tier).toBeNull();
   });
 
+  it("streams fixture reasoning as delta.reasoning + reasoning_details (#659)", async () => {
+    const fixtures: Fixture[] = [
+      { match: { userMessage: "t2:" }, response: { content: "ANSWER", reasoning: "I think." } },
+    ];
+    instance = await createServer(fixtures);
+    const res = await httpPost(`${instance.url}${OR}`, {
+      model: "openai/gpt-4o",
+      messages: [{ role: "user", content: "t2: hi" }],
+      stream: true,
+    });
+    const deltas = parseSSE(res.body).flatMap((c) => c.choices.map((ch) => ch.delta));
+    const reasoningDeltas = deltas.filter((d) => typeof d.reasoning === "string");
+    expect(reasoningDeltas.map((d) => d.reasoning).join("")).toBe("I think.");
+    for (const d of reasoningDeltas) {
+      expect(d.reasoning_details).toEqual([
+        { type: "reasoning.text", text: d.reasoning, format: "unknown", index: 0 },
+      ]);
+      // reasoning_content is kept alongside for existing readers.
+      expect(d.reasoning_content).toBe(d.reasoning);
+    }
+    expect(deltas.map((d) => d.content ?? "").join("")).toBe("ANSWER");
+  });
+
+  it("leaves the OpenAI /v1 stream reasoning as reasoning_content only (#659 control)", async () => {
+    const fixtures: Fixture[] = [
+      { match: { userMessage: "t2:" }, response: { content: "ANSWER", reasoning: "I think." } },
+    ];
+    instance = await createServer(fixtures);
+    const res = await httpPost(`${instance.url}${OAI}`, {
+      model: "gpt-4o",
+      messages: [{ role: "user", content: "t2: hi" }],
+      stream: true,
+    });
+    const deltas = parseSSE(res.body).flatMap((c) => c.choices.map((ch) => ch.delta));
+    expect(deltas.map((d) => d.reasoning_content ?? "").join("")).toBe("I think.");
+    expect(deltas.some((d) => "reasoning" in d)).toBe(false);
+    expect(deltas.some((d) => "reasoning_details" in d)).toBe(false);
+  });
+
   it("emits exactly ONE : OPENROUTER PROCESSING keepalive, first, only when opted in", async () => {
     const fixtures: Fixture[] = [
       { match: { userMessage: "off" }, response: { content: "a" } },

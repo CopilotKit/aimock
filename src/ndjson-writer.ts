@@ -54,5 +54,8 @@ export function ndjsonCodec<F = object>(): FrameCodec<F> {
       Connection: "keep-alive",
     },
     encode: (frame) => JSON.stringify(frame) + "\n",
+    // Stream hold only: Ollama's `done: true` line is the completion frame.
+    completes: (frame) =>
+      typeof frame === "object" && frame !== null && "done" in frame && frame.done === true,
   };
 }

@@ -288,6 +288,11 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
 <span class="kw">const</span> <span class="op">parts</span> = <span class="op">chunks</span>[<span class="num">0</span>].<span class="prop">candidates</span>[<span class="num">0</span>].<span class="prop">content</span>.<span class="prop">parts</span>;
 <span class="fn">expect</span>(<span class="op">parts</span>[<span class="num">0</span>].<span class="prop">functionCall</span>.<span class="prop">name</span>).<span class="fn">toBe</span>(<span class="str">"get_weather"</span>);</code></pre>
         </div>
+        <p>
+          A tool-call turn ends with <code>finishReason: "STOP"</code>, as real Gemini does. Set
+          <code>finishReason: "tool_calls"</code> on the fixture to get <code>FUNCTION_CALL</code>
+          instead.
+        </p>
 
         <h2>Request Translation</h2>
         <p>
@@ -295,13 +300,23 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           than OpenAI. aimock translates Gemini requests to the unified format via
           <code>geminiToCompletionRequest()</code> so the same fixture
           <code>match.userMessage</code> works regardless of which provider endpoint the request
-          arrives on.
+          arrives on. Snake_case request keys (<code>system_instruction</code>,
+          <code>generation_config</code>, <code>tools[].function_declarations</code>,
+          <code>function_call</code>/<code>function_response</code> parts) are read as their
+          camelCase names.
         </p>
 
         <h2>Gemini Live (WebSocket)</h2>
         <p>
           Gemini Live uses WebSocket at <code>/ws/google.ai.generativelanguage.*</code> for
           bidirectional streaming. See the <a href="/websocket">WebSocket APIs</a> page for details.
+        </p>
+        <p>
+          Gemini SSE and Gemini Live both support
+          <a href="/streaming-physics#stream-hold">stream hold</a>. On SSE the completion frame is
+          the last chunk (the one with <code>finishReason</code>), so at the clamp the client has
+          every chunk but the last. For Gemini Live turns, see
+          <a href="/websocket#stream-hold">WebSocket APIs: Stream hold</a>.
         </p>
 
         <div class="info-box">

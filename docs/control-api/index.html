@@ -62,6 +62,84 @@
           <a href="/test-plugins">aimock-pytest</a> client).
         </p>
 
+        <h2 id="local-only">Local-only access</h2>
+        <p>
+          By default the control API accepts only local callers. The same rules apply to the legacy
+          <code>/v1/_requests</code> journal route (including prefixed aliases such as
+          <code>/openai/v1/_requests</code>), including WebSocket upgrades on those paths. Provider
+          WebSocket endpoints (Realtime, Responses, Gemini Live, mounts) are unchanged and accept
+          any <code>Origin</code> and <code>Host</code>.
+        </p>
+        <ul>
+          <li>
+            A request whose <code>Origin</code> header is not a loopback origin
+            (<code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>, any port,
+            <code>http</code> or <code>https</code>) gets <code>403</code> with a JSON
+            <code>error</code>. This includes CORS preflights.
+          </li>
+          <li>
+            A loopback <code>Origin</code> is reflected in
+            <code>Access-Control-Allow-Origin</code> (with <code>Vary: Origin</code>), so a browser
+            harness on <code>http://localhost:3000</code> still works.
+          </li>
+          <li>
+            On every bind address (<code>127.0.0.1</code>, <code>0.0.0.0</code>, <code>::</code>), a
+            <code>Host</code> header gets <code>403</code> unless its name (port and trailing dot
+            removed, any case) is one that a DNS-rebinding page cannot use: <code>localhost</code>,
+            <code>*.localhost</code>, <code>127.0.0.0/8</code> or <code>[::1]</code>; any IPv4 or
+            bracketed IPv6 literal; a single-label name such as the Docker Compose service name
+            <code>aimock</code>; a name ending in <code>.internal</code>, <code>.local</code>,
+            <code>.svc</code> or <code>.svc.cluster.local</code> (<code>host.docker.internal</code>,
+            <code>aimock.default.svc.cluster.local</code>); the bind host; the machine host name; or
+            a name in <code>allowedHosts</code>. So <code>http://aimock:4010</code> keeps working in
+            Docker Compose.
+          </li>
+          <li>
+            Requests without an <code>Origin</code> header &mdash; SDKs, <code>curl</code>,
+            aimock-pytest, Playwright&rsquo;s <code>request</code> fixture &mdash; pass the
+            <code>Origin</code> check. The <code>Host</code> check above still applies to them.
+          </li>
+          <li>Provider endpoints keep <code>Access-Control-Allow-Origin: *</code>.</li>
+        </ul>
+        <p>
+          To let any web origin use the control API (the behavior before this default), pass
+          <code>--allow-cross-origin</code> to <code>llmock</code> (the <code>aimock</code> command
+          has no such flag), set <code>allowCrossOrigin: true</code> in the server options or at the
+          top level of <code>aimock.json</code> (any value other than <code>true</code> or
+          <code>false</code> there fails startup), or set <code>AIMOCK_ALLOW_CROSS_ORIGIN=1</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Opt out <span class="lang-tag">shell</span></div>
+          <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures --allow-cross-origin
+$ AIMOCK_ALLOW_CROSS_ORIGIN=1 npx @copilotkit/aimock --config aimock.json</code></pre>
+        </div>
+        <p>
+          To accept more <code>Host</code> names, such as an Ingress host or a Kubernetes
+          <code>&lt;service&gt;.&lt;namespace&gt;</code> name, pass <code>--allowed-hosts</code> to
+          <code>llmock</code> (comma-separated, repeatable), set <code>allowedHosts</code> in the
+          server options or at the top level of <code>aimock.json</code> (an array or a
+          comma-separated string), or set <code>AIMOCK_ALLOWED_HOSTS</code> (comma-separated). The
+          lists are combined. Entries are exact names, without wildcards; an entry with
+          <code>*</code> fails startup. A value that is not a list of host names fails startup. The
+          Helm chart sets <code>AIMOCK_ALLOWED_HOSTS</code> to the Service&rsquo;s
+          <code>&lt;name&gt;.&lt;namespace&gt;</code> form, plus its
+          <code>allowedHosts</code>
+          value.
+        </p>
+        <p>
+          If you reach the control API through any other DNS name, add that name to
+          <code>AIMOCK_ALLOWED_HOSTS</code> or <code>allowedHosts</code>. Examples: a public
+          deployment host name (Railway, an Ingress host), a cluster with a custom cluster domain,
+          or a Compose alias that contains a dot.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            Allow more Host names <span class="lang-tag">shell</span>
+          </div>
+          <pre><code>$ npx -p @copilotkit/aimock llmock -f ./fixtures -h 0.0.0.0 --allowed-hosts mock.example.com
+$ AIMOCK_ALLOWED_HOSTS=mock.example.com,aimock.testing npx @copilotkit/aimock --config aimock.json</code></pre>
+        </div>
+
         <h2>Route Overview</h2>
         <table class="endpoint-table">
           <thead>
@@ -110,6 +188,21 @@
                 <code>/__aimock/mcp/fakes/<wbr />report</code>
               </td>
               <td>The per-test MCP fake report: served, unused and failed fakes for a test id</td>
+            </tr>
+            <tr>
+              <td><code>GET</code></td>
+              <td><code>/__aimock/streams</code></td>
+              <td>
+                List streams that have a <a href="/streaming-physics#stream-hold">stream hold</a>,
+                with an optional long poll
+              </td>
+            </tr>
+            <tr>
+              <td><code>POST</code></td>
+              <td>
+                <code>/__aimock/streams/<wbr />{id}/release</code>
+              </td>
+              <td>Release a held stream by some frames, or all of the rest</td>
             </tr>
             <tr>
               <td><code>POST</code></td>
@@ -225,7 +318,8 @@
           latch of once-per-value <code>[chaos]</code> rejection warnings so the next request
           reports them again. It also clears the <a href="/files">Files API</a> store
           (<code>clearFileStore</code>) and unloads every MCP fake (see
-          <a href="#reset-effects-on-mcp-fakes">Reset effects on MCP fakes</a>).
+          <a href="#reset-effects-on-mcp-fakes">Reset effects on MCP fakes</a>). It aborts every
+          held or streaming stream that has a <a href="#streams">stream hold</a>, for every test id.
         </p>
         <div class="code-block">
           <div class="code-block-header">Full reset <span class="lang-tag">shell</span></div>
@@ -384,6 +478,16 @@
   <span class="cm">/* recorded request entries */</span>
 ]</code></pre>
         </div>
+
+        <p>
+          Journal entries never hold credentials. API-key headers, <code>Cookie</code>,
+          <code>Set-Cookie</code> and <code>Proxy-Authorization</code> are stored as
+          <code>[REDACTED]</code>. In the journaled <code>path</code>, the values of the
+          <code>key</code>, <code>api_key</code>, <code>apikey</code>, <code>token</code>,
+          <code>access_token</code>, <code>auth</code> and <code>signature</code> query parameters
+          (any case) are <code>[REDACTED]</code>; other parameters are kept. Fixture matching still
+          sees the real request.
+        </p>
 
         <h3>Legacy GET /v1/_requests</h3>
         <p>
@@ -635,6 +739,326 @@
           and clear the fakes report&rsquo;s event log.
           <code>POST /__aimock/reset/journal</code>
           leaves fakes and their state as they are. None of them closes MCP sessions.
+        </p>
+
+        <h2 id="streams">Stream hold</h2>
+        <p>
+          A fixture with <code>hold</code> pauses its streamed reply after a set number of frames
+          (see <a href="/streaming-physics#stream-hold">Streaming Physics: Stream hold</a>). These
+          two routes list the held streams and release them. Only streams whose fixture, A2A pattern
+          or MCP fake has a <code>hold</code> get a record; other streams have no progress view
+          here.
+        </p>
+        <p>
+          On LLMock, one <code>GET /__aimock/streams</code> lists the held streams of every surface,
+          including <code>A2AMock</code> and <code>MCPMock</code> instances mounted on it. A
+          standalone <code>A2AMock</code> or <code>MCPMock</code> serves the same two routes on its
+          own server.
+        </p>
+
+        <h3 id="streams-list">GET /__aimock/streams</h3>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Query param</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>testId</code></td>
+              <td>
+                The caller&rsquo;s test id. It sets which streams the caller can see; it is not a
+                filter like <code>StreamFilter.testId</code> in JS. With <code>__default__</code>
+                the caller sees every test&rsquo;s streams (see
+                <a href="#streams-test-id">Test-id scoping</a>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>state</code></td>
+              <td>
+                <code>streaming</code>, <code>held</code>, <code>completed</code> or
+                <code>interrupted</code>. Default: all.
+              </td>
+            </tr>
+            <tr>
+              <td><code>id</code></td>
+              <td>One stream id</td>
+            </tr>
+            <tr>
+              <td><code>surface</code></td>
+              <td>
+                One of <code>openai-chat</code>, <code>openai-responses</code>,
+                <code>openai-responses-ws</code>, <code>anthropic-messages</code>,
+                <code>gemini</code>, <code>gemini-interactions</code>, <code>bedrock-invoke</code>,
+                <code>bedrock-converse</code>, <code>cohere</code>, <code>ollama</code>,
+                <code>transcription</code>, <code>raw</code>, <code>openai-realtime</code>,
+                <code>gemini-live</code>, <code>openai-live</code>, <code>a2a</code>,
+                <code>mcp</code>
+              </td>
+            </tr>
+            <tr>
+              <td><code>waitMs</code></td>
+              <td>Long poll: an integer from 0 to 30000 (see below)</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The answer is <code>200 { "streams": [StreamRecord, ...] }</code>, oldest first. An
+          unknown param, a bad value, or a blank test id (an <code>X-Test-Id</code> header or a
+          <code>?testId=</code> that is present but blank) is a <code>400 { "error": "..." }</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">StreamRecord <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="prop">"id"</span>: <span class="str">"stream-5d0c2e"</span>,
+  <span class="prop">"journalId"</span>: <span class="str">"req-8f3a1c"</span>,
+  <span class="prop">"surface"</span>: <span class="str">"openai-chat"</span>,
+  <span class="prop">"testId"</span>: <span class="str">"checkout-stop"</span>,
+  <span class="prop">"method"</span>: <span class="str">"POST"</span>,
+  <span class="prop">"path"</span>: <span class="str">"/v1/chat/completions"</span>,
+  <span class="prop">"state"</span>: <span class="str">"held"</span>,
+  <span class="prop">"framesSent"</span>: <span class="num">2</span>,
+  <span class="prop">"totalFrames"</span>: <span class="num">7</span>,
+  <span class="prop">"holdCount"</span>: <span class="num">1</span>,
+  <span class="prop">"heldSince"</span>: <span class="num">1796665200000</span>,
+  <span class="prop">"timeoutMs"</span>: <span class="num">30000</span>
+}</code></pre>
+        </div>
+        <ul>
+          <li>
+            <code>id</code> is the stream id, not a journal id. <code>journalId</code> is the
+            journal entry once it exists, else <code>null</code>. A2A and MCP journal a call only
+            after its reply is written, so their <code>journalId</code> is <code>null</code> while
+            the stream runs.
+          </li>
+          <li>
+            <code>framesSent</code> and <code>totalFrames</code> count counted frames (see
+            <a href="/streaming-physics#counted-frames">Counted frames</a>).
+          </li>
+          <li>
+            <code>heldSince</code> is epoch milliseconds, or <code>null</code> when the stream is
+            not held. <code>holdCount</code> is how many times it has held.
+          </li>
+          <li>
+            <code>interruptReason</code> is present only when <code>state</code> is
+            <code>interrupted</code>: <code>client aborted</code>, <code>disconnectAfterMs</code>,
+            <code>hold timeout</code> or <code>hold aborted</code>.
+          </li>
+        </ul>
+
+        <h3 id="streams-long-poll">Long poll</h3>
+        <ul>
+          <li>
+            Without <code>waitMs</code>, or with <code>waitMs=0</code>, the route filters and
+            answers at once.
+          </li>
+          <li>
+            With <code>waitMs</code> &gt; 0 and a current match, it answers at once. Otherwise it
+            waits for the first of: a stream that now matches (200 with the matches),
+            <code>waitMs</code> passing (200 with <code>[]</code>), a reset or shutdown (200 with
+            <code>[]</code>).
+          </li>
+          <li>
+            With <code>id</code>: if that stream finishes, or has already finished, without matching
+            <code>state</code>, the route answers 200 with that one record at once.
+            <strong
+              >Callers that pass <code>id</code> must check <code>state</code> on the
+              result.</strong
+            >
+          </li>
+          <li>
+            An unknown <code>id</code> waits until <code>waitMs</code>, on purpose: the request may
+            not have reached aimock yet.
+          </li>
+          <li>If the caller disconnects, the wait is dropped.</li>
+        </ul>
+
+        <h3 id="streams-release">POST /__aimock/streams/{id}/release</h3>
+        <p>
+          The body is exactly one of <code>{ "frames": n }</code> (an integer from 1 to 1000000) or
+          <code>{ "all": true }</code>. <code>frames</code> sets the budget to exactly
+          <code>n</code> counted frames, after which the stream holds again if a hold point remains.
+          The route answers at once; it does not wait for the frames to be written.
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>When</th>
+              <th>Body</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>200</code></td>
+              <td>The stream was held and is now released.</td>
+              <td>
+                <code>{ "released": n | "all", "stream": StreamRecord }</code>, with
+                <code>state: "streaming"</code>
+              </td>
+            </tr>
+            <tr>
+              <td><code>400</code></td>
+              <td>
+                Bad JSON, both keys or neither, an unknown key, a bad <code>frames</code>, or
+                <code>all</code> not <code>true</code>. Also a blank <code>X-Test-Id</code> or
+                <code>?testId=</code>.
+              </td>
+              <td><code>{ "error": "..." }</code></td>
+            </tr>
+            <tr>
+              <td><code>404</code></td>
+              <td>Unknown id, or a stream of another test id.</td>
+              <td><code>{ "error": "...", "code": "unknown_stream" }</code></td>
+            </tr>
+            <tr>
+              <td><code>409</code></td>
+              <td>The stream is <code>streaming</code>, so it is not held.</td>
+              <td><code>{ "error": "...", "code": "not_held", "stream": StreamRecord }</code></td>
+            </tr>
+            <tr>
+              <td><code>410</code></td>
+              <td>The stream is <code>completed</code> or <code>interrupted</code>.</td>
+              <td><code>{ "error": "...", "code": "finished", "stream": StreamRecord }</code></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="code-block">
+          <div class="code-block-header">Wait, then step <span class="lang-tag">shell</span></div>
+          <pre><code>$ curl 'http://localhost:4010/__aimock/streams?state=held&amp;waitMs=10000'
+$ curl -X POST http://localhost:4010/__aimock/streams/stream-5d0c2e/release \
+    -H 'Content-Type: application/json' -d '{"frames": 1}'</code></pre>
+        </div>
+
+        <h3 id="streams-test-id">Test-id scoping</h3>
+        <ul>
+          <li>
+            Each stream records the test id of the request that started it:
+            <code>X-Test-Id</code> or <code>?testId=</code> on an HTTP request, the upgrade request
+            of a WebSocket, the live session&rsquo;s test id, or the MCP session&rsquo;s test id.
+          </li>
+          <li>
+            The caller&rsquo;s test id is <code>?testId=</code> or the <code>X-Test-Id</code>
+            header. The query param wins when both are set. A blank value in either place is a 400.
+          </li>
+          <li>
+            The caller&rsquo;s test id is a scope, not a filter: it decides which streams the caller
+            can see and release. To narrow a list, add <code>state</code>, <code>id</code> or
+            <code>surface</code>.
+          </li>
+          <li>
+            A caller with no test id, or with the default test id (<code>__default__</code>), sees
+            and can release every stream, of every test id. <code>?testId=__default__</code>
+            therefore lists every test&rsquo;s streams, not only the streams of requests sent
+            without a test id.
+          </li>
+          <li>
+            A caller with any other test id sees only its own streams. Other streams look unknown
+            (404).
+          </li>
+          <li>
+            <code>POST /__aimock/reset</code> is global: it aborts every test&rsquo;s held streams
+            with <code>hold aborted</code>.
+          </li>
+        </ul>
+
+        <h3 id="streams-js">JS methods</h3>
+        <p>
+          <code>LLMock</code>, <code>A2AMock</code> and <code>MCPMock</code> have the same three
+          methods. A mounted <code>A2AMock</code> or <code>MCPMock</code> uses the host&rsquo;s
+          streams. The JS methods are not scoped by test id.
+        </p>
+        <ul>
+          <li>
+            <code>streams(filter?: StreamFilter): StreamInfo[]</code> &mdash; snapshots, oldest
+            first. <code>StreamFilter</code> is <code>{ id?, testId?, state?, surface? }</code>.
+          </li>
+          <li>
+            <code
+              >waitForHeld(filter?: StreamFilter &amp; { timeoutMs?: number }):
+              Promise&lt;StreamInfo&gt;</code
+            >
+            &mdash; resolves with the first matching held stream, at once if one is already held.
+            <code>filter.state</code> is ignored. It rejects when <code>timeoutMs</code> (default
+            5000) passes, when <code>filter.id</code> names a stream that has finished (the error
+            has <code>code: "finished"</code> and <code>stream</code>), on a reset, when the server
+            stops, or at once when no stream hold registry is bound (for example, before
+            <code>start()</code>). Only the <code>finished</code> rejection has a <code>code</code>;
+            tell the others apart by the message.
+          </li>
+          <li>
+            <code
+              >releaseStream(id: string, release: { frames: number } | { all: true }):
+              StreamInfo</code
+            >
+            &mdash; the same rules as the route. A bad <code>release</code> throws a
+            <code>TypeError</code>; otherwise it throws an <code>Error</code> whose
+            <code>code</code> is <code>unknown_stream</code>, <code>not_held</code> or
+            <code>finished</code>.
+          </li>
+        </ul>
+
+        <h3 id="streams-example">Example: Playwright</h3>
+        <p>The app under test must:</p>
+        <ul>
+          <li>send <code>X-Test-Id: &lt;testId&gt;</code> on its LLM requests;</li>
+          <li>
+            cancel its upstream LLM request when the user clicks Stop. Without that, the stream
+            stays held until its timeout.
+          </li>
+        </ul>
+        <div class="code-block" data-hold-sample="stream-hold-playwright">
+          <div class="code-block-header">stop.spec.ts <span class="lang-tag">ts</span></div>
+          <pre><code><span class="kw">import</span> { <span class="op">test</span>, <span class="op">expect</span> } <span class="kw">from</span> <span class="str">"@playwright/test"</span>;
+<span class="kw">const</span> <span class="op">AIMOCK</span> = <span class="op">process</span>.<span class="prop">env</span>.<span class="prop">AIMOCK_URL</span>!;
+
+<span class="op">test</span>.<span class="fn">afterEach</span>(<span class="kw">async</span> ({ <span class="op">request</span> }) =&gt; {
+  <span class="kw">await</span> <span class="op">request</span>.<span class="fn">post</span>(<span class="str">`${AIMOCK}/__aimock/reset`</span>);
+});
+
+<span class="fn">test</span>(<span class="str">"Stop after the first token settles as stopped"</span>, <span class="kw">async</span> ({ <span class="op">page</span>, <span class="op">request</span> }) =&gt; {
+  <span class="kw">const</span> <span class="op">testId</span> = <span class="op">test</span>.<span class="fn">info</span>().<span class="prop">testId</span>;
+  <span class="kw">const</span> <span class="op">headers</span> = { <span class="str">"X-Test-Id"</span>: <span class="op">testId</span> };
+  <span class="kw">await</span> <span class="op">request</span>.<span class="fn">post</span>(<span class="str">`${AIMOCK}/__aimock/fixtures`</span>, {
+    <span class="prop">headers</span>,
+    <span class="prop">data</span>: {
+      <span class="prop">fixtures</span>: [
+        {
+          <span class="prop">match</span>: { <span class="prop">userMessage</span>: <span class="str">"write a haiku"</span> },
+          <span class="prop">response</span>: { <span class="prop">content</span>: <span class="str">"Silent server waits / one frame, then another"</span> },
+          <span class="prop">chunkSize</span>: <span class="num">10</span>,
+          <span class="prop">hold</span>: { <span class="prop">afterFrames</span>: <span class="num">2</span> }, <span class="cm">// OpenAI chat: frame 1 = role chunk, frame 2 = first text</span>
+        },
+      ],
+    },
+  });
+
+  <span class="kw">await</span> <span class="op">page</span>.<span class="fn">goto</span>(<span class="str">"/chat"</span>);
+  <span class="kw">await</span> <span class="op">page</span>.<span class="fn">getByRole</span>(<span class="str">"textbox"</span>).<span class="fn">fill</span>(<span class="str">"write a haiku"</span>);
+  <span class="kw">await</span> <span class="op">page</span>.<span class="fn">getByRole</span>(<span class="str">"button"</span>, { <span class="prop">name</span>: <span class="str">"Send"</span> }).<span class="fn">click</span>();
+
+  <span class="kw">const</span> <span class="op">held</span> = <span class="kw">await</span> (
+    <span class="kw">await</span> <span class="op">request</span>.<span class="fn">get</span>(<span class="str">`${AIMOCK}/__aimock/streams?state=held&amp;waitMs=10000`</span>, { <span class="prop">headers</span> })
+  ).<span class="fn">json</span>();
+  <span class="fn">expect</span>(<span class="op">held</span>.<span class="prop">streams</span>).<span class="fn">toHaveLength</span>(<span class="num">1</span>);
+  <span class="kw">const</span> <span class="op">id</span> = <span class="op">held</span>.<span class="prop">streams</span>[<span class="num">0</span>].<span class="prop">id</span>;
+
+  <span class="kw">await</span> <span class="fn">expect</span>(<span class="op">page</span>.<span class="fn">getByTestId</span>(<span class="str">"assistant-message"</span>)).<span class="fn">toContainText</span>(<span class="str">"Silent ser"</span>);
+  <span class="kw">await</span> <span class="op">page</span>.<span class="fn">getByRole</span>(<span class="str">"button"</span>, { <span class="prop">name</span>: <span class="str">"Stop"</span> }).<span class="fn">click</span>();
+  <span class="kw">await</span> <span class="fn">expect</span>(<span class="op">page</span>.<span class="fn">getByTestId</span>(<span class="str">"run-status"</span>)).<span class="fn">toHaveText</span>(<span class="str">"stopped"</span>);
+
+  <span class="kw">const</span> <span class="op">ended</span> = <span class="kw">await</span> (
+    <span class="kw">await</span> <span class="op">request</span>.<span class="fn">get</span>(<span class="str">`${AIMOCK}/__aimock/streams?id=${id}&amp;state=interrupted&amp;waitMs=5000`</span>, { <span class="prop">headers</span> })
+  ).<span class="fn">json</span>();
+  <span class="fn">expect</span>(<span class="op">ended</span>.<span class="prop">streams</span>[<span class="num">0</span>].<span class="prop">state</span>).<span class="fn">toBe</span>(<span class="str">"interrupted"</span>);
+  <span class="fn">expect</span>(<span class="op">ended</span>.<span class="prop">streams</span>[<span class="num">0</span>].<span class="prop">interruptReason</span>).<span class="fn">toBe</span>(<span class="str">"client aborted"</span>);
+  <span class="fn">expect</span>(<span class="op">ended</span>.<span class="prop">streams</span>[<span class="num">0</span>].<span class="prop">framesSent</span>).<span class="fn">toBe</span>(<span class="num">2</span>);
+});</code></pre>
+        </div>
+        <p>
+          The same test works against an A2A agent or an MCP tool call: set <code>hold</code> on the
+          A2A streaming task or the MCP fake call.
         </p>
 
         <h2>Error Injection</h2>

@@ -1,5 +1,140 @@
 # @copilotkit/aimock
 
+## [1.50.3] - 2026-12-10
+
+### Security
+
+- Record/proxy stays on the provider origin (bad paths get 400); provider keys are sent only there
+- Video/queue 30x not followed (502); downloads redirect without keys; off-host video bars private IPs
+- `/__aimock`, `/v1/_requests`: local-only; add hosts: `allowedHosts`; opt out: `--allow-cross-origin`
+- Journal redacts cookies, proxy credentials and credential query values
+
+### Changed
+
+- `aimock-pytest` 0.7.12 defaults to `@copilotkit/aimock` 1.50.3
+
+## [1.50.2] - 2026-12-10
+
+### Changed
+
+- `aimock-pytest` 0.7.11 defaults to `@copilotkit/aimock` 1.50.2
+
+### Added
+
+- `useAimock` for vitest and jest takes `fakesReportTimeoutMs` (default 10000 ms) (#699)
+
+### Fixed
+
+- Anthropic/Bedrock usage: input, output and cache token counts; invoke metrics (#691, #694, #700)
+- Ollama image-only input: chat matches earlier user text; `/api/generate` accepts it (#693, #697)
+- Responses `text.format` matches `responseFormat`; Gemini Live matches `systemMessage` (#669, #672)
+- Recorder saves a Responses stream whose client closes at `response.completed` (#690)
+- Fakes report fetch times out after 10s instead of hanging `afterEach` (#683)
+
+## [1.50.1] - 2026-12-09
+
+### Changed
+
+- `aimock-pytest` 0.7.10 defaults to `@copilotkit/aimock` 1.50.1
+
+### Fixed
+
+- Ollama `/api/chat` and `/api/generate` report `usage` as `prompt_eval_count`/`eval_count` (#687)
+
+## [1.50.0] - 2026-12-07
+
+### Changed
+
+- `aimock-pytest` 0.7.9 defaults to `@copilotkit/aimock` 1.50.0
+
+### Added
+
+- Fixture `hold: { afterFrames }` pauses a stream mid-reply until the test releases it (#680)
+- `/__aimock/streams` control API, plus `streams()`, `waitForHeld()` and `releaseStream()` (#680)
+- Hold covers HTTP SSE/NDJSON, Realtime, Responses WS, Gemini Live, live replay, A2A, MCP (#680)
+- An unreleased hold aborts after `timeoutMs` (default 30s), so a forgotten hold fails (#680)
+- A hold that cannot apply (non-streaming endpoint, AG-UI) fails loudly, never silently (#680)
+
+## [1.49.4] - 2026-12-07
+
+### Changed
+
+- `aimock-pytest` 0.7.8 defaults to `@copilotkit/aimock` 1.49.4
+
+### Added
+
+- Optional `embeddingsByType` on embedding fixtures keeps exact recorded Cohere int embeddings (#675)
+
+### Fixed
+
+- Cohere `/v2/embed` encodes each `embedding_types` key as Cohere does (base64, int8, binary…) (#674)
+- Recorder keeps base64-only Cohere embed replies instead of writing an error fixture (#675)
+
+Thanks to [@abhiramshaji-cyber](https://github.com/abhiramshaji-cyber) for the detailed report in #673.
+
+## [1.49.3] - 2026-12-06
+
+### Changed
+
+- `aimock-pytest` 0.7.7 defaults to `@copilotkit/aimock` 1.49.3
+
+### Fixed
+
+- Block bracketed-IPv6 and embedded-IPv4 SSRF bypasses in remote `--fixtures`; pin connect IP (#670)
+
+Thanks to [Berat Gül (@HeyImBG)](https://github.com/HeyImBG) for reporting the SSRF bypass.
+
+## [1.49.2] - 2026-12-05
+
+### Changed
+
+- `aimock-pytest` 0.7.6 defaults to `@copilotkit/aimock` 1.49.2
+
+### Fixed
+
+- `/v1/embeddings` honors `encoding_format: "base64"`; fixes openai-node default decoding (#667)
+
+## [1.49.1] - 2026-12-03
+
+### Changed
+
+- Gemini/Vertex tool-call turns now end with `STOP`, not `FUNCTION_CALL`, unless overridden (#665)
+- `aimock-pytest` 0.7.5 defaults to `@copilotkit/aimock` 1.49.1
+
+### Fixed
+
+- OpenRouter streams and records reasoning as `delta.reasoning` + `reasoning_details` (#663, #664)
+- Gemini matches tool results sent as snake_case `function_call`/`function_response` parts (#662)
+- Gemini reads snake_case `system_instruction`, `generation_config`, `function_declarations` (#665)
+
+## [1.49.0] - 2026-11-30
+
+### Added
+
+- Replayable seeded chaos: `--chaos-seed`/`x-aimock-chaos-seed`; journal `chaosOrigin` (#618, #653)
+- Recorder writes `requestHash`; stale replays get journal `staleFixture` and a warning (#640, #651)
+
+### Changed
+
+- `aimock-pytest` 0.7.4 defaults to `@copilotkit/aimock` 1.49.0
+
+### Fixed
+
+- Split image turns match `userMessage` on Anthropic, Gemini (+Live), Bedrock, Cohere (#643, #648)
+- `llmock` now errors on blank `--port`/`--host`/`--latency`/... values instead of starting (#644)
+
+## [1.48.1] - 2026-11-20
+
+### Changed
+
+- `aimock-pytest` 0.7.3 defaults to `@copilotkit/aimock` 1.48.1
+
+### Fixed
+
+- Record uncited non-streamed Responses replies as fixtures, not `proxy_error` (#619)
+- Record Gemini `embedContent` and Cohere v2 `embed` replies as embeddings, not `proxy_error` (#624)
+- Record empty non-streamed Anthropic, Gemini and Ollama replies as empty, not `proxy_error` (#623)
+
 ## [1.48.0] - 2026-11-10
 
 ### Added

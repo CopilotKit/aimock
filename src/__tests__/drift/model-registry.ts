@@ -161,6 +161,54 @@ export const includeFamilies: Record<Provider, Set<string>> = {
     // Decision: INCLUDE, recorded in
     // drift-proposals/openai-gpt-6.1-terra-new-family.md.
     "gpt-6.1-terra",
+    // gpt-6.2 point releases of the included `gpt-6-astra` and `gpt-6.1-sol`
+    // lines. Both were first flagged by Drift Tests run 44249205468
+    // (2026-11-17, 10:09 PM PST) and routed to needs-human PR #625. The
+    // normalizer keeps the `.2` version token, so each is its own family and
+    // must be enumerated.
+    //
+    // Classified on a LIVE PROBE (2026-11-20, drift-live-pr run 44799305557),
+    // not on lineage alone. `GET /v1/models/<id>` returns only `id` / `object` /
+    // `created` / `owned_by: "system"` / `shutdown_date: null`, the same shape
+    // as `gpt-6.1-sol`. A minimal /v1/chat/completions call to each returned
+    // 200, `object: "chat.completion"`, `finish_reason: "stop"` and a real
+    // assistant text turn, and /v1/responses returned 200, `status:
+    // "completed"` with an `output_text` part: the same shape `gpt-6.1-sol`
+    // returned in the same run. No name token places them in an excluded
+    // cluster, and they are not voice/audio families, so no
+    // knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/openai-gpt-6.2-astra-new-family.md and
+    // drift-proposals/openai-gpt-6.2-sol-new-family.md.
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    // `-healthcare` variants of the included gpt-6.x lines. All four were first
+    // flagged by Drift Tests run 45558538056 (2026-11-24, 10:09 PM PST) and
+    // routed to needs-human PR #635. The normalizer keeps the `-healthcare`
+    // token, so each is its own family and must be enumerated.
+    //
+    // Classified on a LIVE PROBE (2026-11-25, drift-live-pr run 45572123355),
+    // not on the name. Each listing entry and `GET /v1/models/<id>` returns only
+    // `id` / `object` / `created` / `owned_by: "system"` / `shutdown_date: null`,
+    // the same shape as `gpt-6.2-sol`, with no preview or early-access marker.
+    // A minimal /v1/chat/completions call to each returned 200,
+    // `object: "chat.completion"`, `finish_reason: "stop"` and a real assistant
+    // text turn, and /v1/responses returned 200, `status: "completed"` with an
+    // `output_text` part: the same shape the control `gpt-6.2-sol` returned in
+    // the same run. The response `model` field echoes the base line (for
+    // example `gpt-6-astra`). Not voice/audio families, so no
+    // knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/openai-gpt-6-astra-healthcare-new-family.md,
+    // drift-proposals/openai-gpt-6.1-sol-healthcare-new-family.md,
+    // drift-proposals/openai-gpt-6.2-astra-healthcare-new-family.md and
+    // drift-proposals/openai-gpt-6.2-sol-healthcare-new-family.md.
+    "gpt-6-astra-healthcare",
+    "gpt-6.1-sol-healthcare",
+    "gpt-6.2-astra-healthcare",
+    "gpt-6.2-sol-healthcare",
     // Codex line (coding chat; text output)
     "gpt-5-codex",
     "gpt-5.1-codex",
@@ -324,6 +372,43 @@ export const includeFamilies: Record<Provider, Set<string>> = {
     // Decision: INCLUDE, recorded in
     // drift-proposals/gemini-gemini-4-argon-new-family.md.
     "gemini-4-argon",
+    // Gemini 4 Hydrogen, first listed 2026-11-13 (Drift Tests run 43376684576,
+    // routed to needs-human PR #616). Google calls it a short-term GA release
+    // with no allowlist. Classified on the live listing plus a LIVE PROBE, not
+    // on the name, exactly as its sibling `gemini-4-argon`.
+    //
+    // Listing (2026-11-13): `displayName` and `description` both "Gemini 4
+    // Hydrogen", with no preview, experimental, confidential or EAP marker;
+    // `supportedGenerationMethods: [generateContent, countTokens,
+    // batchGenerateContent]` (set-identical to `gemini-4-argon`);
+    // `inputTokenLimit: 1048576`; `thinking: true`. No `bidiGenerateContent`,
+    // `embedContent` or `predict`. A plain text generateContent call returned
+    // 200 with a text part, `finishReason: "STOP"` and `candidatesTokensDetails`
+    // `modality: "TEXT"`, the same shape as `gemini-4-argon` probed in the same
+    // run. Not a voice/audio family, so no knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/gemini-gemini-4-hydrogen-new-family.md.
+    "gemini-4-hydrogen",
+    // Gemini 4 Neon, first flagged 2026-11-18 (Drift Tests run 44470085876,
+    // routed to needs-human PR #625). Classified on the live listing plus a
+    // LIVE PROBE, not on the name, exactly as its siblings `gemini-4-argon` and
+    // `gemini-4-hydrogen`.
+    //
+    // Listing (2026-11-20): `displayName` and `description` both "Gemini 4
+    // Neon", with no preview, experimental, confidential or EAP marker;
+    // `supportedGenerationMethods: [generateContent, countTokens,
+    // batchGenerateContent]` (set-identical to `gemini-4-hydrogen`);
+    // `inputTokenLimit: 1048576`; `thinking: true`. No `bidiGenerateContent`,
+    // `embedContent` or `predict`. A plain text generateContent call returned
+    // 200 with a text part, `finishReason: "STOP"` and `candidatesTokensDetails`
+    // `modality: "TEXT"`, the same shape as `gemini-4-hydrogen` probed in the
+    // same run (drift-live-pr run 44799305557). Not a voice/audio family, so no
+    // knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/gemini-gemini-4-neon-new-family.md.
+    "gemini-4-neon",
   ]),
 };
 
@@ -438,6 +523,21 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Decision: EXCLUDE, recorded in
     // drift-proposals/openai-gpt-live-1-new-family.md.
     "gpt-live-1",
+    // Point release of the same full-duplex voice line (`created` 2026-11-17),
+    // first flagged by Drift Tests run 44685766665 (2026-11-19, 10:09 PM PST) and
+    // routed to needs-human PR #625. The normalizer keeps the `.1` version
+    // token, so it does not collapse onto `gpt-live-1` and must be enumerated.
+    // `GET /v1/models/gpt-live-1.1` returns the bare `id` / `object` /
+    // `created` / `owned_by: "system"` / `shutdown_date: null` shape. Same
+    // reading as `gpt-live-1` above: a classification for the `/models`
+    // listing only, not a claim that aimock mocks it.
+    //
+    // PAIRED ENTRY: also in `knownVoiceModelFamilies` (voice-models.ts), for the
+    // same disjoint-surface reason as `gpt-live-1`.
+    //
+    // Decision: EXCLUDE, recorded in
+    // drift-proposals/openai-gpt-live-1.1-new-family.md.
+    "gpt-live-1.1",
     // Pre-GA `-alpha` codenames. The Drift Tests run on 2026-10-18 (run
     // 39103216353) saw all three on the live listing. By the next run they were
     // gone, and on 2026-10-20 `GET /v1/models/<id>` and /v1/chat/completions
@@ -489,6 +589,10 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Flash Image successor; outputs Image AND Text (provider card, 2026-10-06).
     // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1
     "gemini-nano-banana-2.1",
+    // Image generation and editing; outputs Image AND Text (provider card,
+    // December 2026). First listed in Drift Tests run 48485268856.
+    // https://aistudio.google.com/docs/models/gemini-nano-banana-3
+    "gemini-nano-banana-3",
     "imagen-4.0-fast-generate",
     "imagen-4.0-generate",
     "imagen-4.0-ultra-generate",
@@ -590,6 +694,9 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Decision: EXCLUDE, recorded in
     // drift-proposals/gemini-gemini-3.7-flash-video-understanding-eap-new-family.md.
     "gemini-3.7-flash-video-understanding-eap",
+    // Access-restricted (Fairwind cyber-defender program only), no GA yet; flip to include at GA like gemini-4-argon.
+    // Decision: EXCLUDE, recorded in drift-proposals/gemini-gemini-4-carbon-new-family.md.
+    "gemini-4-carbon",
     // Lyria 3.5, the GA tier of Google's music-generation line. Non-text
     // generative media, same category as the imagen-* / veo-* /
     // gemini-omni-1.1-flash entries.
@@ -741,6 +848,7 @@ export const deprecatedFamilies: Record<Provider, Set<string>> = {
     "claude-opus-4", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
     "claude-opus-4-1", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
     "claude-sonnet-4", // DEPRECATED 2026-08-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "claude-sonnet-4-5", // DEPRECATED 2026-12-01 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
   ]),
   gemini: familySet("gemini", [
     // drift-sync appends recorded deprecations here.

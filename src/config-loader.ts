@@ -10,6 +10,7 @@ import type {
   AimockPolicy,
   ApiKeyAuthConfig,
   ChaosConfig,
+  FixtureHold,
   McpRecordConfig,
   MisbehaviorConfig,
   MisbehaviorFaultId,
@@ -33,6 +34,7 @@ import type { QueryResult } from "./vector-types.js";
 import { Logger } from "./logger.js";
 import { wireMcpRecording } from "./mcp-recorder.js";
 import { assignPolicyEntry, parsePolicy, parsePolicyEntry } from "./response/policy.js";
+import { validateHold } from "./response/hold.js";
 
 export interface MCPConfigTool extends MCPToolDefinition {
   result?: string;
@@ -69,6 +71,11 @@ export interface A2AConfigPattern {
   delayMs?: number;
 }
 
+/** A streaming task pattern, which may also hold its stream. */
+export interface A2AConfigStreamingPattern extends A2AConfigPattern {
+  hold?: FixtureHold;
+}
+
 export interface A2AConfigAgent extends A2AAgentDefinition {
   conversations?: Array<{
     turns: Array<Omit<A2AConversationTurn, "pattern"> & { pattern: string }>;
@@ -76,7 +83,7 @@ export interface A2AConfigAgent extends A2AAgentDefinition {
   }>;
   messages?: A2AConfigPattern[];
   tasks?: A2AConfigPattern[];
-  streamingTasks?: A2AConfigPattern[];
+  streamingTasks?: A2AConfigStreamingPattern[];
 }
 
 export interface A2AConfig {
@@ -154,6 +161,10 @@ export interface AimockConfig {
   vector?: VectorConfig;
   services?: { search?: boolean; rerank?: boolean; moderate?: boolean };
   metrics?: boolean;
+  /** See `MockServerOptions.allowCrossOrigin`. */
+  allowCrossOrigin?: boolean;
+  /** See `MockServerOptions.allowedHosts`. An array or a comma-separated string. */
+  allowedHosts?: string[] | string;
   strict?: boolean;
   port?: number;
   host?: string;
@@ -249,6 +260,33 @@ export async function startFromConfig(
   // ignored (with a warning): nothing is mounted or validated and the log level
   // is unchanged. With the opt-in, an invalid value fails startup.
   const enableMcpRecording = booleanOptIn("enableMcpRecording") === true;
+  // `allowCrossOrigin` turns a security control off, so only a real boolean is
+  // accepted: a string such as "false" would be truthy and fails startup.
+  const allowCrossOrigin: unknown = config.allowCrossOrigin;
+  if (allowCrossOrigin !== undefined && typeof allowCrossOrigin !== "boolean") {
+    throw new TypeError(
+      `allowCrossOrigin must be true or false, got ${JSON.stringify(allowCrossOrigin)}.`,
+    );
+  }
+  // `allowedHosts` widens a security control, so a malformed value fails
+  // startup. The server validates each host name.
+  const rawAllowedHosts: unknown = config.allowedHosts;
+  let allowedHosts: string[] | undefined;
+  if (typeof rawAllowedHosts === "string") {
+    allowedHosts = rawAllowedHosts
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== "");
+  } else if (
+    Array.isArray(rawAllowedHosts) &&
+    rawAllowedHosts.every((entry: unknown) => typeof entry === "string")
+  ) {
+    allowedHosts = rawAllowedHosts;
+  } else if (rawAllowedHosts !== undefined) {
+    throw new TypeError(
+      `allowedHosts must be an array of host names or a comma-separated string, got ${JSON.stringify(rawAllowedHosts)}.`,
+    );
+  }
   const mcpRecord = enableMcpRecording ? config.llm?.record?.mcp : undefined;
   // Misbehavior needs an explicit opt-in that a 1.44.0 config cannot contain.
   // 1.44.0 ignored `llm.misbehavior`, so without the opt-in the key is ignored
@@ -321,6 +359,8 @@ export async function startFromConfig(
       ...(enableMisbehavior ? { enableMisbehavior: true } : {}),
       record: llmRecordOf(config.llm?.record),
       metrics: config.metrics,
+      allowCrossOrigin,
+      ...(allowedHosts !== undefined ? { allowedHosts } : {}),
       strict: config.strict,
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
@@ -395,6 +435,41 @@ export async function startFromConfig(
     const a2a = new A2AMock();
 
     if (a2aConfig.agents) {
+      // Stream hold: an error throws a TypeError, an unknown key inside it warns.
+      const checkHold = (hold: unknown, at: string): void => {
+        const issues = validateHold(hold, at);
+        const errors = issues.filter((issue) => issue.severity === "error");
+        if (errors.length > 0) {
+          throw new TypeError(errors.map((issue) => issue.message).join("; "));
+        }
+        for (const issue of issues) logger.warn(issue.message);
+      };
+      a2aConfig.agents.forEach((agentConfig, a) => {
+        const at = `a2a.agents[${a}]`;
+        // Message and task replies never stream (spec 5.6).
+        for (const [key, patterns] of [
+          ["messages", agentConfig.messages],
+          ["tasks", agentConfig.tasks],
+        ] as const) {
+          (patterns ?? []).forEach((p, i) => {
+            if (typeof p === "object" && p !== null && "hold" in p) {
+              throw new TypeError(
+                `${at}.${key}[${i}].hold is not supported: only streamingTasks and conversation turns stream`,
+              );
+            }
+          });
+        }
+        (agentConfig.streamingTasks ?? []).forEach((s, i) => {
+          if (s.hold !== undefined) checkHold(s.hold, `${at}.streamingTasks[${i}].hold`);
+        });
+        (agentConfig.conversations ?? []).forEach((c, i) => {
+          (c.turns ?? []).forEach((t, j) => {
+            if (t.hold !== undefined) {
+              checkHold(t.hold, `${at}.conversations[${i}].turns[${j}].hold`);
+            }
+          });
+        });
+      });
       for (const agentConfig of a2aConfig.agents) {
         const { messages, tasks, streamingTasks, conversations, ...def } = agentConfig;
         a2a.registerAgent(def);
@@ -413,7 +488,13 @@ export async function startFromConfig(
 
         if (streamingTasks) {
           for (const s of streamingTasks) {
-            a2a.onStreamingTask(def.name, s.pattern, s.events ?? [], s.delayMs);
+            a2a.onStreamingTask(
+              def.name,
+              s.pattern,
+              s.events ?? [],
+              s.delayMs,
+              s.hold !== undefined ? { hold: s.hold } : undefined,
+            );
           }
         }
         for (const conversation of conversations ?? []) {
@@ -434,6 +515,14 @@ export async function startFromConfig(
   if (config.agui) {
     const aguiConfig = config.agui;
     const agui = new AGUIMock();
+
+    (aguiConfig.fixtures ?? []).forEach((f, i) => {
+      if (typeof f === "object" && f !== null && "hold" in f) {
+        throw new TypeError(
+          `agui.fixtures[${i}].hold is not supported: AG-UI does not support stream hold`,
+        );
+      }
+    });
 
     if (aguiConfig.fixtures) {
       for (const f of aguiConfig.fixtures) {

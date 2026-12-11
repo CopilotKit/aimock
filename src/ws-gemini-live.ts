@@ -20,6 +20,7 @@ import type {
 } from "./types.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { matchFixtureDiagnostic } from "./router.js";
+import { geminiSystemText, normalizeGeminiRequest } from "./gemini.js";
 import {
   fixtureToolCallErrorCode,
   googleFixtureToolCallErrorDetails,
@@ -39,13 +40,26 @@ import {
   flattenHeaders,
   formatToMime,
   generateToolCallId,
+  isJsonObject,
   resolveFixtureBlocks,
   resolveFixtureBlockOutcome,
   resolveResponse,
   strictNoMatchMessage,
   strictNoMatchLogLine,
 } from "./helpers.js";
-import { markWsTurnStopped, watchWsClose, wsLifecycle } from "./response/lifecycle.js";
+import {
+  markInterrupted,
+  markWsTurnStopped,
+  watchWsClose,
+  wsLifecycle,
+  type DeliveryLifecycle,
+} from "./response/lifecycle.js";
+import {
+  boundHoldRegistry,
+  holdRegistryForWs,
+  type HoldRecord,
+  type StreamHoldRegistry,
+} from "./response/hold.js";
 import { delay, calculateDelay } from "./sse-writer.js";
 import { DEFAULT_TEST_ID, type Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
@@ -81,6 +95,8 @@ interface GeminiLiveSetup {
   model?: string;
   generationConfig?: Record<string, unknown>;
   tools?: GeminiLiveToolDef[];
+  systemInstruction?: { parts?: GeminiLivePart[] | null } | null;
+  system_instruction?: GeminiLiveSetup["systemInstruction"];
 }
 
 interface GeminiLiveClientContent {
@@ -111,6 +127,7 @@ interface SessionState {
   setupDone: boolean;
   model: string;
   tools: ToolDefinition[];
+  systemText: string;
   conversationHistory: ChatMessage[];
 }
 
@@ -178,7 +195,8 @@ function geminiTurnsToMessages(turns: GeminiLiveTurn[], logger?: Logger): ChatMe
         }
       } else {
         const text = textParts.map((p) => p.text!).join("");
-        messages.push({ role: "user", content: text });
+        const hasText = textParts.length > 0 || turn.parts.length === 0;
+        messages.push({ role: "user", content: hasText ? text : null });
       }
     } else if (role === "model") {
       const funcCalls = turn.parts.filter((p) => p.functionCall);
@@ -324,6 +342,86 @@ function preflightBlocks(
   });
 }
 
+// ─── Stream hold ────────────────────────────────────────────────────────────
+
+/**
+ * The registry a held turn registers with, or `undefined` when the fixture
+ * has no hold. An invalid programmatic `hold`, or a hold with no registry
+ * bound, throws into the connection's generic error path. Call it before
+ * the turn's lifecycle is created, so a throw leaves nothing to dispose.
+ */
+function turnHoldRegistry(
+  ws: WebSocketConnection,
+  fixture: Fixture,
+): StreamHoldRegistry | undefined {
+  return boundHoldRegistry(fixture.hold, holdRegistryForWs(ws));
+}
+
+/** The journal and record reason for a turn that threw mid-stream. */
+const TURN_ERROR_REASON = "server error";
+
+/**
+ * A held turn that threw mid-stream: mark its journal entry and its record
+ * interrupted, with the lifecycle's reason when it has one. A turn with no
+ * hold record is left as it was journaled. The turn's `finally` then
+ * disposes the lifecycle either way.
+ */
+function failThrownTurn(
+  entry: JournalEntry,
+  record: HoldRecord | undefined,
+  lifecycle: DeliveryLifecycle,
+): void {
+  if (record === undefined) return;
+  const reason = lifecycle.reason() ?? TURN_ERROR_REASON;
+  markInterrupted(entry, reason);
+  record.finish("interrupted", reason);
+}
+
+/** Register one turn. The completion frame is always the `turnComplete` message. */
+function registerTurnHold(
+  registry: StreamHoldRegistry | undefined,
+  fixture: Fixture,
+  entry: JournalEntry,
+  testId: string,
+  lifecycle: DeliveryLifecycle,
+  frames: { totalFrames: number; preCompletionFrames: number },
+): HoldRecord | undefined {
+  if (registry === undefined || fixture.hold === undefined) return undefined;
+  return registry.register({
+    surface: "gemini-live",
+    testId,
+    method: entry.method,
+    path: entry.path,
+    hold: fixture.hold,
+    ...frames,
+    hasCompletion: true,
+    owner: registry,
+    lifecycle,
+    journalId: entry.id,
+  });
+}
+
+/**
+ * Spec 5.6: a hold is never ignored. The audio reply and the empty-text reply
+ * send no counted frame, so a fixture with `hold` there is rejected through
+ * the connection's generic error path, before anything is registered. The
+ * rejection is journaled as a 500 that carries the message, as a fixture
+ * error is (`journalFixtureToolCallError`).
+ */
+function rejectUnstreamedHold(
+  fixture: Fixture,
+  journalEntry: (status: number) => JournalEntry,
+): void {
+  if (fixture.hold !== undefined) {
+    const message = "aimock: fixture has hold, but this reply is not streamed";
+    journalEntry(500).response.error = message;
+    throw new Error(message);
+  }
+}
+
+/** Text frames for `text` at `chunkSize`: what the loops below send. */
+const textFrames = (text: string, chunkSize: number): number => Math.ceil(text.length / chunkSize);
+
 // ─── Main handler ───────────────────────────────────────────────────────────
 
 export function handleWebSocketGeminiLive(
@@ -354,6 +452,7 @@ export function handleWebSocketGeminiLive(
     setupDone: false,
     model: defaults.model,
     tools: [],
+    systemText: "",
     conversationHistory: [],
   };
 
@@ -438,9 +537,17 @@ async function processMessage(
   // Handle setup message (accept both `setup` and `config` as aliases)
   const setupMsg = parsed.setup ?? parsed.config;
   if (setupMsg) {
+    const { systemInstruction } = normalizeGeminiRequest(setupMsg);
     session.setupDone = true;
     session.model = setupMsg.model ?? defaults.model;
     session.tools = convertTools(setupMsg.tools);
+    // A malformed systemInstruction is ignored, not rejected: setup accepted
+    // it before it reached matching, and those sessions must keep working.
+    session.systemText =
+      isJsonObject(systemInstruction) &&
+      (systemInstruction.parts == null || Array.isArray(systemInstruction.parts))
+        ? geminiSystemText(systemInstruction)
+        : "";
     ws.send(JSON.stringify({ setupComplete: {} }));
     return;
   }
@@ -513,7 +620,11 @@ async function processMessage(
 
   const completionReq: ChatCompletionRequest = {
     model: session.model,
-    messages: [...session.conversationHistory, ...newMessages],
+    messages: [
+      ...(session.systemText ? [{ role: "system" as const, content: session.systemText }] : []),
+      ...session.conversationHistory,
+      ...newMessages,
+    ],
     stream: true,
     tools: session.tools.length > 0 ? session.tools : undefined,
     _endpointType: "chat",
@@ -630,12 +741,23 @@ async function processMessage(
       misbehavior.summary.fault === "empty-response")
   ) {
     const journalEntry = addResponseEntry(200);
+    const malformed = misbehavior.summary.fault === "tool-args-invalid-json";
+    const holdRegistry = turnHoldRegistry(ws, fixture);
     const lifecycle = wsLifecycle(ws, fixture);
     const interruptTurn = () => {
       markWsTurnStopped(journalEntry, ws, lifecycle);
       ws.destroy();
     };
+    let record: HoldRecord | undefined;
+    let completed = false;
     try {
+      // One counted message. On `tool-args-invalid-json` it is also the
+      // completion frame (it carries `turnComplete`), so none precede it.
+      record = registerTurnHold(holdRegistry, fixture, journalEntry, testId, lifecycle, {
+        totalFrames: 1,
+        preCompletionFrames: malformed ? 0 : 1,
+      });
+      const gate = record?.gate;
       if (ws.isClosed) {
         interruptTurn();
         return;
@@ -652,7 +774,10 @@ async function processMessage(
         interruptTurn();
         return;
       }
-      const malformed = misbehavior.summary.fault === "tool-args-invalid-json";
+      if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+        interruptTurn();
+        return;
+      }
       ws.send(
         JSON.stringify({
           serverContent: malformed
@@ -660,6 +785,8 @@ async function processMessage(
             : { modelTurn: { parts: [{ text: "" }] } },
         }),
       );
+      gate?.frameWritten();
+      if (malformed) gate?.completionWritten();
       lifecycle.tick();
       if (lifecycle.signal.aborted || ws.isClosed) {
         interruptTurn();
@@ -667,14 +794,21 @@ async function processMessage(
       }
       // Like ordinary text streaming, completion follows the counted content chunk.
       if (!malformed) {
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interruptTurn();
+          return;
+        }
         ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+        gate?.completionWritten();
         if (ws.isClosed) {
           interruptTurn();
           return;
         }
         session.conversationHistory.push({ role: "assistant", content: "" });
       }
+      completed = true;
     } finally {
+      record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
       lifecycle.dispose();
     }
     return;
@@ -725,6 +859,7 @@ async function processMessage(
   // reasoning from the audio branch alone would invent a Live-wide capability
   // out of one fixture field. That gap is real but separate.
   if (isAudioResponse(response)) {
+    rejectUnstreamedHold(fixture, addResponseEntry);
     const journalEntry = addResponseEntry(200);
 
     const audioResp = response as AudioResponse;
@@ -812,97 +947,65 @@ async function processMessage(
     // payload — a silent drop. Legacy fixtures (no `blocks`) skip this entirely.
     if (response.blocks && response.blocks.length > 0) {
       const resolvedBlocks = preflightBlocks(response, journalEntry);
+      const holdRegistry = turnHoldRegistry(ws, fixture);
       const lifecycle = wsLifecycle(ws, fixture);
       const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
       const { recordedTimings } = fixture;
       let chunkIndex = 0;
       let interrupted = false;
+      let record: HoldRecord | undefined;
+      let completed = false;
+      try {
+        // Every toolCall block and every text chunk is one counted message.
+        const blockFrames = resolvedBlocks.reduce(
+          (n, b) => n + (b.type === "toolCall" ? 1 : textFrames(b.text, chunkSize)),
+          0,
+        );
+        record = registerTurnHold(holdRegistry, fixture, journalEntry, testId, lifecycle, {
+          totalFrames: blockFrames,
+          preCompletionFrames: blockFrames,
+        });
+        const gate = record?.gate;
 
-      // Accumulate the equivalent assistant turn for conversation history, so a
-      // follow-up turn sees the same content + tool_calls as the legacy path.
-      let historyContent = "";
-      const historyToolCalls: {
-        id: string;
-        type: "function";
-        function: { name: string; arguments: string };
-      }[] = [];
+        // Accumulate the equivalent assistant turn for conversation history, so a
+        // follow-up turn sees the same content + tool_calls as the legacy path.
+        let historyContent = "";
+        const historyToolCalls: {
+          id: string;
+          type: "function";
+          function: { name: string; arguments: string };
+        }[] = [];
 
-      outer: for (const block of resolvedBlocks) {
-        if (block.type === "toolCall") {
-          if (ws.isClosed) break;
-          const tcDelay = calculateDelay(
-            chunkIndex,
-            undefined,
-            latency,
-            recordedTimings,
-            replaySpeed,
-          );
-          if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
-          if (lifecycle.signal.aborted) {
-            interrupted = true;
-            break;
-          }
-          if (ws.isClosed) break;
-
-          const resolvedId = block.id ?? generateToolCallId();
-          const argsObj = liveToolArguments(block);
-
-          try {
-            ws.send(
-              JSON.stringify({
-                toolCall: { functionCalls: [{ name: block.name, args: argsObj, id: resolvedId }] },
-              }),
-            );
-          } catch (err) {
-            defaults.logger.debug(
-              "[gemini-live] send failed during blocks streaming, closing",
-              err,
-            );
-            break;
-          }
-          chunkIndex++;
-          historyToolCalls.push({
-            id: resolvedId,
-            type: "function" as const,
-            function: { name: block.name, arguments: block.arguments },
-          });
-          lifecycle.tick();
-          if (lifecycle.signal.aborted) {
-            interrupted = true;
-            break;
-          }
-        } else {
-          const text = block.text;
-          historyContent += text;
-          if (text.length === 0) {
-            // An empty text block carries no wire content, so emit nothing and
-            // spend no chunk: the old guard sent a useless empty `modelTurn`
-            // message and `continue`d WITHOUT `chunkIndex++`/`interruption.tick()`,
-            // which leaked the next block past `truncateAfterChunks` and shifted
-            // `recordedTimings` indexing for every following block. Skipping
-            // keeps non-empty-block output byte-identical and the chunk/timing
-            // accounting correct.
-            continue;
-          }
-          for (let i = 0; i < text.length; i += chunkSize) {
-            if (ws.isClosed) break outer;
-            const chunkDelay = calculateDelay(
+        outer: for (const block of resolvedBlocks) {
+          if (block.type === "toolCall") {
+            if (ws.isClosed) break;
+            const tcDelay = calculateDelay(
               chunkIndex,
               undefined,
               latency,
               recordedTimings,
               replaySpeed,
             );
-            if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
+            if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
             if (lifecycle.signal.aborted) {
               interrupted = true;
-              break outer;
+              break;
             }
-            if (ws.isClosed) break outer;
+            if (ws.isClosed) break;
+            if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+              interrupted = true;
+              break;
+            }
+
+            const resolvedId = block.id ?? generateToolCallId();
+            const argsObj = liveToolArguments(block);
+
             try {
               ws.send(
                 JSON.stringify({
-                  serverContent: { modelTurn: { parts: [{ text: text.slice(i, i + chunkSize) }] } },
+                  toolCall: {
+                    functionCalls: [{ name: block.name, args: argsObj, id: resolvedId }],
+                  },
                 }),
               );
             } catch (err) {
@@ -910,14 +1013,186 @@ async function processMessage(
                 "[gemini-live] send failed during blocks streaming, closing",
                 err,
               );
-              break outer;
+              break;
             }
             chunkIndex++;
+            gate?.frameWritten();
+            historyToolCalls.push({
+              id: resolvedId,
+              type: "function" as const,
+              function: { name: block.name, arguments: block.arguments },
+            });
             lifecycle.tick();
             if (lifecycle.signal.aborted) {
               interrupted = true;
-              break outer;
+              break;
             }
+          } else {
+            const text = block.text;
+            historyContent += text;
+            if (text.length === 0) {
+              // An empty text block carries no wire content, so emit nothing and
+              // spend no chunk: the old guard sent a useless empty `modelTurn`
+              // message and `continue`d WITHOUT `chunkIndex++`/`interruption.tick()`,
+              // which leaked the next block past `truncateAfterChunks` and shifted
+              // `recordedTimings` indexing for every following block. Skipping
+              // keeps non-empty-block output byte-identical and the chunk/timing
+              // accounting correct.
+              continue;
+            }
+            for (let i = 0; i < text.length; i += chunkSize) {
+              if (ws.isClosed) break outer;
+              const chunkDelay = calculateDelay(
+                chunkIndex,
+                undefined,
+                latency,
+                recordedTimings,
+                replaySpeed,
+              );
+              if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
+              if (lifecycle.signal.aborted) {
+                interrupted = true;
+                break outer;
+              }
+              if (ws.isClosed) break outer;
+              if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+                interrupted = true;
+                break outer;
+              }
+              try {
+                ws.send(
+                  JSON.stringify({
+                    serverContent: {
+                      modelTurn: { parts: [{ text: text.slice(i, i + chunkSize) }] },
+                    },
+                  }),
+                );
+              } catch (err) {
+                defaults.logger.debug(
+                  "[gemini-live] send failed during blocks streaming, closing",
+                  err,
+                );
+                break outer;
+              }
+              chunkIndex++;
+              gate?.frameWritten();
+              lifecycle.tick();
+              if (lifecycle.signal.aborted) {
+                interrupted = true;
+                break outer;
+              }
+            }
+          }
+        }
+
+        if (
+          !interrupted &&
+          !ws.isClosed &&
+          gate !== undefined &&
+          gate.mustWait() &&
+          !(await gate.wait())
+        ) {
+          interrupted = true;
+        }
+
+        if (interrupted || ws.isClosed) {
+          ws.destroy();
+          markWsTurnStopped(journalEntry, ws, lifecycle);
+          lifecycle.dispose();
+          return;
+        }
+
+        lifecycle.dispose();
+
+        ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+        gate?.completionWritten();
+        if (ws.isClosed) {
+          markWsTurnStopped(journalEntry, ws, lifecycle);
+          return;
+        }
+
+        session.conversationHistory.push({
+          role: "assistant",
+          content: historyContent || null,
+          ...(historyToolCalls.length > 0 ? { tool_calls: historyToolCalls } : {}),
+        });
+        completed = true;
+        return;
+      } catch (err) {
+        failThrownTurn(journalEntry, record, lifecycle);
+        throw err;
+      } finally {
+        record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+        lifecycle.dispose();
+      }
+    }
+
+    const functionToolCalls = preflightToolArguments(response, journalEntry);
+    const content = response.content ?? "";
+    const chunkList: string[] = [];
+    for (let i = 0; i < content.length; i += chunkSize) {
+      chunkList.push(content.slice(i, i + chunkSize));
+    }
+
+    const holdRegistry = turnHoldRegistry(ws, fixture);
+    const lifecycle = wsLifecycle(ws, fixture);
+    const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
+    const { recordedTimings } = fixture;
+    let interrupted = false;
+    let record: HoldRecord | undefined;
+    let completed = false;
+    try {
+      // Each text chunk and the one toolCall message are counted. The empty
+      // `modelTurn` sent for empty content is not counted, and never held.
+      record = registerTurnHold(holdRegistry, fixture, journalEntry, testId, lifecycle, {
+        totalFrames: chunkList.length + 1,
+        preCompletionFrames: chunkList.length + 1,
+      });
+      const gate = record?.gate;
+
+      // Stream text content chunks (turnComplete omitted — sent as a separate message later)
+      if (content.length === 0) {
+        if (!ws.isClosed) {
+          ws.send(
+            JSON.stringify({
+              serverContent: {
+                modelTurn: { parts: [{ text: "" }] },
+              },
+            }),
+          );
+        }
+      } else {
+        for (let i = 0; i < chunkList.length; i++) {
+          if (ws.isClosed) break;
+          const chunkDelay = calculateDelay(i, undefined, latency, recordedTimings, replaySpeed);
+          if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
+          if (lifecycle.signal.aborted) {
+            interrupted = true;
+            break;
+          }
+          if (ws.isClosed) break;
+          if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+            interrupted = true;
+            break;
+          }
+
+          try {
+            ws.send(
+              JSON.stringify({
+                serverContent: {
+                  modelTurn: { parts: [{ text: chunkList[i] }] },
+                },
+              }),
+            );
+          } catch (err) {
+            defaults.logger.debug("[gemini-live] send failed during text streaming, closing", err);
+            break;
+          }
+          gate?.frameWritten();
+          lifecycle.tick();
+          if (lifecycle.signal.aborted) {
+            interrupted = true;
+            break;
           }
         }
       }
@@ -929,157 +1204,99 @@ async function processMessage(
         return;
       }
 
-      lifecycle.dispose();
+      // Pre-compute tool calls with stable IDs so wire message and history match
+      const resolvedToolCalls = functionToolCalls.map((tc) => ({
+        ...tc,
+        resolvedId: tc.id ?? generateToolCallId(),
+      }));
 
-      ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
-      if (ws.isClosed) {
-        markWsTurnStopped(journalEntry, ws, lifecycle);
-        return;
-      }
-
-      session.conversationHistory.push({
-        role: "assistant",
-        content: historyContent || null,
-        ...(historyToolCalls.length > 0 ? { tool_calls: historyToolCalls } : {}),
-      });
-      return;
-    }
-
-    const functionToolCalls = preflightToolArguments(response, journalEntry);
-    const content = response.content ?? "";
-    const chunkList: string[] = [];
-    for (let i = 0; i < content.length; i += chunkSize) {
-      chunkList.push(content.slice(i, i + chunkSize));
-    }
-
-    const lifecycle = wsLifecycle(ws, fixture);
-    const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
-    const { recordedTimings } = fixture;
-    let interrupted = false;
-
-    // Stream text content chunks (turnComplete omitted — sent as a separate message later)
-    if (content.length === 0) {
+      // Send tool calls
       if (!ws.isClosed) {
-        ws.send(
-          JSON.stringify({
-            serverContent: {
-              modelTurn: { parts: [{ text: "" }] },
-            },
-          }),
+        const tcDelay = calculateDelay(
+          chunkList.length,
+          undefined,
+          latency,
+          recordedTimings,
+          replaySpeed,
         );
-      }
-    } else {
-      for (let i = 0; i < chunkList.length; i++) {
-        if (ws.isClosed) break;
-        const chunkDelay = calculateDelay(i, undefined, latency, recordedTimings, replaySpeed);
-        if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
-        if (lifecycle.signal.aborted) {
-          interrupted = true;
-          break;
+        if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
+        if (
+          lifecycle.signal.aborted ||
+          ws.isClosed ||
+          (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+        ) {
+          ws.destroy();
+          markWsTurnStopped(journalEntry, ws, lifecycle);
+          lifecycle.dispose();
+          return;
         }
-        if (ws.isClosed) break;
 
-        try {
-          ws.send(
-            JSON.stringify({
-              serverContent: {
-                modelTurn: { parts: [{ text: chunkList[i] }] },
-              },
-            }),
-          );
-        } catch (err) {
-          defaults.logger.debug("[gemini-live] send failed during text streaming, closing", err);
-          break;
-        }
+        const functionCalls = resolvedToolCalls.map((tc) => {
+          const argsObj = liveToolArguments(tc);
+          return {
+            name: tc.name,
+            args: argsObj,
+            id: tc.resolvedId,
+          };
+        });
+
+        ws.send(JSON.stringify({ toolCall: { functionCalls } }));
+        gate?.frameWritten();
         lifecycle.tick();
-        if (lifecycle.signal.aborted) {
-          interrupted = true;
-          break;
-        }
       }
-    }
 
-    if (interrupted || ws.isClosed) {
-      ws.destroy();
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
-      return;
-    }
-
-    // Pre-compute tool calls with stable IDs so wire message and history match
-    const resolvedToolCalls = functionToolCalls.map((tc) => ({
-      ...tc,
-      resolvedId: tc.id ?? generateToolCallId(),
-    }));
-
-    // Send tool calls
-    if (!ws.isClosed) {
-      const tcDelay = calculateDelay(
-        chunkList.length,
-        undefined,
-        latency,
-        recordedTimings,
-        replaySpeed,
-      );
-      if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
-      if (lifecycle.signal.aborted || ws.isClosed) {
+      if (
+        lifecycle.signal.aborted ||
+        ws.isClosed ||
+        (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+      ) {
         ws.destroy();
         markWsTurnStopped(journalEntry, ws, lifecycle);
         lifecycle.dispose();
         return;
       }
 
-      const functionCalls = resolvedToolCalls.map((tc) => {
-        const argsObj = liveToolArguments(tc);
-        return {
-          name: tc.name,
-          args: argsObj,
-          id: tc.resolvedId,
-        };
-      });
-
-      ws.send(JSON.stringify({ toolCall: { functionCalls } }));
-      lifecycle.tick();
-    }
-
-    if (lifecycle.signal.aborted || ws.isClosed) {
-      ws.destroy();
-      markWsTurnStopped(journalEntry, ws, lifecycle);
       lifecycle.dispose();
+
+      // Send turnComplete
+      ws.send(
+        JSON.stringify({
+          serverContent: { turnComplete: true },
+        }),
+      );
+      gate?.completionWritten();
+      if (ws.isClosed) {
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        return;
+      }
+
+      // Add to conversation history using the same resolved IDs from the wire message
+      session.conversationHistory.push({
+        role: "assistant",
+        content: content || null,
+        tool_calls: resolvedToolCalls.map((tc) => ({
+          id: tc.resolvedId,
+          type: "function" as const,
+          function: {
+            name: tc.name,
+            arguments: tc.arguments,
+          },
+        })),
+      });
+      completed = true;
       return;
+    } catch (err) {
+      failThrownTurn(journalEntry, record, lifecycle);
+      throw err;
+    } finally {
+      record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+      lifecycle.dispose();
     }
-
-    lifecycle.dispose();
-
-    // Send turnComplete
-    ws.send(
-      JSON.stringify({
-        serverContent: { turnComplete: true },
-      }),
-    );
-    if (ws.isClosed) {
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      return;
-    }
-
-    // Add to conversation history using the same resolved IDs from the wire message
-    session.conversationHistory.push({
-      role: "assistant",
-      content: content || null,
-      tool_calls: resolvedToolCalls.map((tc) => ({
-        id: tc.resolvedId,
-        type: "function" as const,
-        function: {
-          name: tc.name,
-          arguments: tc.arguments,
-        },
-      })),
-    });
-    return;
   }
 
   // Text response — stream chunks with serverContent
   if (isTextResponse(response)) {
+    if (response.content.length === 0) rejectUnstreamedHold(fixture, addResponseEntry);
     const journalEntry = addResponseEntry(200);
 
     const content = response.content;
@@ -1118,64 +1335,97 @@ async function processMessage(
       chunks.push(content.slice(i, i + chunkSize));
     }
 
+    const holdRegistry = turnHoldRegistry(ws, fixture);
     const lifecycle = wsLifecycle(ws, fixture);
     const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
     const { recordedTimings } = fixture;
     let interrupted = false;
+    let record: HoldRecord | undefined;
+    let completed = false;
+    try {
+      record = registerTurnHold(holdRegistry, fixture, journalEntry, testId, lifecycle, {
+        totalFrames: chunks.length,
+        preCompletionFrames: chunks.length,
+      });
+      const gate = record?.gate;
 
-    // Stream content chunks without turnComplete (sent separately after)
-    for (let i = 0; i < chunks.length; i++) {
-      if (ws.isClosed) break;
-      const chunkDelay = calculateDelay(i, undefined, latency, recordedTimings, replaySpeed);
-      if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
-      if (lifecycle.signal.aborted) {
+      // Stream content chunks without turnComplete (sent separately after)
+      for (let i = 0; i < chunks.length; i++) {
+        if (ws.isClosed) break;
+        const chunkDelay = calculateDelay(i, undefined, latency, recordedTimings, replaySpeed);
+        if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
+        if (lifecycle.signal.aborted) {
+          interrupted = true;
+          break;
+        }
+        if (ws.isClosed) break;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interrupted = true;
+          break;
+        }
+
+        try {
+          ws.send(
+            JSON.stringify({
+              serverContent: {
+                modelTurn: { parts: [{ text: chunks[i] }] },
+              },
+            }),
+          );
+        } catch (err) {
+          defaults.logger.debug("[gemini-live] send failed during text streaming, closing", err);
+          break;
+        }
+        gate?.frameWritten();
+        lifecycle.tick();
+        if (lifecycle.signal.aborted) {
+          interrupted = true;
+          break;
+        }
+      }
+
+      if (
+        !interrupted &&
+        !ws.isClosed &&
+        gate !== undefined &&
+        gate.mustWait() &&
+        !(await gate.wait())
+      ) {
         interrupted = true;
-        break;
       }
-      if (ws.isClosed) break;
 
-      try {
-        ws.send(
-          JSON.stringify({
-            serverContent: {
-              modelTurn: { parts: [{ text: chunks[i] }] },
-            },
-          }),
-        );
-      } catch (err) {
-        defaults.logger.debug("[gemini-live] send failed during text streaming, closing", err);
-        break;
+      if (interrupted || ws.isClosed) {
+        ws.destroy();
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        lifecycle.dispose();
+        return;
       }
-      lifecycle.tick();
-      if (lifecycle.signal.aborted) {
-        interrupted = true;
-        break;
-      }
-    }
 
-    if (interrupted || ws.isClosed) {
-      ws.destroy();
-      markWsTurnStopped(journalEntry, ws, lifecycle);
       lifecycle.dispose();
+
+      // Send separate turnComplete message
+      ws.send(
+        JSON.stringify({
+          serverContent: { turnComplete: true },
+        }),
+      );
+      gate?.completionWritten();
+      if (ws.isClosed) {
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        return;
+      }
+
+      // Add assistant response to conversation history
+      session.conversationHistory.push({ role: "assistant", content });
+      completed = true;
       return;
+    } catch (err) {
+      failThrownTurn(journalEntry, record, lifecycle);
+      throw err;
+    } finally {
+      record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+      lifecycle.dispose();
     }
-
-    lifecycle.dispose();
-
-    // Send separate turnComplete message
-    ws.send(
-      JSON.stringify({
-        serverContent: { turnComplete: true },
-      }),
-    );
-    if (ws.isClosed) {
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      return;
-    }
-
-    // Add assistant response to conversation history
-    session.conversationHistory.push({ role: "assistant", content });
-    return;
   }
 
   // Tool call response
@@ -1184,76 +1434,104 @@ async function processMessage(
 
     const functionToolCalls = preflightToolArguments(response, journalEntry);
 
+    const holdRegistry = turnHoldRegistry(ws, fixture);
     const lifecycle = wsLifecycle(ws, fixture);
     const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
     const { recordedTimings } = fixture;
+    let record: HoldRecord | undefined;
+    let completed = false;
+    try {
+      // The one toolCall message is the only counted frame.
+      record = registerTurnHold(holdRegistry, fixture, journalEntry, testId, lifecycle, {
+        totalFrames: 1,
+        preCompletionFrames: 1,
+      });
+      const gate = record?.gate;
 
-    if (ws.isClosed) {
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
-      return;
-    }
-    const tcDelay = calculateDelay(0, undefined, latency, recordedTimings, replaySpeed);
-    if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
-    if (lifecycle.signal.aborted || ws.isClosed) {
-      ws.destroy();
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
-      return;
-    }
+      if (ws.isClosed) {
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        lifecycle.dispose();
+        return;
+      }
+      const tcDelay = calculateDelay(0, undefined, latency, recordedTimings, replaySpeed);
+      if (tcDelay > 0) await delay(tcDelay, lifecycle.signal);
+      if (
+        lifecycle.signal.aborted ||
+        ws.isClosed ||
+        (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+      ) {
+        ws.destroy();
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        lifecycle.dispose();
+        return;
+      }
 
-    // Pre-compute tool calls with stable IDs so wire message and history match
-    const resolvedToolCalls = functionToolCalls.map((tc) => ({
-      ...tc,
-      resolvedId: tc.id ?? generateToolCallId(),
-    }));
+      // Pre-compute tool calls with stable IDs so wire message and history match
+      const resolvedToolCalls = functionToolCalls.map((tc) => ({
+        ...tc,
+        resolvedId: tc.id ?? generateToolCallId(),
+      }));
 
-    const functionCalls = resolvedToolCalls.map((tc) => {
-      const argsObj = liveToolArguments(tc);
-      return {
-        name: tc.name,
-        args: argsObj,
-        id: tc.resolvedId,
-      };
-    });
-
-    ws.send(JSON.stringify({ toolCall: { functionCalls } }));
-    lifecycle.tick();
-
-    if (lifecycle.signal.aborted || ws.isClosed) {
-      ws.destroy();
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
-      return;
-    }
-
-    lifecycle.dispose();
-
-    // Send turnComplete after tool call
-    ws.send(
-      JSON.stringify({
-        serverContent: { turnComplete: true },
-      }),
-    );
-    if (ws.isClosed) {
-      markWsTurnStopped(journalEntry, ws, lifecycle);
-      return;
-    }
-
-    // Add assistant tool_calls to conversation history using the same resolved IDs
-    session.conversationHistory.push({
-      role: "assistant",
-      content: null,
-      tool_calls: resolvedToolCalls.map((tc) => ({
-        id: tc.resolvedId,
-        type: "function" as const,
-        function: {
+      const functionCalls = resolvedToolCalls.map((tc) => {
+        const argsObj = liveToolArguments(tc);
+        return {
           name: tc.name,
-          arguments: tc.arguments,
-        },
-      })),
-    });
-    return;
+          args: argsObj,
+          id: tc.resolvedId,
+        };
+      });
+
+      ws.send(JSON.stringify({ toolCall: { functionCalls } }));
+      gate?.frameWritten();
+      lifecycle.tick();
+
+      if (
+        lifecycle.signal.aborted ||
+        ws.isClosed ||
+        (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+      ) {
+        ws.destroy();
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        lifecycle.dispose();
+        return;
+      }
+
+      lifecycle.dispose();
+
+      // Send turnComplete after tool call
+      ws.send(
+        JSON.stringify({
+          serverContent: { turnComplete: true },
+        }),
+      );
+      gate?.completionWritten();
+      if (ws.isClosed) {
+        markWsTurnStopped(journalEntry, ws, lifecycle);
+        return;
+      }
+
+      // Add assistant tool_calls to conversation history using the same resolved IDs
+      session.conversationHistory.push({
+        role: "assistant",
+        content: null,
+        tool_calls: resolvedToolCalls.map((tc) => ({
+          id: tc.resolvedId,
+          type: "function" as const,
+          function: {
+            name: tc.name,
+            arguments: tc.arguments,
+          },
+        })),
+      });
+      completed = true;
+      return;
+    } catch (err) {
+      failThrownTurn(journalEntry, record, lifecycle);
+      throw err;
+    } finally {
+      record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+      lifecycle.dispose();
+    }
   }
 
   // Unknown response type

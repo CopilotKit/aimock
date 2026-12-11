@@ -30,13 +30,18 @@ import {
   fixtureCitationsProblem,
   fixtureFilesProblem,
   resolveServedBlockOutcome,
+  isPlainObject,
+  COHERE_INTEGER_EMBEDDING_TYPES,
+  unstreamableResponseKind,
 } from "./helpers.js";
 import { checkRawResponse, type RawCheckContext } from "./raw-validation.js";
 import type { Logger } from "./logger.js";
 import { CHAOS_FIELDS, CHAOS_FIELD_NAMES, parseChaosField } from "./chaos.js";
+import { MAX_CHAOS_SEED_LENGTH, normalizeChaosSeed } from "./chaos-random.js";
 import { Message, build, fixed, jsonText, msg, quote, within } from "./message-text.js";
 import { MCP_FAKES_ECHO_LIMIT } from "./constants.js";
 import { getUsageFieldDefinition } from "./response/usage/fields.js";
+import { validateHold } from "./response/hold.js";
 import {
   copyFixtureMisbehaviorPosition,
   parseMisbehavior,
@@ -184,6 +189,7 @@ export function entryToFixture(
     ...(entry.recordedTimings !== undefined && { recordedTimings: entry.recordedTimings }),
     ...(entry.replaySpeed != null && { replaySpeed: entry.replaySpeed }),
     ...(entry.chaos !== undefined && { chaos: entry.chaos }),
+    ...(entry.hold !== undefined && { hold: entry.hold }),
     ...(entry.openRouterProcessing !== undefined && {
       openRouterProcessing: entry.openRouterProcessing,
     }),
@@ -1177,6 +1183,72 @@ export function queueOneShotError(
   return fixture;
 }
 
+/**
+ * @internal Spec 5.6: whether a fixture `match.endpoint` can stream, so can
+ * carry `hold`. `satisfies` makes this exhaustive over the endpoint union: a
+ * new endpoint is a compile error until it is listed here.
+ */
+export const HOLD_ENDPOINT_STREAMS = {
+  chat: true,
+  transcription: true,
+  realtime: true,
+  "realtime-transcription": true,
+  "realtime-translation": true,
+  "openai-live": true,
+  image: false,
+  speech: false,
+  translation: false,
+  video: false,
+  embedding: false,
+  "audio-gen": false,
+  "elevenlabs-tts": false,
+  "elevenlabs-voice-design": false,
+  "elevenlabs-voice": false,
+  "elevenlabs-voice-get": false,
+  "elevenlabs-voice-delete": false,
+  "elevenlabs-stt": false,
+  "elevenlabs-audio-isolation": false,
+  "byteplus-tts": false,
+  "fal-audio": false,
+  fal: false,
+} as const satisfies Record<NonNullable<FixtureMatch["endpoint"]>, boolean>;
+
+/**
+ * @internal Spec 5.6: why a fixture's `hold` can never apply, as load-error
+ * messages: an endpoint that never streams, or a static reply shape that
+ * cannot stream. `[]` when the fixture has no `hold`, or can stream. The one
+ * rule both `validateFixtures` and the programmatic adds apply.
+ */
+export function holdStreamIssues(fixture: Fixture): string[] {
+  if (fixture.hold === undefined) return [];
+  const issues: string[] = [];
+  const endpoint = fixture.match.endpoint;
+  if (
+    endpoint !== undefined &&
+    Object.hasOwn(HOLD_ENDPOINT_STREAMS, endpoint) &&
+    !HOLD_ENDPOINT_STREAMS[endpoint]
+  ) {
+    issues.push(`hold is not supported on endpoint "${endpoint}": its replies cannot stream`);
+  }
+  const response = fixture.response;
+  const kind = typeof response !== "function" ? unstreamableResponseKind(response) : undefined;
+  if (kind !== undefined) {
+    issues.push(`hold is not supported on a ${kind} response: it cannot stream`);
+  }
+  return issues;
+}
+
+/**
+ * @internal The errors of a fixture's `hold` value ({@link validateHold}),
+ * for the programmatic adds to reject at add time as the loader does.
+ */
+export function holdValueIssues(fixture: Fixture): string[] {
+  if (fixture.hold === undefined) return [];
+  return validateHold(fixture.hold, "hold")
+    .filter((issue) => issue.severity === "error")
+    .map((issue) => issue.message);
+}
+
 export function validateFixtures(
   fixtures: Fixture[],
   liveOptions?: LiveOptions,
@@ -1465,6 +1537,30 @@ export function validateFixtures(
             break; // one error is enough
           }
         }
+        const byType: unknown = response.embeddingsByType;
+        if (byType !== undefined && !isPlainObject(byType)) {
+          results.push({
+            severity: "error",
+            fixtureIndex: i,
+            message: "embeddingsByType must be an object",
+          });
+        } else if (byType !== undefined) {
+          for (const [key, value] of Object.entries(byType)) {
+            if (!(COHERE_INTEGER_EMBEDDING_TYPES as readonly string[]).includes(key)) {
+              results.push({
+                severity: "warning",
+                fixtureIndex: i,
+                message: `embeddingsByType.${key} is ignored (expected int8, uint8, binary or ubinary)`,
+              });
+            } else if (!Array.isArray(value) || !value.every(Number.isInteger)) {
+              results.push({
+                severity: "error",
+                fixtureIndex: i,
+                message: `embeddingsByType.${key} must be an array of integers`,
+              });
+            }
+          }
+        }
       }
 
       // Audio response checks — validate object-form audio
@@ -1642,6 +1738,27 @@ export function validateFixtures(
         message: "disconnectAfterMs must be >= 0",
       });
     }
+    // Stream hold: the shared validator, then the truncation interaction (5.3).
+    if (f.hold !== undefined) {
+      const holdIssues = validateHold(f.hold, "hold");
+      for (const issue of holdIssues) {
+        results.push({ severity: issue.severity, fixtureIndex: i, message: issue.message });
+      }
+      if (
+        !holdIssues.some((issue) => issue.severity === "error") &&
+        f.truncateAfterChunks !== undefined &&
+        f.truncateAfterChunks <= f.hold.afterFrames
+      ) {
+        results.push({
+          severity: "warning",
+          fixtureIndex: i,
+          message: `truncateAfterChunks (${f.truncateAfterChunks}) <= hold.afterFrames (${f.hold.afterFrames}): the stream is truncated before it is held`,
+        });
+      }
+      for (const message of holdStreamIssues(f)) {
+        results.push({ severity: "error", fixtureIndex: i, message });
+      }
+    }
     // The non-streaming timing opt-ins are read as `=== true`, so a non-boolean
     // from JSON (`"true"`, 1) silently does nothing. Warn, but do not reject:
     // the loader passes the value through and rejecting it would be breaking.
@@ -1679,7 +1796,24 @@ export function validateFixtures(
         });
       }
     }
-    if (f.chaos !== undefined) {
+    // `chaos` must be a plain object before its fields are read. `null` threw
+    // a TypeError here, so no such fixture ever validated: it is an error. An
+    // array or a primitive validated clean and is ignored at request time, so
+    // it stays loadable: a warning, like a rejected `chaos.seed`.
+    const chaosValue: unknown = f.chaos;
+    const chaosIsObject =
+      typeof chaosValue === "object" && chaosValue !== null && !Array.isArray(chaosValue);
+    if (chaosValue !== undefined && !chaosIsObject) {
+      results.push({
+        severity: chaosValue === null ? "error" : "warning",
+        fixtureIndex: i,
+        message:
+          chaosValue === null
+            ? "chaos must be an object"
+            : "chaos must be an object; it is ignored",
+      });
+    }
+    if (chaosIsObject) {
       // EVERY chaos field is routed through the ONE chaos table, so a fixture
       // cannot accept a value the CLI, the header and the runtime reject. The
       // hand-rolled `< 0 || > 1` checks this replaces let `NaN`, `-0` and a
@@ -1701,6 +1835,16 @@ export function validateFixtures(
             message: `chaos.${field} must be ${shape} between 0 and ${CHAOS_FIELDS[field].max}`,
           });
         }
+      }
+      // A warning, not an error: `seed` was ignored before it existed, so a
+      // fixture that already carried a bad one must keep loading. At request
+      // time a rejected seed is skipped like any rejected chaos value.
+      if (ch.seed !== undefined && normalizeChaosSeed(ch.seed) === undefined) {
+        results.push({
+          severity: "warning",
+          fixtureIndex: i,
+          message: `chaos.seed must be a finite number or 1-${MAX_CHAOS_SEED_LENGTH} visible ASCII characters without spaces or commas; it is ignored`,
+        });
       }
     }
 

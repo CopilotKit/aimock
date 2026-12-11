@@ -456,7 +456,7 @@ describe("classification-logic checksum freeze (Phase-0 anti-silence guard)", ()
 const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   "includeFamilies.openai": {
     members: () => [...includeFamilies.openai].sort(),
-    pin: "d62f65955c9b867171e8889381bb818c724a3b5f9c3a60fcdf51716f82ee05ca",
+    pin: "bc0400a70e0ce5eaf53cef49ad6564cdc624e217dbc1168c95a4a9073763a064",
   },
   "includeFamilies.anthropic": {
     members: () => [...includeFamilies.anthropic].sort(),
@@ -464,11 +464,11 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "includeFamilies.gemini": {
     members: () => [...includeFamilies.gemini].sort(),
-    pin: "2ce8c83885ba1e223277251e7185db0d159ab43ed6d0c68487fbce0d7b7e13cc",
+    pin: "770b23282c7a855c92e310d12831ff7bce816757c761099acaf60740b44f1b5f",
   },
   "excludeFamilies.openai": {
     members: () => [...excludeFamilies.openai].sort(),
-    pin: "7938473354156349f23f7d3c526f75ceee8c8c794d078c625c94a027317e5b7e",
+    pin: "d9bc85a9e8796c80e6f283b606b5fc47ed9fb196bd337e9fb3808bbe1aec14f9",
   },
   "excludeFamilies.anthropic": {
     members: () => [...excludeFamilies.anthropic].sort(),
@@ -476,7 +476,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "excludeFamilies.gemini": {
     members: () => [...excludeFamilies.gemini].sort(),
-    pin: "b2e054da76e4ea5424fc293b8207eedaee544b0a875e478235be00da2e368670",
+    pin: "d51279975ba925595b7a58499da574088b967be9dc9575454c1056636b84690e",
   },
   // The realtime canary's seed sets, previously pinned NOWHERE. An edit to
   // either one was invisible to every guard in the repo: adding a family to
@@ -487,7 +487,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   // to make impossible.
   knownVoiceModelFamilies: {
     members: () => listKnownVoiceModelFamilies(),
-    pin: "221ae974089cb3d6d0f0a200a3d1f31a7bac7f26551f7c317aac0fe2e7b20a5e",
+    pin: "ecbcb3028e98d5bdf2ec5368cd35c7bf1f772e4c610d33135a98270f2785bfec",
   },
   gaRealtimeModels: {
     members: () => [...gaRealtimeModels].sort(),

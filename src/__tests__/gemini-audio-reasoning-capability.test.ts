@@ -171,10 +171,10 @@ describe("Gemini audio reasoning capability gating (non-streaming)", () => {
     expect(parts.some((p) => p.text === "Here is the audio you asked for." && !p.thought)).toBe(
       true,
     );
-    // Tool call companion intact + FUNCTION_CALL finish reason.
+    // Tool call companion intact + STOP finish reason.
     const fc = parts.find((p) => p.functionCall);
     expect(fc?.functionCall?.name).toBe("lookup");
-    expect(body.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(body.candidates[0].finishReason).toBe("STOP");
   });
 
   it("strict OFF: emits the thought companion for a non-reasoning model but warns", async () => {
@@ -253,9 +253,9 @@ describe("Gemini audio reasoning capability gating (streaming)", () => {
     expect(parts.some((p) => p.text === "Here is the audio you asked for." && !p.thought)).toBe(
       true,
     );
-    // Tool call companion intact + FUNCTION_CALL finish reason.
+    // Tool call companion intact + STOP finish reason.
     expect(parts.some((p) => p.functionCall?.name === "lookup")).toBe(true);
-    expect(chunks.some((c) => c.candidates[0].finishReason === "FUNCTION_CALL")).toBe(true);
+    expect(chunks.some((c) => c.candidates[0].finishReason === "STOP")).toBe(true);
   });
 
   it("strict OFF: emits the thought companion chunk for a non-reasoning model and warns", async () => {

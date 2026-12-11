@@ -306,7 +306,7 @@
       },
       {
         "op": "write",
-        "data": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-3-5-sonnet-20241022\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":3,\"output_tokens\":10}}}\n\n"
+        "data": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"<masked>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-3-5-sonnet-20241022\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":3,\"output_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}}\n\n"
       },
       {
         "op": "write",
@@ -338,7 +338,7 @@
       },
       {
         "op": "write",
-        "data": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":10}}\n\n"
+        "data": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":3,\"output_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}\n\n"
       },
       {
         "op": "write",

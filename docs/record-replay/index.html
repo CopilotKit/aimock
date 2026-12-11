@@ -338,8 +338,25 @@
                 mid-stream
               </td>
             </tr>
+            <tr>
+              <td><code>--chaos-seed &lt;seed&gt;</code></td>
+              <td>
+                Seed that makes chaos verdicts and jitter reproducible (see
+                <a href="/chaos-testing">Chaos Testing</a>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>--chaos-keys-max &lt;n&gt;</code></td>
+              <td>Max seeded-chaos occurrence counters kept (default: <code>10000</code>, LRU)</td>
+            </tr>
           </tbody>
         </table>
+        <p>
+          A blank value for <code>--port</code>, <code>--host</code>, <code>--latency</code>,
+          <code>--journal-max</code> or <code>--fixture-counts-max</code> is a usage error (<code
+            >Error: --port requires a non-empty value.</code
+          >), not a silent default.
+        </p>
 
         <h2>Programmatic API</h2>
 
@@ -658,6 +675,44 @@ try {
           not establish recording coverage. Offline authored examples establish replay behavior, not
           live-provider compatibility.
         </p>
+
+        <h3 id="live-stream-hold">Stream hold on replay</h3>
+        <p>
+          A Live fixture with <a href="/streaming-physics#stream-hold"><code>hold</code></a> pauses
+          the replay after <code>afterFrames</code> replayed server events, until the test releases
+          it through <a href="/control-api#streams"><code>/__aimock/streams</code></a> or
+          <code>releaseStream()</code>. Each session gets one stream record, with
+          <code>surface: "openai-live"</code> and the session&rsquo;s test id.
+        </p>
+        <ul>
+          <li>
+            Every replayed server event is a counted frame except the final
+            <code>session.closed</code>, whose send closes the session. A replay has no completion
+            frame: the final <code>session.closed</code> is treated like a trailer, and the last
+            hold point is before it. So at the clamp the client has every event but
+            <code>session.closed</code>, and the socket is still open. On release, the replay closes
+            as usual.
+          </li>
+          <li>
+            On release, the event schedule moves forward by the time held, so the gap from the
+            release to the next event is its recorded gap.
+          </li>
+          <li>
+            <code>idleTimeoutMs</code> and <code>mismatchTimeoutMs</code> do not run while the
+            replay is held, and they restart from the release. <code>maxDurationMs</code> still runs
+            from the session start.
+          </li>
+          <li>
+            A hold timeout, a reset or a shutdown fails the session: the client gets an
+            <code>aimock.error</code> with category <code>timeout</code> and the socket closes with
+            code 1008. The stream ends as <code>interrupted</code> with <code>hold timeout</code> or
+            <code>hold aborted</code>.
+          </li>
+          <li>
+            A response function that returns a reply that cannot stream fails the session with the
+            usual <code>protocol-divergence</code> failure.
+          </li>
+        </ul>
 
         <h3>Test Cleanup</h3>
         <p>
@@ -1053,6 +1108,12 @@ try {
           captures to add this match data.
         </p>
         <p>
+          Cohere <code>/v2/embed</code> recordings save the <code>float</code> vector as
+          <code>embedding</code>, or the decoded floats of a <code>base64</code>-only reply. Integer
+          types recorded next to them go in <code>embeddingsByType</code> and replay exactly; see
+          <a href="/embeddings#cohere-embedding-types">Cohere Embedding Types</a>.
+        </p>
+        <p>
           When recording fixtures, aimock automatically includes the model name in match criteria.
           This prevents collisions when your app makes multiple LLM calls with the same user message
           but different models (e.g., Opus for chat + Haiku for title generation).
@@ -1216,6 +1277,32 @@ try {
           that your application&rsquo;s prompts or tool definitions have evolved. This is useful for
           auditing fixture freshness &mdash; if the hashes don&rsquo;t match, the recorded response
           may no longer reflect what the real provider would return for the current prompt.
+        </p>
+
+        <h3 id="stale-fixtures">Stale Fixtures</h3>
+        <p>
+          The recorder also writes <code>metadata.requestHash</code>, a hash of the request it
+          recorded on. It covers the messages (system prompt and tool results included), the tool
+          definitions, <code>tool_choice</code>, <code>response_format</code>,
+          <code>temperature</code>, <code>max_tokens</code> and the model name without its date
+          suffix. It is taken after <code>requestTransform</code>, in canonical JSON, so key order
+          and whitespace do not change it. Headers, the stream flag and other transport details are
+          not covered. The hash is written only when the request has a system prompt or tools, so a
+          request with neither is never checked.
+        </p>
+        <p>
+          At replay, when a request matches a fixture that has a <code>requestHash</code> but hashes
+          differently, the request has changed since the recording (for example, a tool now returns
+          <code>{"blocked":true}</code> instead of <code>{"refunded":500}</code>). aimock still
+          serves the fixture as before, adds <code>response.staleFixture</code> to the journal entry
+          with the recorded hash (<code>expected</code>) and this request&rsquo;s
+          (<code>actual</code>), and logs one <code>STALE FIXTURE</code> warning. Fixtures without a
+          <code>requestHash</code> (hand-written ones and older recordings) are never checked.
+        </p>
+        <p>
+          Content that changes on every run, such as dates, timestamps or random IDs, changes the
+          hash too. Normalize it with <code>requestTransform</code>, or every replay of that fixture
+          is flagged.
         </p>
 
         <h2 id="snapshot-style-recording">Snapshot-Style Recording</h2>

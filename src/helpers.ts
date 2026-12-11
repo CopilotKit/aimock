@@ -11,6 +11,7 @@ import { renderError } from "./response/errors.js";
 import type { IncomingHttpHeaders } from "node:http";
 import { DEFAULT_TEST_ID, MCP_FAKES_ECHO_LIMIT } from "./constants.js";
 import { cutText } from "./echo-text.js";
+import { recordRequestChaosBody } from "./chaos-random.js";
 import { build, fixed, msg, quote, type MessageValue } from "./message-text.js";
 import type { Logger } from "./logger.js";
 import { isReasoningModel } from "./model-utils.js";
@@ -1071,11 +1072,60 @@ export function resolveReasoningArtifactsForModel(
   return { reasoningSignature, redactedThinking };
 }
 
+/** Non-API-key headers that carry credentials and are never journaled verbatim. */
+const JOURNAL_REDACTED_HEADERS = new Set(["cookie", "set-cookie", "proxy-authorization"]);
+
+/** True when a journaled header with this name is stored as `[REDACTED]`. */
+function isJournalRedactedHeader(name: string): boolean {
+  return isRecognizedApiKeyHeader(name) || JOURNAL_REDACTED_HEADERS.has(name.toLowerCase());
+}
+
+/** Query parameter names (case-insensitive) whose values the journal redacts. */
+const JOURNAL_REDACTED_QUERY_PARAMS = new Set([
+  "key",
+  "api_key",
+  "apikey",
+  "token",
+  "access_token",
+  "auth",
+  "signature",
+]);
+
+/**
+ * Replace the values of credential-like query parameters in a journaled
+ * request path with `[REDACTED]`. Other parameters, their order and their
+ * encoding are kept byte for byte. Only the journal copy is redacted; request
+ * handling and fixture matching read the original URL.
+ */
+export function redactJournalPath(path: string): string {
+  const q = path.indexOf("?");
+  if (q === -1) return path;
+  let changed = false;
+  const parts = path
+    .slice(q + 1)
+    .split("&")
+    .map((part) => {
+      const eq = part.indexOf("=");
+      if (eq === -1) return part;
+      const rawName = part.slice(0, eq);
+      let name = rawName;
+      try {
+        name = decodeURIComponent(rawName.replace(/\+/g, " "));
+      } catch {
+        // Malformed percent-encoding: compare the raw name.
+      }
+      if (!JOURNAL_REDACTED_QUERY_PARAMS.has(name.toLowerCase())) return part;
+      changed = true;
+      return `${rawName}=[REDACTED]`;
+    });
+  return changed ? `${path.slice(0, q + 1)}${parts.join("&")}` : path;
+}
+
 export function flattenHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
   const flat: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
     if (value === undefined) continue;
-    if (isRecognizedApiKeyHeader(key)) {
+    if (isJournalRedactedHeader(key)) {
       flat[key] = "[REDACTED]";
     } else {
       flat[key] = Array.isArray(value) ? value.join(", ") : value;
@@ -1214,6 +1264,22 @@ export function withoutResponsesToolKeys<T extends FixtureResponse>(response: T)
   return copy as unknown as T;
 }
 
+/**
+ * @internal The kind of a response that can never stream (spec 5.6): error,
+ * image, audio, video, embedding or raw JSON. `undefined` for any other
+ * response. Uses the response-shape guards the router uses.
+ */
+export function unstreamableResponseKind(r: FixtureResponse): string | undefined {
+  if (typeof r !== "object" || r === null) return undefined;
+  if (isErrorResponse(r)) return "error";
+  if (isImageResponse(r)) return "image";
+  if (isAudioResponse(r)) return "audio";
+  if (isVideoResponse(r)) return "video";
+  if (isEmbeddingResponse(r)) return "embedding";
+  if (isJSONResponse(r)) return "json";
+  return undefined;
+}
+
 export async function resolveResponse(
   fixture: Fixture,
   request: ChatCompletionRequest,
@@ -1230,6 +1296,14 @@ export async function resolveResponse(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`Response factory threw: ${msg}`, { cause: err });
+    }
+    // Spec 5.6: a held fixture whose factory resolves to a reply that cannot
+    // stream is rejected here, the factory choke point for every surface.
+    const kind = fixture.hold !== undefined ? unstreamableResponseKind(normalized) : undefined;
+    if (kind !== undefined) {
+      throw new Error(
+        `aimock: fixture has hold, but its response factory returned a reply that cannot stream (${kind})`,
+      );
     }
     return served(normalized);
   }
@@ -3131,7 +3205,17 @@ export function readBody(
   req: http.IncomingMessage,
   maxBytes: number = DEFAULT_MAX_BODY_BYTES,
 ): Promise<string> {
-  return readBodyBuffer(req, maxBytes).then((buf) => buf.toString());
+  return readBodyBuffer(req, maxBytes).then((buf) => {
+    const text = buf.toString();
+    // A seeded chaos key is built from the body the CLIENT sent. Only a server
+    // request (it has a method) is recorded, and not a multipart upload, whose
+    // random boundary would make the key differ on every send.
+    const contentType = req.headers["content-type"] ?? "";
+    if (typeof req.method === "string" && !/^\s*multipart\//i.test(contentType)) {
+      recordRequestChaosBody(text);
+    }
+    return text;
+  });
 }
 
 // ─── Pattern matching ─────────────────────────────────────────────────────
@@ -3186,6 +3270,26 @@ export function resolveTestId(headers: IncomingHttpHeaders, url: string | undefi
   }
 
   return DEFAULT_TEST_ID;
+}
+
+/**
+ * The testId a journal entry was scoped under — `resolveTestId` applied to the
+ * journaled headers and path, i.e. the SAME function that scoped the request
+ * (fixture match-counts, chaos) when it arrived. Node folds a repeated
+ * `X-Test-Id` into one string ("a, a") before either side sees it, and the
+ * request is counted and chaos-evaluated under that folded string, so the
+ * `?testId=` filter matches it verbatim too: no token-splitting here that the
+ * scoping path does not also do. (Splitting on "," additionally broke every
+ * legitimately comma-bearing id.) A raw `path.includes("testId=t1")` both
+ * prefix-collides with `t10` and matches unrelated params like `notTestId`.
+ *
+ * An MCP mount records the test id it resolved on the entry (I9, B3): a
+ * decoded header or query value, or the one bound to the session at
+ * `initialize`. That value wins; LLM entries carry none and are attributed as
+ * before.
+ */
+export function journalEntryTestId(entry: JournalEntry): string {
+  return entry.testId ?? resolveTestId(entry.headers, entry.path);
 }
 
 export function getTestId(req: http.IncomingMessage): string {
@@ -3727,6 +3831,37 @@ export function normalizeTextInput(raw: unknown): string | null {
       .join(" ");
   }
   return null;
+}
+
+/**
+ * Encode an embedding as a base64 string of little-endian float32 values.
+ * This is the wire form OpenAI (`encoding_format: "base64"`) and Cohere
+ * (`embedding_types: ["base64"]`) use for base64 embeddings.
+ */
+export function encodeFloat32Base64(embedding: number[]): string {
+  const buf = Buffer.alloc(embedding.length * 4);
+  embedding.forEach((value, i) => buf.writeFloatLE(value, i * 4));
+  return buf.toString("base64");
+}
+
+/** The Cohere `embedding_types` whose values are integers. */
+export const COHERE_INTEGER_EMBEDDING_TYPES = ["int8", "uint8", "binary", "ubinary"] as const;
+
+const PADDED_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * Decode a base64 string of little-endian float32 values, the inverse of
+ * encodeFloat32Base64. Returns null for a value that is not padded base64,
+ * that is empty, whose byte length is not a multiple of 4, or that holds a
+ * non-finite value.
+ */
+export function decodeFloat32Base64(value: string): number[] | null {
+  if (value === "" || !PADDED_BASE64.test(value)) return null;
+  const buf = Buffer.from(value, "base64");
+  if (buf.length % 4 !== 0) return null;
+  const embedding: number[] = [];
+  for (let i = 0; i < buf.length; i += 4) embedding.push(buf.readFloatLE(i));
+  return embedding.every(Number.isFinite) ? embedding : null;
 }
 
 /**

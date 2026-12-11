@@ -1,4 +1,4 @@
-import { generateId } from "./helpers.js";
+import { generateId, redactJournalPath } from "./helpers.js";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ChatCompletionRequest,
@@ -10,6 +10,7 @@ import type {
   MisbehaviorCounters,
 } from "./types.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
+import { staleFixtureFor } from "./request-hash.js";
 export { DEFAULT_TEST_ID } from "./constants.js";
 
 /**
@@ -253,8 +254,17 @@ export class Journal implements MisbehaviorCounters {
       id: generateId("req"),
       timestamp: Date.now(),
       ...entry,
+      // Credential query values never reach the stored path (headers are
+      // masked upstream by flattenHeaders).
+      path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
       body: capBody(entry.body),
     };
+    // Stale-fixture check (#638): the matcher marked this request object when
+    // the fixture it served was recorded on a different request.
+    const staleFixture = staleFixtureFor(entry.body, entry.response.fixture);
+    if (staleFixture && !full.response.staleFixture) {
+      full.response = { ...full.response, staleFixture };
+    }
     // A request is served from an extended server's view of a fixture, or
     // from LLMock's per-addition copy with misbehavior enabled; the entry
     // names the caller's fixture behind it, as in 1.44.0.

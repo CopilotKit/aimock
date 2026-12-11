@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "headers": {
+    "a2a-version": "1.0",
+    "content-type": "application/json"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"id\":\"golden\",\"result\":{\"task\":{\"id\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\",\"status\":{\"state\":\"TASK_STATE_COMPLETED\",\"timestamp\":\"<iso-date>\"},\"history\":[{\"role\":\"ROLE_USER\",\"messageId\":\"user-send\",\"parts\":[{\"text\":\"talk send\"}],\"taskId\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\"},{\"messageId\":\"msg-<#2>\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"Done.\"}],\"taskId\":\"task-<#0>\",\"contextId\":\"ctx-<#1>\"}],\"artifacts\":[{\"name\":\"answer\",\"parts\":[{\"text\":\"42\"}]}]}}}"
+}

@@ -52,6 +52,7 @@ import {
   toolArgsForWire,
   InvalidToolArgumentsError,
   servedToolArgs,
+  extractOverrides,
 } from "./helpers.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
@@ -119,15 +120,43 @@ const DURATION_FIELDS = {
   eval_duration: 0,
 };
 
+type FixtureWithUsage = Parameters<typeof extractOverrides>[0];
+
+/**
+ * Overlay a fixture's `usage` counts on the terminal object. The count keys
+ * already exist there, so their positions stay. Without `usage` the object is
+ * returned unchanged; durations stay zeroed.
+ */
+function withFixtureUsage<T extends object>(final: T, response: FixtureWithUsage): T {
+  if (response.usage === undefined) return final;
+  return { ...final, ...renderUsage({ kind: "fixture", overrides: extractOverrides(response) }) };
+}
+
+/** Apply {@link withFixtureUsage} to the terminal `done: true` chunk of a stream. */
+function withFixtureUsageChunks(chunks: object[], response: FixtureWithUsage): object[] {
+  const terminal = chunks.length - 1;
+  if (terminal >= 0) chunks[terminal] = withFixtureUsage(chunks[terminal], response);
+  return chunks;
+}
+
 // ─── Input conversion: Ollama → ChatCompletionRequest ────────────────────────
 
 export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
 
   for (const msg of req.messages) {
+    // A user message with empty content and images is an image only turn, the
+    // same as an image only content array on the other providers: map it to
+    // null so it can't shadow the prompt before it in getLastUserText. A plain
+    // "" with no images stays "" so fixtures keyed on empty text still match.
+    const imageOnly =
+      msg.role === "user" &&
+      msg.content === "" &&
+      Array.isArray(msg.images) &&
+      msg.images.length > 0;
     const chatMsg: ChatMessage = {
       role: msg.role as ChatMessage["role"],
-      content: msg.content,
+      content: imageOnly ? null : msg.content,
     };
 
     // Map inbound tool_calls on assistant messages to the internal format
@@ -171,6 +200,11 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
   };
 }
 
+/** True for an empty string prompt sent with a non-empty images array. */
+function isImageOnlyPrompt(req: OllamaGenerateRequest): boolean {
+  return req.prompt === "" && Array.isArray(req.images) && req.images.length > 0;
+}
+
 function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
 
@@ -179,7 +213,9 @@ function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatComp
     messages.push({ role: "system", content: req.system });
   }
 
-  messages.push({ role: "user", content: req.prompt });
+  // An empty prompt with images is an image only turn: map it to null, as
+  // ollamaToCompletionRequest does for an image only chat message.
+  messages.push({ role: "user", content: isImageOnlyPrompt(req) ? null : req.prompt });
 
   return {
     model: req.model,
@@ -1096,23 +1132,29 @@ export async function handleOllama(
         journalEntry,
         fixture,
         () =>
-          buildOllamaChatContentWithToolCallsResponse(
-            response.content ?? "",
-            functionToolCalls,
-            completionReq.model,
-            effReasoning,
-            response.blocks,
+          withFixtureUsage(
+            buildOllamaChatContentWithToolCallsResponse(
+              response.content ?? "",
+              functionToolCalls,
+              completionReq.model,
+              effReasoning,
+              response.blocks,
+            ),
+            response,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildOllamaChatContentWithToolCallsChunks(
-        response.content ?? "",
-        functionToolCalls,
-        completionReq.model,
-        chunkSize,
-        effReasoning,
-        response.blocks,
+      const chunks = withFixtureUsageChunks(
+        buildOllamaChatContentWithToolCallsChunks(
+          response.content ?? "",
+          functionToolCalls,
+          completionReq.model,
+          chunkSize,
+          effReasoning,
+          response.blocks,
+        ),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, ndjsonCodec(), chunks, streamTiming);
     }
@@ -1153,15 +1195,17 @@ export async function handleOllama(
         res,
         journalEntry,
         fixture,
-        () => buildOllamaChatTextResponse(response.content, completionReq.model, effReasoning),
+        () =>
+          withFixtureUsage(
+            buildOllamaChatTextResponse(response.content, completionReq.model, effReasoning),
+            response,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildOllamaChatTextChunks(
-        response.content,
-        completionReq.model,
-        chunkSize,
-        effReasoning,
+      const chunks = withFixtureUsageChunks(
+        buildOllamaChatTextChunks(response.content, completionReq.model, chunkSize, effReasoning),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, ndjsonCodec(), chunks, streamTiming);
     }
@@ -1203,15 +1247,22 @@ export async function handleOllama(
         res,
         journalEntry,
         fixture,
-        () => buildOllamaChatToolCallResponse(functionToolCalls, completionReq.model, effReasoning),
+        () =>
+          withFixtureUsage(
+            buildOllamaChatToolCallResponse(functionToolCalls, completionReq.model, effReasoning),
+            response,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildOllamaChatToolCallChunks(
-        functionToolCalls,
-        completionReq.model,
-        chunkSize,
-        effReasoning,
+      const chunks = withFixtureUsageChunks(
+        buildOllamaChatToolCallChunks(
+          functionToolCalls,
+          completionReq.model,
+          chunkSize,
+          effReasoning,
+        ),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, ndjsonCodec(), chunks, streamTiming);
     }
@@ -1297,7 +1348,10 @@ export async function handleOllamaGenerate(
     return;
   }
 
-  if (!generateReq.prompt || typeof generateReq.prompt !== "string") {
+  if (
+    typeof generateReq.prompt !== "string" ||
+    (generateReq.prompt === "" && !isImageOnlyPrompt(generateReq))
+  ) {
     journal.add({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1560,17 +1614,24 @@ export async function handleOllamaGenerate(
         res,
         journalEntry,
         fixture,
-        () => buildOllamaGenerateTextResponse(response.content, completionReq.model, effReasoning),
+        () =>
+          withFixtureUsage(
+            buildOllamaGenerateTextResponse(response.content, completionReq.model, effReasoning),
+            response,
+          ),
         // /api/generate serves only the text content and never reads blocks,
         // so the wait is sized from that text, not from the fixture's blocks.
         jsonOpts(servedPayloadLength({ content: response.content }, effReasoning)),
       );
     } else {
-      const chunks = buildOllamaGenerateTextChunks(
-        response.content,
-        completionReq.model,
-        chunkSize,
-        effReasoning,
+      const chunks = withFixtureUsageChunks(
+        buildOllamaGenerateTextChunks(
+          response.content,
+          completionReq.model,
+          chunkSize,
+          effReasoning,
+        ),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, ndjsonCodec(), chunks, streamTiming);
     }

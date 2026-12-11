@@ -690,9 +690,17 @@ async function proxyVeoVideoSubmit(args: {
 
   let fetched: { status: number; contentType: string | null; text: string };
   try {
-    const headers = prepareEgressHeaders(req, submitUrl, "veo", record.providerKeys?.veo);
+    const headers = prepareEgressHeaders(
+      req,
+      submitUrl,
+      "veo",
+      record.providerKeys?.veo,
+      record.providers.veo,
+    );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       method: "POST",
       headers,
       body: raw,
@@ -887,12 +895,20 @@ async function proxyVeoVideoRecordPoll(args: {
   let fetched: { status: number; contentType: string | null; text: string };
   try {
     const target = new URL(job.upstreamPollingUrl);
-    const headers = prepareEgressHeaders(req, target, "veo", record.providerKeys?.veo);
+    const headers = prepareEgressHeaders(
+      req,
+      target,
+      "veo",
+      record.providerKeys?.veo,
+      record.providers.veo,
+    );
     if (!headers) {
       proxyError("No configured provider credential");
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       headers,
       signal: upstreamTimeoutSignal(record),
     });

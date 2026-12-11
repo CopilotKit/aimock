@@ -47,6 +47,7 @@ export interface A2AConversationOptions {
 
 // @public (undocumented)
 export interface A2AConversationTurn {
+    hold?: FixtureHold;
     // (undocumented)
     pattern: string | RegExp;
     // (undocumented)
@@ -82,16 +83,20 @@ export class A2AMock implements Mountable {
         agents: number;
         tasks: number;
     };
+    // @internal
+    holdRegistry(): StreamHoldRegistry | undefined;
     // (undocumented)
     onConversation(agentName: string, turns: A2AConversationTurn[], options?: A2AConversationOptions): this;
     // (undocumented)
     onMessage(agentName: string, pattern: string | RegExp, parts: A2APart[]): this;
-    // (undocumented)
-    onStreamingTask(agentName: string, pattern: string | RegExp, events: A2AStreamEvent[], delayMs?: number): this;
+    onStreamingTask(agentName: string, pattern: string | RegExp, events: A2AStreamEvent[], delayMs?: number, opts?: {
+        hold?: FixtureHold;
+    }): this;
     // (undocumented)
     onTask(agentName: string, pattern: string | RegExp, artifacts: A2AArtifact[]): this;
     // (undocumented)
     registerAgent(def: A2AAgentDefinition): this;
+    releaseStream(id: string, release: StreamRelease): StreamInfo;
     // (undocumented)
     reset(): this;
     // (undocumented)
@@ -100,12 +105,17 @@ export class A2AMock implements Mountable {
     setJournal(journal: Journal): void;
     // (undocumented)
     setRegistry(registry: MetricsRegistry): void;
+    setStreamHoldRegistry(registry: StreamHoldRegistry): void;
     // (undocumented)
     start(): Promise<string>;
     // (undocumented)
     stop(): Promise<void>;
+    streams(filter?: StreamFilter): StreamInfo[];
     // (undocumented)
     get url(): string;
+    waitForHeld(filter?: StreamFilter & {
+        timeoutMs?: number;
+    }): Promise<StreamInfo>;
 }
 
 // @public (undocumented)
@@ -198,6 +208,7 @@ interface ChaosConfig {
     // (undocumented)
     malformedRate?: number;
     rateLimitRate?: number;
+    seed?: string | number;
 }
 
 // @public (undocumented)
@@ -317,10 +328,27 @@ interface CustomToolDefinition {
     type: "custom";
 }
 
+// @public
+interface DeliveryLifecycle {
+    // @internal
+    abortHold(reason: string): void;
+    cause(): InterruptCause | undefined;
+    dispose(): void;
+    reason(): string | undefined;
+    readonly signal: AbortSignal;
+    tick(): void;
+}
+
 // @public (undocumented)
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingsByType?: {
+        int8?: number[];
+        uint8?: number[];
+        binary?: number[];
+        ubinary?: number[];
+    };
 }
 
 // @public (undocumented)
@@ -347,6 +375,7 @@ interface Fixture {
     chunkSize?: number;
     // (undocumented)
     disconnectAfterMs?: number;
+    hold?: FixtureHold;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -355,6 +384,7 @@ interface Fixture {
     metadata?: {
         systemHash?: string;
         toolsHash?: string;
+        requestHash?: string;
     };
     // (undocumented)
     misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
@@ -407,6 +437,12 @@ interface FixtureGeneratedFile {
     mimeType: string;
 }
 
+// @public
+export interface FixtureHold {
+    afterFrames: number;
+    timeoutMs?: number;
+}
+
 // @public (undocumented)
 interface FixtureMatch {
     // (undocumented)
@@ -456,6 +492,44 @@ interface FixtureUrlCitation {
     url: string;
 }
 
+// @public
+interface HoldRecord {
+    finish(state: "completed" | "interrupted", reason?: string): void;
+    // (undocumented)
+    readonly gate: StreamGate;
+    readonly hasCompletion: boolean;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    setJournalId(id: string): void;
+}
+
+// @public
+interface HoldRegistration {
+    // (undocumented)
+    hasCompletion: boolean;
+    // (undocumented)
+    hold: FixtureHold;
+    // (undocumented)
+    journalId?: string;
+    // (undocumented)
+    lifecycle: DeliveryLifecycle;
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    owner: object;
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    preCompletionFrames: number;
+    // (undocumented)
+    surface: StreamSurface;
+    // (undocumented)
+    testId: string;
+    // (undocumented)
+    totalFrames: number;
+}
+
 // @public (undocumented)
 interface ImageItem {
     // (undocumented)
@@ -473,6 +547,9 @@ interface ImageResponse {
     // (undocumented)
     images?: ImageItem[];
 }
+
+// @public
+type InterruptCause = "client" | "fixture" | "server" | "hold";
 
 // @public (undocumented)
 class Journal implements MisbehaviorCounters {
@@ -545,9 +622,18 @@ interface JournalEntry {
         interruptReason?: string;
         error?: string;
         chaosAction?: ChaosAction;
+        chaosOrigin?: {
+            seed: string;
+            key: string;
+            occurrence: number;
+        };
         misbehavior?: MisbehaviorSummary;
         strictOverride?: boolean;
         recordSkipped?: string;
+        staleFixture?: {
+            expected: string;
+            actual: string;
+        };
     };
     // (undocumented)
     service?: string;
@@ -855,6 +941,7 @@ interface Mountable {
     setLogger?(logger: Logger): void;
     // (undocumented)
     setRegistry?(registry: MetricsRegistry): void;
+    setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
 }
 
 // @public
@@ -967,6 +1054,128 @@ interface ServedMisbehaviorToolCall {
 }
 
 // @public (undocumented)
+class Stream implements HoldRecord, StreamGate {
+    constructor(registry: StreamHoldRegistry, opts: HoldRegistration);
+    // (undocumented)
+    completionWritten(): void;
+    // (undocumented)
+    finish(state: "completed" | "interrupted", reason?: string): void;
+    // (undocumented)
+    get finished(): boolean;
+    // (undocumented)
+    framesSent: number;
+    // (undocumented)
+    frameWritten(): void;
+    // (undocumented)
+    get gate(): StreamGate;
+    // (undocumented)
+    readonly hasCompletion: boolean;
+    // (undocumented)
+    heldSince: number | null;
+    // (undocumented)
+    holdCount: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    info(): StreamInfo;
+    // (undocumented)
+    interruptReason: string | undefined;
+    // (undocumented)
+    journalId: string | null;
+    // (undocumented)
+    readonly lifecycle: DeliveryLifecycle;
+    // (undocumented)
+    mustWait(): boolean;
+    // (undocumented)
+    onHeldChange(cb: (held: boolean, heldMs: number) => void): void;
+    // (undocumented)
+    readonly owner: object;
+    release(r: StreamRelease): void;
+    // (undocumented)
+    setJournalId(id: string): void;
+    // (undocumented)
+    state: StreamState;
+    // (undocumented)
+    get timeoutMs(): number;
+    // (undocumented)
+    wait(): Promise<boolean>;
+}
+
+// @public
+export interface StreamFilter {
+    // (undocumented)
+    id?: string;
+    // (undocumented)
+    state?: StreamState;
+    // (undocumented)
+    surface?: StreamSurface;
+    // (undocumented)
+    testId?: string;
+}
+
+// @public
+interface StreamGate {
+    completionWritten(): void;
+    frameWritten(): void;
+    mustWait(): boolean;
+    onHeldChange(cb: (held: boolean, heldMs: number) => void): void;
+    wait(): Promise<boolean>;
+}
+
+// @public
+class StreamHoldRegistry {
+    abortAll(): void;
+    abortOwnedBy(owner: object): void;
+    addWaiter(filter: StreamFilter, scope: string | undefined, timeoutMs: number, onSettle: (outcome: WaiterOutcome) => void): () => void;
+    // @internal
+    changed(stream: Stream): void;
+    clear(): void;
+    close(): void;
+    // @internal
+    debugCounts(): {
+        active: number;
+        finished: number;
+        waiters: number;
+    };
+    find(id: string, scope?: string): StreamInfo | undefined;
+    // @internal
+    finished(stream: Stream): void;
+    list(filter?: StreamFilter, scope?: string): StreamInfo[];
+    register(opts: HoldRegistration): HoldRecord;
+    release(id: string, scope: string | undefined, r: StreamRelease): StreamInfo;
+}
+
+// @public
+export interface StreamInfo {
+    // (undocumented)
+    framesSent: number;
+    // (undocumented)
+    heldSince: number | null;
+    // (undocumented)
+    holdCount: number;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    interruptReason?: string;
+    // (undocumented)
+    journalId: string | null;
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    state: StreamState;
+    // (undocumented)
+    surface: StreamSurface;
+    // (undocumented)
+    testId: string;
+    // (undocumented)
+    timeoutMs: number;
+    // (undocumented)
+    totalFrames: number;
+}
+
+// @public (undocumented)
 interface StreamingProfile {
     // (undocumented)
     jitter?: number;
@@ -975,6 +1184,19 @@ interface StreamingProfile {
     // (undocumented)
     ttft?: number;
 }
+
+// @public
+type StreamRelease = {
+    frames: number;
+} | {
+    all: true;
+};
+
+// @public
+export type StreamState = "streaming" | "held" | "completed" | "interrupted";
+
+// @public
+export type StreamSurface = "openai-chat" | "openai-responses" | "openai-responses-ws" | "anthropic-messages" | "gemini" | "gemini-interactions" | "bedrock-invoke" | "bedrock-converse" | "cohere" | "ollama" | "transcription" | "raw" | "openai-realtime" | "gemini-live" | "openai-live" | "a2a" | "mcp";
 
 // @public (undocumented)
 interface TextResponse extends ResponseOverrides {
@@ -1077,6 +1299,19 @@ interface VideoResponse {
         duration?: number;
     };
 }
+
+// @public
+type WaiterOutcome = {
+    kind: "match";
+    streams: StreamInfo[];
+} | {
+    kind: "timeout";
+} | {
+    kind: "finished";
+    stream: StreamInfo;
+} | {
+    kind: "aborted";
+};
 
 // @public
 type WireId = "openai-chat" | "openai-responses" | "openai-realtime" | "anthropic" | "bedrock-invoke" | "bedrock-converse" | "gemini" | "gemini-live" | "gemini-interactions" | "cohere" | "ollama";

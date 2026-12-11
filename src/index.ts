@@ -269,6 +269,16 @@ export {
   resolveChaosLatencyMs,
 } from "./chaos.js";
 export type { ChaosAction } from "./types.js";
+// Seeded chaos: the request header that sets a seed, and the two headers a
+// seeded chaos hit reports its key and occurrence on.
+// `resetChaosOccurrences` rewinds the seeded sequence for callers that use the
+// chaos functions directly, without a server.
+export {
+  CHAOS_SEED_HEADER,
+  CHAOS_KEY_HEADER,
+  CHAOS_OCCURRENCE_HEADER,
+  resetChaosOccurrences,
+} from "./chaos-random.js";
 // `applyChaosAsync` returns this instead of a bare boolean so callers can tell
 // "a chaos action fired" from "the response was already dead". Both non-`false`
 // members are truthy, so `if (await applyChaosAsync(...)) return;` is
@@ -300,6 +310,8 @@ export type { CollapseResult } from "./stream-collapse.js";
 
 // Mountable
 export type { Mountable, ApiKeyAuthConfig } from "./types.js";
+export type { FixtureHold, StreamFilter, StreamInfo, StreamState, StreamSurface } from "./types.js";
+export type { StreamHoldRegistry } from "./response/hold.js";
 
 // MCP
 export { MCPMock } from "./mcp-mock.js";

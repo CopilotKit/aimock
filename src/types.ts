@@ -6,6 +6,7 @@ import type { LiveFixtureResponse, LiveOptions } from "./live-types.js";
 import type { Logger } from "./logger.js";
 import type { MetricsRegistry } from "./metrics.js";
 import type { McpFakeAddOrigin, McpFakeAddResult } from "./mcp-fakes.js";
+import type { StreamHoldRegistry } from "./response/hold.js";
 
 // aimock type definitions — shared across all provider adapters and the fixture router.
 
@@ -37,6 +38,71 @@ export interface Mountable {
   resetScenarioState?(testId?: string): void;
   /** Hands an MCP mount a `Logger`. Nothing in the server calls it. */
   setLogger?(logger: Logger): void;
+  /**
+   * Hands a mount the host's stream hold registry, so its held streams are
+   * listed and released through the host's `/__aimock/streams` routes.
+   */
+  setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
+}
+
+/**
+ * Stream hold: pause a streamed reply after `afterFrames` counted frames until
+ * it is released through `POST /__aimock/streams/{id}/release` or
+ * `releaseStream()`.
+ */
+export interface FixtureHold {
+  /** Counted frames to send before the first hold. 0 = hold before the first counted frame. Required. */
+  afterFrames: number;
+  /** How long each hold may last before the stream is aborted. Default 30000, range 1..600000. */
+  timeoutMs?: number;
+}
+
+/** The state of a stream that has a hold. */
+export type StreamState = "streaming" | "held" | "completed" | "interrupted";
+
+/** The surface a held stream is served on. */
+export type StreamSurface =
+  | "openai-chat"
+  | "openai-responses"
+  | "openai-responses-ws"
+  | "anthropic-messages"
+  | "gemini"
+  | "gemini-interactions"
+  | "bedrock-invoke"
+  | "bedrock-converse"
+  | "cohere"
+  | "ollama"
+  | "transcription"
+  | "raw"
+  | "openai-realtime"
+  | "gemini-live"
+  | "openai-live"
+  | "a2a"
+  | "mcp";
+
+/** A snapshot of one stream that has a hold. */
+export interface StreamInfo {
+  id: string;
+  journalId: string | null;
+  surface: StreamSurface;
+  testId: string;
+  method: string;
+  path: string;
+  state: StreamState;
+  framesSent: number;
+  totalFrames: number;
+  holdCount: number;
+  heldSince: number | null;
+  timeoutMs: number;
+  interruptReason?: string;
+}
+
+/** Selects streams for `streams()` and `waitForHeld()`. */
+export interface StreamFilter {
+  id?: string;
+  testId?: string;
+  state?: StreamState;
+  surface?: StreamSurface;
 }
 
 export interface ContentPart {
@@ -656,6 +722,14 @@ export interface ErrorResponse {
 
 export interface EmbeddingResponse {
   embedding: number[];
+  /**
+   * Exact Cohere integer embeddings keyed by `embedding_types` name, one
+   * vector per type (the first text's, like `embedding`). Cohere replay
+   * serves these for their keys instead of deriving them from `embedding`.
+   * The recorder writes it when a reply has integer types next to float or
+   * base64.
+   */
+  embeddingsByType?: { int8?: number[]; uint8?: number[]; binary?: number[]; ubinary?: number[] };
 }
 
 export interface ImageItem {
@@ -874,9 +948,10 @@ export interface RecordedTimings {
 /**
  * Probabilistic (and one deterministic) fault injection knobs.
  *
- * VALIDATION — ONE policy, whatever the source. Each field is a finite number
- * in its range: the rates in [0, 1], `latencyMs` in [0, 30000]. A value outside
- * it, or one that is not a number at all (`"0.5abc"`, `"Infinity"`, `NaN`), is
+ * VALIDATION — ONE policy, whatever the source. Each numeric field is a finite
+ * number in its range: the rates in [0, 1], `latencyMs` in [0, 30000]. `seed`
+ * is a finite number or a string (see the field). A value outside its range,
+ * or one that is not a number at all (`"0.5abc"`, `"Infinity"`, `NaN`), is
  * REJECTED, never clamped — silent clamping substitutes a fault rate nobody
  * asked for and hides the misconfiguration that produced it.
  *
@@ -906,6 +981,19 @@ export interface ChaosConfig {
    * rate limits, not 50 % (see the interface docstring above).
    */
   rateLimitRate?: number;
+  /**
+   * Seed that makes the verdicts above reproducible. Omit it and chaos rolls
+   * `Math.random()` exactly as before. Set it and each verdict is a pure function
+   * of the seed, the request (method, target and body), the action kind and how
+   * many times that request was seen before, so the same seed and the same
+   * requests give the same faults on a fresh server, and unrelated requests do
+   * not shift each other. Same precedence as the rates (header >
+   * fixture > server). A number is used as `String(value)` (so `42` and `"42"`
+   * are one seed). A string is trimmed, then must be 1-128 visible ASCII
+   * characters; it must not contain spaces or commas. Streaming jitter on a
+   * seeded request is drawn from the seed too, where streaming jitter applies.
+   */
+  seed?: string | number;
 }
 
 /**
@@ -1046,6 +1134,8 @@ export interface Fixture {
   replaySpeed?: number;
   misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
   chaos?: ChaosConfig;
+  /** Stream hold: pause the streamed reply after `hold.afterFrames` counted frames. */
+  hold?: FixtureHold;
   /**
    * Opt into OpenRouter's `: OPENROUTER PROCESSING` SSE keepalive comment
    * lines on this fixture's streamed OpenRouter responses (default OFF).
@@ -1081,6 +1171,14 @@ export interface Fixture {
   metadata?: {
     systemHash?: string;
     toolsHash?: string;
+    /**
+     * Hash of the request this fixture was recorded on, written by the
+     * recorder when the request has a system prompt or tools. At replay, a
+     * matching request that hashes differently is flagged in the journal
+     * ({@link JournalEntry} `response.staleFixture`) and logged; it is still
+     * served. Fixtures without it are never checked.
+     */
+    requestHash?: string;
   };
 }
 
@@ -1296,6 +1394,8 @@ export interface FixtureFileEntry {
   replaySpeed?: number;
   misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
   chaos?: ChaosConfig;
+  /** See {@link Fixture.hold}. */
+  hold?: FixtureHold;
   /** See {@link Fixture.openRouterProcessing}. */
   openRouterProcessing?: boolean;
   /** See {@link Fixture.nonStreamingTiming}. */
@@ -1305,6 +1405,14 @@ export interface FixtureFileEntry {
   metadata?: {
     systemHash?: string;
     toolsHash?: string;
+    /**
+     * Hash of the request this fixture was recorded on, written by the
+     * recorder when the request has a system prompt or tools. At replay, a
+     * matching request that hashes differently is flagged in the journal
+     * ({@link JournalEntry} `response.staleFixture`) and logged; it is still
+     * served. Fixtures without it are never checked.
+     */
+    requestHash?: string;
   };
 }
 
@@ -1381,12 +1489,26 @@ export interface JournalEntry {
      */
     error?: string;
     chaosAction?: ChaosAction;
+    /**
+     * Where a SEEDED `chaosAction` came from, so a failure seen in the journal can be
+     * replayed: the effective seed, the request identity key and the occurrence of
+     * that key. Present only when the request resolved a chaos seed; an unseeded
+     * chaos entry never carries it.
+     */
+    chaosOrigin?: { seed: string; key: string; occurrence: number };
     /** Full prepared fault output; interrupted delivery is recorded separately above. */
     misbehavior?: MisbehaviorSummary;
     /** When the X-AIMock-Strict header overrode the server default. */
     strictOverride?: boolean;
     /** MR8 / MR11 / MR14: why a forwarded MCP record-mode message was not recorded. */
     recordSkipped?: string;
+    /**
+     * Set when the served fixture has a recorded `metadata.requestHash` and
+     * this request hashes differently: the request changed since the
+     * recording. `expected` is the recorded hash, `actual` the request's.
+     * The fixture was still served. Absent otherwise.
+     */
+    staleFixture?: { expected: string; actual: string };
   };
 }
 
@@ -1728,6 +1850,31 @@ export interface MockServerOptions {
   chaos?: ChaosConfig;
   /** Enable Prometheus-compatible /metrics endpoint. */
   metrics?: boolean;
+  /**
+   * Let any web origin use the `/__aimock/*` control API and the legacy
+   * `/v1/_requests` route (default: false). When off, the control API answers
+   * CORS only for loopback origins (`localhost`, `127.0.0.1`, `[::1]`), rejects
+   * a request whose `Origin` is not loopback, and rejects a `Host` header that
+   * is not an allowed name, on every bind address (see `allowedHosts`).
+   * WebSocket upgrades on control paths get the same check; provider routes and
+   * provider WebSocket endpoints are not affected. Requests without an `Origin`
+   * header (SDKs, curl) pass the `Origin` check but still get the `Host` check.
+   * Must be a boolean: any other value fails startup. When omitted,
+   * `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`) turns it on.
+   */
+  allowCrossOrigin?: boolean;
+  /**
+   * Extra `Host` names the control API accepts (`/__aimock/*`, `/v1/_requests`).
+   * The `Host` check blocks DNS rebinding on every bind address. Without this
+   * option it accepts: `localhost` and `*.localhost`; IPv4 and bracketed IPv6
+   * literals; single-label names such as `aimock`; names ending in `.internal`,
+   * `.local`, `.svc` or `.svc.cluster.local`; the bind host; and the machine
+   * host name. Port and trailing dot are ignored, and case does not matter.
+   * Entries are exact names (no wildcards). `AIMOCK_ALLOWED_HOSTS` (comma
+   * separated) adds more. A value other than an array of host names fails
+   * startup.
+   */
+  allowedHosts?: string[];
   /** Strict mode: return 503 instead of 404 when no fixture matches. */
   strict?: boolean;
   /** Optional request policy. Invalid entries warn and are ignored. */
@@ -1784,6 +1931,16 @@ export interface MockServerOptions {
    * unique testIds.
    */
   fixtureCountsMaxTestIds?: number;
+  /**
+   * Maximum number of per-request occurrence counters kept for SEEDED chaos
+   * (one per distinct testId, seed and request key). Past the cap the least
+   * recently used counter is evicted, and that request starts its sequence again
+   * at occurrence 0. Must be a positive integer; anything else uses the default.
+   * Unseeded chaos keeps no counters.
+   *
+   * Default: 10000.
+   */
+  chaosKeysMax?: number;
   /**
    * Normalize requests before matching and recording. Useful for stripping
    * dynamic data (timestamps, UUIDs, session IDs) that would cause fixture
@@ -2036,6 +2193,8 @@ export type McpFakeCall = McpFakeCallMatch &
     notifications?: McpFakeNotification[];
     /** FA4: the recorded response time in ms (a number >= 0). */
     durationMs?: number;
+    /** Stream hold on this call's SSE answer. */
+    hold?: FixtureHold;
   };
 
 /** One faked tool in a block. */

@@ -57,6 +57,7 @@ import {
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { encodeEventStreamMessage, eventStreamCodec } from "./aws-event-stream.js";
+import type { FrameCodec } from "./response/frame-loop.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing.js";
@@ -126,6 +127,16 @@ function extractTextContent(content: string | BedrockContentBlock[] | null | und
     .filter((b) => b !== null && b !== undefined && b.type === "text")
     .map((b) => b.text ?? "")
     .join("");
+}
+
+function extractUserContent(
+  content: string | BedrockContentBlock[] | null | undefined,
+): string | null {
+  const hasText =
+    !Array.isArray(content) ||
+    content.length === 0 ||
+    content.some((b) => b !== null && b !== undefined && b.type === "text");
+  return hasText ? extractTextContent(content) : null;
 }
 
 export function bedrockToCompletionRequest(
@@ -201,7 +212,7 @@ export function bedrockToCompletionRequest(
       }
       messages.push({
         role: "user",
-        content: extractTextContent(msg.content),
+        content: extractUserContent(msg.content),
       });
     } else if (msg.role === "assistant") {
       if (typeof msg.content === "string") {
@@ -872,11 +883,15 @@ export async function handleBedrock(
 
 const BEDROCK_INVOKE_STREAM_EVENT_TYPE = "chunk";
 /** Serialize Claude events as InvokeModel PayloadPart, leaving generic AWS framing unchanged. */
-const bedrockInvokeCodec = eventStreamCodec<{ eventType: string; payload: object }>((event) =>
-  encodeEventStreamMessage(event.eventType, {
-    bytes: Buffer.from(JSON.stringify(event.payload), "utf8").toString("base64"),
-  }),
-);
+const bedrockInvokeCodec: FrameCodec<{ eventType: string; payload: object }> = {
+  ...eventStreamCodec<{ eventType: string; payload: object }>((event) =>
+    encodeEventStreamMessage(event.eventType, {
+      bytes: Buffer.from(JSON.stringify(event.payload), "utf8").toString("base64"),
+    }),
+  ),
+  // Stream hold only: the chunk wrapping `message_stop` is the completion frame.
+  completes: (event) => "type" in event.payload && event.payload.type === "message_stop",
+};
 
 function buildBedrockInvokeMessageStart(
   model: string,
@@ -917,10 +932,40 @@ function buildBedrockInvokeMessageDelta(
   };
 }
 
-function buildBedrockInvokeMessageStop(): { eventType: string; payload: object } {
+/**
+ * Real Bedrock appends `amazon-bedrock-invocationMetrics` to the final
+ * `message_stop` chunk (key order from the live K5 capture in
+ * drift/bedrock-misbehavior-live.drift.ts). Latencies are 0 so output stays
+ * deterministic. Only sent when the fixture or a fault set usage; a fixture
+ * with no usage keeps its exact bytes.
+ */
+function bedrockInvocationMetrics(inputTokens: number, outputTokens: number) {
+  return {
+    inputTokenCount: inputTokens,
+    outputTokenCount: outputTokens,
+    invocationLatency: 0,
+    firstByteLatency: 0,
+  };
+}
+
+function buildBedrockInvokeMessageStop(overrides?: ResponseOverrides): {
+  eventType: string;
+  payload: object;
+} {
+  const usage = resolveAnthropicUsage(overrides);
   return {
     eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-    payload: { type: "message_stop" },
+    payload: {
+      type: "message_stop",
+      ...(usage.native != null
+        ? {
+            "amazon-bedrock-invocationMetrics": bedrockInvocationMetrics(
+              usage.inputTokens,
+              usage.outputTokens,
+            ),
+          }
+        : {}),
+    },
   };
 }
 
@@ -1013,7 +1058,7 @@ export function buildBedrockStreamTextEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1149,7 +1194,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
         overrides,
       ),
     );
-    events.push(buildBedrockInvokeMessageStop());
+    events.push(buildBedrockInvokeMessageStop(overrides));
     return events;
   }
 
@@ -1226,7 +1271,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1327,7 +1372,7 @@ export function buildBedrockStreamToolCallEvents(
       overrides,
     ),
   );
-  events.push(buildBedrockInvokeMessageStop());
+  events.push(buildBedrockInvokeMessageStop(overrides));
 
   return events;
 }
@@ -1607,9 +1652,26 @@ export async function handleBedrockStream(
       response: { status: 200, fixture },
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
+    const deltaUsage = renderAnthropicUsage(
+      resolveAnthropicUsage(undefined, {
+        inputTokens: prepared.usage.input_tokens,
+        outputTokens: prepared.usage.output_tokens,
+      }),
+      "bedrock-delta",
+      "applied-misbehavior",
+    );
+    const metrics = bedrockInvocationMetrics(
+      prepared.usage.input_tokens,
+      prepared.usage.output_tokens,
+    );
     const events = prepared.events.map((event) => ({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
-      payload: event,
+      payload:
+        event.type === "message_delta"
+          ? { ...event, usage: deltaUsage }
+          : event.type === "message_stop"
+            ? { ...event, "amazon-bedrock-invocationMetrics": metrics }
+            : event,
     }));
     await deliverStream(res, entry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;

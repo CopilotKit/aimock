@@ -14,8 +14,10 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LLMock } from "../llmock.js";
-import { FakesPluginState, fakesReportMode } from "../fakes-plugin.js";
+import { FakesPluginState, fakesReportMode, fakesReportTimeoutMs } from "../fakes-plugin.js";
 import { AimockFakesReportError } from "../mcp-fakes-report.js";
+import { useAimock as useAimockVitest } from "../vitest.js";
+import { useAimock as useAimockJest } from "../jest.js";
 import { REPO_ROOT, connectV1, enc } from "./mcp-fakes-harness.js";
 
 const CASE_DIR = resolve(__dirname, "fixtures/fakes-report");
@@ -88,6 +90,54 @@ for (const plugin of ["vitest", "jest"] as const) {
     }, 60_000);
   });
 }
+
+for (const plugin of ["vitest", "jest"] as const) {
+  describe(`RP6: ${plugin} plugin fakesReportTimeoutMs (child vitest run)`, () => {
+    it("fails the hook after the configured timeout when the report never answers", async () => {
+      const { code, output } = await runCase("timeout.case.ts", { AIMOCK_CASE_PLUGIN: plugin });
+      expect(code, output).toBe(1);
+      expect(output).toMatch(
+        /aimock fakes report: no response from http:\/\/127\.0\.0\.1:\d+ within 200ms/,
+      );
+      const aborted = Number(/REPORT_ABORTED_AFTER_MS=(\d+)/.exec(output)?.[1]);
+      expect(aborted, output).toBeGreaterThanOrEqual(150);
+      expect(aborted, output).toBeLessThan(2_000);
+      expect(output).toMatch(/Tests\s+1 failed \(1\)/);
+    }, 60_000);
+
+    it("bounds mock().fakesReport() by the configured timeout", async () => {
+      const { code, output } = await runCase("handle-hang.case.ts", {
+        AIMOCK_CASE_PLUGIN: plugin,
+      });
+      expect(code, output).toBe(0);
+      const rejected = Number(/HANDLE_REJECTED_AFTER_MS=(\d+)/.exec(output)?.[1]);
+      expect(rejected, output).toBeGreaterThanOrEqual(150);
+      expect(rejected, output).toBeLessThan(2_000);
+      expect(output).toMatch(/Tests\s+1 passed \(1\)/);
+    }, 60_000);
+  });
+}
+
+describe("RP6: fakesReportTimeoutMs validation", () => {
+  it("defaults to 10s", () => {
+    expect(new FakesPluginState("fail").timeoutMs).toBe(10_000);
+    expect(new FakesPluginState("fail", 250).timeoutMs).toBe(250);
+    expect(fakesReportTimeoutMs(2147483647)).toBe(2147483647);
+  });
+
+  for (const [plugin, useAimock] of [
+    ["vitest", useAimockVitest],
+    ["jest", useAimockJest],
+  ] as const) {
+    for (const bad of [0, -1, NaN, Infinity, 1500.5, 2147483648, 3e9]) {
+      it(`${plugin}: throws at setup for ${String(bad)}`, () => {
+        expect(() => useAimock({ fakesReportTimeoutMs: bad })).toThrow(
+          `useAimock(): fakesReportTimeoutMs must be a positive integer number of milliseconds, at most 2147483647; got ${String(bad)}`,
+        );
+      });
+    }
+  }
+});
 
 describe("TI1/TI4: Vitest default test id (child vitest run)", () => {
   it("is <file> › <describe…> › <test>, reaches the scoped fake, and never tags LLM traffic", async () => {

@@ -499,25 +499,14 @@ describe("POST /v1/embeddings (CORS)", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST /v1/embeddings (encoding_format: base64)", () => {
-  it("accepts encoding_format base64 and returns float array regardless", async () => {
-    instance = await createServer([]);
-    const res = await post(`${instance.url}/v1/embeddings`, {
-      model: "text-embedding-3-small",
-      input: "base64 format test",
-      encoding_format: "base64",
-    });
+  // OpenAI returns each embedding as a base64 string of little-endian Float32
+  // values when encoding_format is "base64"; SDK callers decode it themselves.
+  function decode(b64: string): number[] {
+    const buf = Buffer.from(b64, "base64");
+    return Array.from({ length: buf.length / 4 }, (_, i) => buf.readFloatLE(i * 4));
+  }
 
-    expect(res.status).toBe(200);
-    const body = JSON.parse(res.body);
-    expect(body.object).toBe("list");
-    expect(body.data).toHaveLength(1);
-    // LLMock does not implement base64 encoding — it returns float arrays
-    // regardless of encoding_format. This documents the actual behavior.
-    expect(body.data[0].embedding).toHaveLength(1536);
-    expect(typeof body.data[0].embedding[0]).toBe("number");
-  });
-
-  it("returns same embedding values whether encoding_format is float or base64", async () => {
+  it("returns base64 strings that decode to the float embedding", async () => {
     instance = await createServer([]);
     const resFloat = await post(`${instance.url}/v1/embeddings`, {
       model: "text-embedding-3-small",
@@ -526,14 +515,43 @@ describe("POST /v1/embeddings (encoding_format: base64)", () => {
     });
     const resBase64 = await post(`${instance.url}/v1/embeddings`, {
       model: "text-embedding-3-small",
-      input: "same input for both",
+      input: ["same input for both", "second"],
       encoding_format: "base64",
     });
 
+    expect(resBase64.status).toBe(200);
     const bodyFloat = JSON.parse(resFloat.body);
     const bodyBase64 = JSON.parse(resBase64.body);
-    // Both return identical float arrays — encoding_format is ignored
-    expect(bodyFloat.data[0].embedding).toEqual(bodyBase64.data[0].embedding);
+    expect(bodyBase64.data).toHaveLength(2);
+    expect(typeof bodyBase64.data[0].embedding).toBe("string");
+    const decoded = decode(bodyBase64.data[0].embedding);
+    expect(decoded).toHaveLength(1536);
+    decoded.forEach((v, i) => expect(v).toBeCloseTo(bodyFloat.data[0].embedding[i], 6));
+  });
+
+  it("returns a fixture embedding as base64 when requested", async () => {
+    instance = await createServer([
+      { match: { inputText: "fx" }, response: { embedding: [0.5, -1.25, 3] } },
+    ]);
+    const res = await post(`${instance.url}/v1/embeddings`, {
+      model: "text-embedding-3-small",
+      input: "fx",
+      encoding_format: "base64",
+    });
+    const body = JSON.parse(res.body);
+    expect(decode(body.data[0].embedding)).toEqual([0.5, -1.25, 3]);
+  });
+
+  it("keeps float arrays when encoding_format is float or absent", async () => {
+    instance = await createServer([]);
+    for (const extra of [{ encoding_format: "float" }, {}]) {
+      const res = await post(`${instance.url}/v1/embeddings`, {
+        model: "text-embedding-3-small",
+        input: "plain",
+        ...extra,
+      });
+      expect(Array.isArray(JSON.parse(res.body).data[0].embedding)).toBe(true);
+    }
   });
 });
 

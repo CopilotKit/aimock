@@ -43,10 +43,19 @@ import {
   markWsTurnStopped,
   watchWsClose,
   wsLifecycle,
+  type DeliveryLifecycle,
 } from "./response/lifecycle.js";
-import { delay, calculateDelay } from "./sse-writer.js";
+import {
+  boundHoldRegistry,
+  holdRegistryForWs,
+  type HoldRecord,
+  type StreamHoldRegistry,
+} from "./response/hold.js";
+import { delay, calculateDelay, calculateDelayWithJitter } from "./sse-writer.js";
 import { DEFAULT_TEST_ID, type Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
+import { resolveChaosConfig } from "./chaos.js";
+import { chaosKeyFor, createJitterSource, normalizeChaosSeed } from "./chaos-random.js";
 import type { WebSocketConnection } from "./ws-framing.js";
 import { render as renderRealtimeUsage } from "./response/usage/codecs/realtime.js";
 import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
@@ -61,6 +70,84 @@ const REALTIME_WIRE = "OpenAI Realtime";
 /** Generate a Realtime-API-style ID with underscore separator (e.g. event_xxx, item_xxx). */
 function realtimeId(prefix: string): string {
   return `${prefix}_${randomBytes(12).toString("base64url")}`;
+}
+
+// ─── Stream hold ────────────────────────────────────────────────────────────
+
+/** Stream hold: the counted delta frames one text or args segment sends. */
+function holdFrames(text: string, chunkSize: number): number {
+  return Math.ceil(text.length / chunkSize);
+}
+
+/**
+ * Stream hold: register one Realtime turn (one record per turn). Returns
+ * `undefined` when the fixture has no hold or the socket has no registry.
+ * An invalid programmatic `hold` throws into the connection's error event.
+ * The completion frame (`response.done`, or the transcription `completed`
+ * event) is not counted, so `preCompletionFrames === totalFrames`.
+ */
+function registerRealtimeHold(
+  ws: WebSocketConnection,
+  fixture: Fixture,
+  lifecycle: DeliveryLifecycle,
+  entry: JournalEntry,
+  testId: string,
+  totalFrames: number,
+): HoldRecord | undefined {
+  if (fixture.hold === undefined) return undefined;
+  let registry: StreamHoldRegistry | undefined;
+  try {
+    registry = boundHoldRegistry(fixture.hold, holdRegistryForWs(ws));
+  } catch (err) {
+    lifecycle.dispose();
+    throw err;
+  }
+  if (registry === undefined) return undefined;
+  const record = registry.register({
+    surface: "openai-realtime",
+    testId,
+    method: entry.method,
+    path: entry.path,
+    hold: fixture.hold,
+    totalFrames,
+    preCompletionFrames: totalFrames,
+    hasCompletion: true,
+    owner: registry,
+    lifecycle,
+    journalId: entry.id,
+  });
+  heldTurns.set(ws, { record, lifecycle });
+  return record;
+}
+
+/** Stream hold: finish the turn's record, then dispose its lifecycle. */
+function endRealtimeTurn(
+  lifecycle: DeliveryLifecycle,
+  record: HoldRecord | undefined,
+  completed: boolean,
+): void {
+  record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
+  lifecycle.dispose();
+}
+
+/**
+ * Stream hold: the held turn a connection is running. Messages run one at a
+ * time per connection, so there is at most one.
+ */
+const heldTurns = new WeakMap<
+  WebSocketConnection,
+  { record: HoldRecord; lifecycle: DeliveryLifecycle }
+>();
+
+/**
+ * Stream hold: after a message is processed, end a held turn that did not
+ * end itself (it threw), so its record is never left `streaming`.
+ */
+function endUnfinishedRealtimeTurn(ws: WebSocketConnection): void {
+  const turn = heldTurns.get(ws);
+  if (turn === undefined) return;
+  heldTurns.delete(ws);
+  endRealtimeTurn(turn.lifecycle, turn.record, false);
 }
 
 // ─── Realtime protocol types ────────────────────────────────────────────────
@@ -561,6 +648,8 @@ export function handleWebSocketRealtime(
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     testId?: string;
     upgradeHeaders?: import("node:http").IncomingHttpHeaders;
+    /** Server chaos scope; only its seed is read, for live transcription jitter. */
+    chaos?: HandlerDefaults["chaos"];
     transcriptionIntent?: boolean;
     /** @internal Called before each message is processed (the server assigns fixture positions). */
     beforeProcessMessage?: () => void;
@@ -635,6 +724,8 @@ export function handleWebSocketRealtime(
             `Failed to send error to client: ${sendErr instanceof Error ? sendErr.message : "unknown"}`,
           );
         }
+      } finally {
+        endUnfinishedRealtimeTurn(ws);
       }
     });
   });
@@ -658,6 +749,8 @@ async function processMessage(
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     testId?: string;
     upgradeHeaders?: import("node:http").IncomingHttpHeaders;
+    /** Server chaos scope; only its seed is read, for live transcription jitter. */
+    chaos?: HandlerDefaults["chaos"];
     transcriptionIntent?: boolean;
   },
   session: SessionConfig,
@@ -970,6 +1063,8 @@ async function emitLiveTranscriptionEvents(
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     testId?: string;
     upgradeHeaders?: import("node:http").IncomingHttpHeaders;
+    /** Server chaos scope; only its seed is read, for live transcription jitter. */
+    chaos?: HandlerDefaults["chaos"];
   },
   session: SessionConfig,
   audioItem: RealtimeItem,
@@ -1098,24 +1193,60 @@ async function emitLiveTranscriptionEvents(
   const chunkSize = Math.max(1, fixture.chunkSize ?? defaults.chunkSize);
   const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
   const lifecycle = wsLifecycle(ws, fixture);
+  // A WebSocket turn passes no chaos gate, so a seeded jitter source (when a
+  // seed applies) is resolved here; unseeded, jitter stays on Math.random().
+  // Resolved without a logger: this turn rolls no chaos, so it must not repeat
+  // the rate warnings the HTTP gates already report. The URL carries the
+  // socket's testId (already resolved from X-Test-Id, else the upgrade URL's
+  // ?testId=), so a socket tagged either way gets its test's seed.
+  const chaosSeed = normalizeChaosSeed(
+    resolveChaosConfig(
+      fixture,
+      defaults.chaos,
+      defaults.upgradeHeaders,
+      undefined,
+      `/v1/realtime?testId=${encodeURIComponent(testId)}`,
+    ).seed,
+  );
+  const jitter =
+    chaosSeed === undefined
+      ? undefined
+      : createJitterSource(
+          chaosSeed,
+          chaosKeyFor({ method: "WS", path: "/v1/realtime", body: request }),
+        );
+  const hold = registerRealtimeHold(
+    ws,
+    fixture,
+    lifecycle,
+    journalEntry,
+    testId,
+    holdFrames(transcript, chunkSize),
+  );
+  const gate = hold?.gate;
   let chunkIndex = 0;
   for (let index = 0; index < transcript.length; index += chunkSize) {
-    const chunkDelay = calculateDelay(
+    const chunkDelay = calculateDelayWithJitter(
       chunkIndex,
       fixture.streamingProfile,
       latency,
       fixture.recordedTimings,
       replaySpeed,
+      jitter,
     );
     if (chunkDelay > 0) await delay(chunkDelay, lifecycle.signal);
-    if (lifecycle.signal.aborted || ws.isClosed) {
+    if (
+      lifecycle.signal.aborted ||
+      ws.isClosed ||
+      (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+    ) {
       if (lifecycle.signal.aborted) {
         markInterrupted(journalEntry, lifecycle.reason());
         ws.destroy();
       } else {
         markWsTurnStopped(journalEntry, ws, lifecycle);
       }
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
     sendEvent(
@@ -1128,13 +1259,18 @@ async function emitLiveTranscriptionEvents(
       },
       isBeta,
     );
+    gate?.frameWritten();
     lifecycle.tick();
     chunkIndex++;
   }
-  if (lifecycle.signal.aborted || ws.isClosed) {
+  if (
+    lifecycle.signal.aborted ||
+    ws.isClosed ||
+    (gate !== undefined && gate.mustWait() && !(await gate.wait()))
+  ) {
     markWsTurnStopped(journalEntry, ws, lifecycle);
     ws.destroy();
-    lifecycle.dispose();
+    endRealtimeTurn(lifecycle, hold, false);
     return;
   }
   sendEvent(
@@ -1151,7 +1287,8 @@ async function emitLiveTranscriptionEvents(
     },
     isBeta,
   );
-  lifecycle.dispose();
+  gate?.completionWritten();
+  endRealtimeTurn(lifecycle, hold, true);
 }
 
 function sendLiveTranscriptionFailure(
@@ -1580,6 +1717,18 @@ async function handleResponseCreate(
     );
 
     const lifecycle = wsLifecycle(ws, fixture);
+    const hold = registerRealtimeHold(
+      ws,
+      fixture,
+      lifecycle,
+      journalEntry,
+      testId,
+      functionToolCalls.reduce(
+        (sum, tc) => sum + holdFrames(tc.arguments, chunkSize),
+        holdFrames(response.content ?? "", chunkSize),
+      ),
+    );
+    const gate = hold?.gate;
     let interrupted = false;
     const allOutputItems: unknown[] = [];
 
@@ -1653,6 +1802,10 @@ async function handleResponseCreate(
         break;
       }
       if (ws.isClosed) break;
+      if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+        interrupted = true;
+        break;
+      }
       const chunk = content.slice(i, i + chunkSize);
       try {
         sendEvent(
@@ -1672,6 +1825,7 @@ async function handleResponseCreate(
         break;
       }
       eventIndex++;
+      gate?.frameWritten();
       lifecycle.tick();
       if (lifecycle.signal.aborted) {
         interrupted = true;
@@ -1682,13 +1836,13 @@ async function handleResponseCreate(
     if (interrupted) {
       ws.destroy();
       markInterrupted(journalEntry, lifecycle.reason());
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -1708,7 +1862,7 @@ async function handleResponseCreate(
 
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -1728,7 +1882,7 @@ async function handleResponseCreate(
 
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -1763,7 +1917,7 @@ async function handleResponseCreate(
 
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -1824,6 +1978,10 @@ async function handleResponseCreate(
           break;
         }
         if (ws.isClosed) break;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interrupted = true;
+          break;
+        }
         const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
@@ -1846,6 +2004,7 @@ async function handleResponseCreate(
           break;
         }
         eventIndex++;
+        gate?.frameWritten();
         lifecycle.tick();
         if (lifecycle.signal.aborted) {
           interrupted = true;
@@ -1908,17 +2067,27 @@ async function handleResponseCreate(
       allOutputItems.push(toolOutputItem);
     }
 
+    // Stream hold: the clamp, before response.done.
+    if (
+      !interrupted &&
+      !ws.isClosed &&
+      gate !== undefined &&
+      gate.mustWait() &&
+      !(await gate.wait())
+    ) {
+      interrupted = true;
+    }
+
     if (interrupted) {
       ws.destroy();
       markInterrupted(journalEntry, lifecycle.reason());
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
-    lifecycle.dispose();
-
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -1937,6 +2106,8 @@ async function handleResponseCreate(
       },
       isBeta,
     );
+    gate?.completionWritten();
+    endRealtimeTurn(lifecycle, hold, true);
 
     // Accumulate into conversation for multi-turn
     conversationItems.push({
@@ -2022,6 +2193,15 @@ async function handleResponseCreate(
     const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
     const { recordedTimings } = fixture;
     const lifecycle = wsLifecycle(ws, fixture);
+    const hold = registerRealtimeHold(
+      ws,
+      fixture,
+      lifecycle,
+      journalEntry,
+      testId,
+      holdFrames(content, chunkSize),
+    );
+    const gate = hold?.gate;
     let interrupted = false;
     let eventIndex = 0;
 
@@ -2040,6 +2220,10 @@ async function handleResponseCreate(
         break;
       }
       if (ws.isClosed) break;
+      if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+        interrupted = true;
+        break;
+      }
       const chunk = content.slice(i, i + chunkSize);
       try {
         sendEvent(
@@ -2059,6 +2243,7 @@ async function handleResponseCreate(
         break;
       }
       eventIndex++;
+      gate?.frameWritten();
       lifecycle.tick();
       if (lifecycle.signal.aborted) {
         interrupted = true;
@@ -2069,14 +2254,13 @@ async function handleResponseCreate(
     if (interrupted) {
       ws.destroy();
       markInterrupted(journalEntry, lifecycle.reason());
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
-    lifecycle.dispose();
-
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -2137,6 +2321,14 @@ async function handleResponseCreate(
       isBeta,
     );
 
+    // Stream hold: the clamp, before response.done.
+    if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+      ws.destroy();
+      markInterrupted(journalEntry, lifecycle.reason());
+      endRealtimeTurn(lifecycle, hold, false);
+      return;
+    }
+
     // response.done
     sendEvent(
       ws,
@@ -2152,6 +2344,8 @@ async function handleResponseCreate(
       },
       isBeta,
     );
+    gate?.completionWritten();
+    endRealtimeTurn(lifecycle, hold, true);
 
     // Accumulate assistant response into conversation for multi-turn
     conversationItems.push({
@@ -2195,6 +2389,15 @@ async function handleResponseCreate(
 
     const outputItems: unknown[] = [];
     const lifecycle = wsLifecycle(ws, fixture);
+    const hold = registerRealtimeHold(
+      ws,
+      fixture,
+      lifecycle,
+      journalEntry,
+      testId,
+      toolCalls.reduce((sum, tc) => sum + holdFrames(tc.arguments, chunkSize), 0),
+    );
+    const gate = hold?.gate;
     const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
     const { recordedTimings } = fixture;
     let interrupted = false;
@@ -2252,6 +2455,10 @@ async function handleResponseCreate(
           break;
         }
         if (ws.isClosed) break;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interrupted = true;
+          break;
+        }
         const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
@@ -2274,6 +2481,7 @@ async function handleResponseCreate(
           break;
         }
         eventIndex++;
+        gate?.frameWritten();
         lifecycle.tick();
         if (lifecycle.signal.aborted) {
           interrupted = true;
@@ -2332,17 +2540,27 @@ async function handleResponseCreate(
       outputItems.push(outputItem);
     }
 
+    // Stream hold: the clamp, before response.done.
+    if (
+      !interrupted &&
+      !ws.isClosed &&
+      gate !== undefined &&
+      gate.mustWait() &&
+      !(await gate.wait())
+    ) {
+      interrupted = true;
+    }
+
     if (interrupted) {
       ws.destroy();
       markInterrupted(journalEntry, lifecycle.reason());
-      lifecycle.dispose();
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
-    lifecycle.dispose();
-
     if (ws.isClosed) {
       markWsTurnStopped(journalEntry, ws, lifecycle);
+      endRealtimeTurn(lifecycle, hold, false);
       return;
     }
 
@@ -2361,6 +2579,8 @@ async function handleResponseCreate(
       },
       isBeta,
     );
+    gate?.completionWritten();
+    endRealtimeTurn(lifecycle, hold, true);
 
     // Accumulate assistant tool calls into conversation for multi-turn
     // Reuse outputItems (which already have the correct call_id) to avoid generating divergent IDs
@@ -2394,7 +2614,13 @@ async function streamRealtimeBlocks(
   blocks: FunctionFixtureBlock[],
   responseId: string,
   fixture: Fixture,
-  defaults: { latency: number; chunkSize: number; replaySpeed?: number; logger: Logger },
+  defaults: {
+    latency: number;
+    chunkSize: number;
+    replaySpeed?: number;
+    logger: Logger;
+    testId?: string;
+  },
   latency: number,
   chunkSize: number,
   isBeta: boolean,
@@ -2423,6 +2649,18 @@ async function streamRealtimeBlocks(
   );
 
   const lifecycle = wsLifecycle(ws, fixture);
+  const hold = registerRealtimeHold(
+    ws,
+    fixture,
+    lifecycle,
+    journalEntry,
+    defaults.testId ?? DEFAULT_TEST_ID,
+    blocks.reduce(
+      (sum, b) => sum + holdFrames(b.type === "text" ? b.text : b.arguments, chunkSize),
+      0,
+    ),
+  );
+  const gate = hold?.gate;
   let interrupted = false;
   const allOutputItems: unknown[] = [];
   const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
@@ -2497,6 +2735,10 @@ async function streamRealtimeBlocks(
           break;
         }
         if (ws.isClosed) break;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interrupted = true;
+          break;
+        }
         const chunk = text.slice(i, i + chunkSize);
         try {
           sendEvent(
@@ -2519,6 +2761,7 @@ async function streamRealtimeBlocks(
           break;
         }
         eventIndex++;
+        gate?.frameWritten();
         lifecycle.tick();
         if (lifecycle.signal.aborted) {
           interrupted = true;
@@ -2637,6 +2880,10 @@ async function streamRealtimeBlocks(
           break;
         }
         if (ws.isClosed) break;
+        if (gate !== undefined && gate.mustWait() && !(await gate.wait())) {
+          interrupted = true;
+          break;
+        }
         const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
@@ -2659,6 +2906,7 @@ async function streamRealtimeBlocks(
           break;
         }
         eventIndex++;
+        gate?.frameWritten();
         lifecycle.tick();
         if (lifecycle.signal.aborted) {
           interrupted = true;
@@ -2716,17 +2964,27 @@ async function streamRealtimeBlocks(
     }
   }
 
+  // Stream hold: the clamp, before response.done.
+  if (
+    !interrupted &&
+    !ws.isClosed &&
+    gate !== undefined &&
+    gate.mustWait() &&
+    !(await gate.wait())
+  ) {
+    interrupted = true;
+  }
+
   if (interrupted) {
     ws.destroy();
     markInterrupted(journalEntry, lifecycle.reason());
-    lifecycle.dispose();
+    endRealtimeTurn(lifecycle, hold, false);
     return;
   }
 
-  lifecycle.dispose();
-
   if (ws.isClosed) {
     markWsTurnStopped(journalEntry, ws, lifecycle);
+    endRealtimeTurn(lifecycle, hold, false);
     return;
   }
 
@@ -2754,6 +3012,8 @@ async function streamRealtimeBlocks(
     },
     isBeta,
   );
+  gate?.completionWritten();
+  endRealtimeTurn(lifecycle, hold, true);
 
   // Accumulate into conversation for multi-turn (each output item, in order).
   for (const item of allOutputItems) {

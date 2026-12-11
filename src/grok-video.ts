@@ -776,9 +776,17 @@ async function proxyGrokVideoSubmit(args: {
 
   let fetched: { status: number; contentType: string | null; text: string };
   try {
-    const headers = prepareEgressHeaders(req, submitUrl, "grok", record.providerKeys?.grok);
+    const headers = prepareEgressHeaders(
+      req,
+      submitUrl,
+      "grok",
+      record.providerKeys?.grok,
+      record.providers.grok,
+    );
     if (!headers) return proxyError("No configured provider credential");
     const upstreamRes = await fetch(submitUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       method: "POST",
       headers,
       body: raw,
@@ -952,12 +960,20 @@ async function proxyGrokVideoRecordPoll(args: {
   let fetched: { status: number; contentType: string | null; text: string };
   try {
     const target = new URL(job.upstreamPollingUrl);
-    const headers = prepareEgressHeaders(req, target, "grok", record.providerKeys?.grok);
+    const headers = prepareEgressHeaders(
+      req,
+      target,
+      "grok",
+      record.providerKeys?.grok,
+      record.providers.grok,
+    );
     if (!headers) {
       proxyError("No configured provider credential");
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {
+      // A redirect could name another origin; never follow it with credentials.
+      redirect: "manual",
       headers,
       signal: upstreamTimeoutSignal(record),
     });

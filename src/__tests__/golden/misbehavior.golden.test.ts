@@ -8,7 +8,8 @@
  * `output_tokens` 7, matched as whole numbers) is on the wire. The `control`
  * cases serve the same fixture without a fault and assert both counts do
  * reach the wire, which gives the faulted checks their contrast. Ordinary
- * controls retain the supplied cache read/create counts. Applied faults omit them.
+ * controls retain the supplied cache read/create counts. Applied faults report
+ * both cache counts as 0, as the real API does.
  *
  * Determinism: each fixture's `MisbehaviorConfig` has `seed: 0`, and each
  * fault sets `rate: 1` (also the default). The planner applies a fault when
@@ -148,10 +149,19 @@ describe("misbehavior golden corpus (suite: misbehavior)", () => {
         } else {
           // Applied faults serve estimated usage: neither fixture count is on
           // the wire. Controls retain supplied cache read/create counts.
-          // Applied faults omit those counts.
+          // Applied faults report both cache counts as 0.
           expect(inputs).not.toContain(fixtureUsage.input_tokens);
           expect(outputs).not.toContain(fixtureUsage.output_tokens);
-          expect(text).not.toMatch(/cache_(read|creation)/);
+          expect(tokenCounts(text, "cache_read_input_tokens")).toEqual(expect.arrayContaining([0]));
+          expect(tokenCounts(text, "cache_creation_input_tokens")).toEqual(
+            expect.arrayContaining([0]),
+          );
+          expect(tokenCounts(text, "cache_read_input_tokens")).not.toContain(
+            fixtureUsage.cache_read_input_tokens,
+          );
+          expect(tokenCounts(text, "cache_creation_input_tokens")).not.toContain(
+            fixtureUsage.cache_creation_input_tokens,
+          );
         }
         expectGolden(SUITE, caseName, got);
       });

@@ -552,6 +552,91 @@ describe("POST /v1/messages (streaming)", () => {
     expect(deltas[0].delta.text).toBe("ABCDE");
     expect(deltas[1].delta.text).toBe("FGHIJ");
   });
+
+  it.each([
+    [
+      { input_tokens: 111, output_tokens: 22 },
+      {
+        input_tokens: 111,
+        output_tokens: 22,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    ],
+    [
+      { prompt_tokens: 111, completion_tokens: 22 },
+      {
+        input_tokens: 111,
+        output_tokens: 22,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    ],
+    [
+      { input_tokens: 111, output_tokens: 22, cache_read_input_tokens: 5 },
+      {
+        input_tokens: 111,
+        output_tokens: 22,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 5,
+      },
+    ],
+  ])(
+    "message_delta usage repeats the input count for fixture usage %j",
+    async (usage, expected) => {
+      instance = await createServer([
+        { match: { userMessage: "usage-probe" }, response: { content: "hello", usage } },
+      ]);
+      const res = await post(`${instance.url}/v1/messages`, {
+        model: "claude-sonnet-4-6",
+        max_tokens: 100,
+        messages: [{ role: "user", content: "usage-probe" }],
+        stream: true,
+      });
+
+      const events = parseClaudeSSEEvents(res.body);
+      const start = events.find((e) => e.type === "message_start") as SSEEvent & {
+        message: { usage: unknown };
+      };
+      const delta = events.find((e) => e.type === "message_delta") as SSEEvent & { usage: unknown };
+      expect(start.message.usage).toEqual(expected);
+      expect(delta.usage).toEqual(expected);
+    },
+  );
+
+  it("message_delta usage stays output-only when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
+    ]);
+    const res = await post(`${instance.url}/v1/messages`, {
+      model: "claude-sonnet-4-6",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "usage-probe" }],
+      stream: true,
+    });
+
+    const events = parseClaudeSSEEvents(res.body);
+    const delta = events.find((e) => e.type === "message_delta") as SSEEvent & { usage: unknown };
+    expect(delta.usage).toEqual({ output_tokens: 0 });
+  });
+
+  it("message_start usage stays input/output-only when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
+    ]);
+    const res = await post(`${instance.url}/v1/messages`, {
+      model: "claude-sonnet-4-6",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "usage-probe" }],
+      stream: true,
+    });
+
+    const events = parseClaudeSSEEvents(res.body);
+    const start = events.find((e) => e.type === "message_start") as SSEEvent & {
+      message: { usage: unknown };
+    };
+    expect(start.message.usage).toEqual({ input_tokens: 0, output_tokens: 0 });
+  });
 });
 
 describe("POST /v1/messages (non-streaming)", () => {
@@ -575,6 +660,39 @@ describe("POST /v1/messages (non-streaming)", () => {
     expect(body.content[0].type).toBe("text");
     expect(body.content[0].text).toBe("Hi there!");
     expect(body.stop_reason).toBe("end_turn");
+  });
+
+  // The real API always reports both cache counts, even when they are 0.
+  it("reports zero cache counts in usage when the fixture sets usage", async () => {
+    instance = await createServer([
+      {
+        match: { userMessage: "usage-probe" },
+        response: { content: "hello", usage: { input_tokens: 12, output_tokens: 34 } },
+      },
+    ]);
+    const res = await post(`${instance.url}/v1/messages`, {
+      model: "claude-sonnet-4-6",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "usage-probe" }],
+    });
+    expect(JSON.parse(res.body).usage).toEqual({
+      input_tokens: 12,
+      output_tokens: 34,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+  });
+
+  it("keeps usage input/output-only when the fixture has no usage", async () => {
+    instance = await createServer([
+      { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
+    ]);
+    const res = await post(`${instance.url}/v1/messages`, {
+      model: "claude-sonnet-4-6",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "usage-probe" }],
+    });
+    expect(JSON.parse(res.body).usage).toEqual({ input_tokens: 0, output_tokens: 0 });
   });
 
   it("returns tool call response as JSON with object input", async () => {

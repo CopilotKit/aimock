@@ -3,6 +3,15 @@ import type { Fixture, JournalEntry, RecordedTimings } from "../types.js";
 import { delay } from "../sse-writer.js";
 import { httpSink, runFrameLoop, type FrameCodec, type FrameTiming } from "./frame-loop.js";
 import { responseGoneReason } from "../chaos.js";
+import { journalEntryTestId } from "../helpers.js";
+import {
+  boundHoldRegistry,
+  countHoldFrames,
+  holdRegistryForResponse,
+  isRawCodec,
+  surfaceForDelivery,
+  type HoldRecord,
+} from "./hold.js";
 import {
   AIMOCK_DISCONNECTED,
   closedByClient,
@@ -114,15 +123,36 @@ export async function deliverStream<F>(
     headers?: Record<string, string>; // Merged over the codec's headers (issue #549).
   },
 ): Promise<void> {
+  // Stream hold (an invalid programmatic `hold`, or a hold with no registry
+  // bound, throws into the handler's 500 path).
+  const holdRegistry = boundHoldRegistry(fixture.hold, holdRegistryForResponse(res));
   noteDeliveryStart(res);
   const headSentBefore = res.headersSent;
   const lifecycle = httpLifecycle(res, fixture, { streaming: true });
+  let record: HoldRecord | undefined;
+  let completed = false;
   try {
-    const completed = await runFrameLoop(httpSink(res), frames, codec, timing, {
+    if (holdRegistry !== undefined && fixture.hold !== undefined) {
+      record = holdRegistry.register({
+        surface: surfaceForDelivery(entry.path, codec),
+        testId: journalEntryTestId(entry),
+        method: entry.method,
+        path: entry.path,
+        hold: fixture.hold,
+        ...countHoldFrames(codec, frames),
+        // A raw reply has no completion frame: its last hold point is before the trailer.
+        hasCompletion: !isRawCodec(codec),
+        owner: holdRegistry,
+        lifecycle,
+        journalId: entry.id,
+      });
+    }
+    completed = await runFrameLoop(httpSink(res), frames, codec, timing, {
       lifecycle,
       onChunkSent: lifecycle.tick,
       status: opts?.status,
       headers: opts?.headers,
+      gate: record?.gate,
     });
     if (!completed) {
       // Read before the destroy below, which makes any response look torn down.
@@ -132,8 +162,23 @@ export async function deliverStream<F>(
       else journalTeardown(entry, res, lifecycle);
     }
   } finally {
+    record?.finish(completed ? "completed" : "interrupted", lifecycle.reason());
     lifecycle.dispose();
   }
+}
+
+/** Spec 5.6: the message for a held fixture matched by a non-streamed request. */
+export const HOLD_NOT_STREAMED_MESSAGE =
+  "aimock: fixture has hold, but this request is not streamed";
+
+/**
+ * Reject a held fixture on a non-streamed reply (spec 5.6). Records the
+ * message as the entry's `response.error`, then throws it, so the route's
+ * existing error path answers a 500 in its error shape and sets the status.
+ */
+export function rejectHeldNonStream(entry: JournalEntry): never {
+  entry.response.error = HOLD_NOT_STREAMED_MESSAGE;
+  throw new Error(HOLD_NOT_STREAMED_MESSAGE);
 }
 
 export interface DeliverJsonOptions {
@@ -160,6 +205,9 @@ export interface DeliverJsonOptions {
 
 /**
  * Deliver one non-streaming JSON reply. The body is a thunk.
+ *
+ * A fixture with `hold` cannot be served this way: it is rejected first, with
+ * {@link rejectHeldNonStream} (spec 5.6).
  *
  * On both paths it first checks {@link journalUnwritable}, before any wait. A
  * response that can no longer take the reply (torn down, or already answered)
@@ -193,6 +241,7 @@ export async function deliverJson(
   if (opts.chunkSize < 1) {
     throw new RangeError(`deliverJson: chunkSize must be >= 1, got ${opts.chunkSize}`);
   }
+  if (fixture.hold !== undefined) rejectHeldNonStream(entry);
   const write = (): void => {
     const text = JSON.stringify(body());
     res.writeHead(opts.status ?? 200, { "Content-Type": "application/json", ...opts.headers });

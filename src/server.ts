@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import * as os from "node:os";
 import {
   parsePolicy,
   resolvePolicy,
@@ -34,6 +35,7 @@ import {
   resolveMisbehaviorShortCircuit,
 } from "./misbehavior.js";
 import { Journal } from "./journal.js";
+import { copyStaleFixtureMark } from "./request-hash.js";
 import { matchFixtureDiagnostic, recordMatchOptions, type MatchOptions } from "./router.js";
 import {
   validateFixtures,
@@ -51,6 +53,8 @@ import {
   markFixtureResponsesToolsExtended,
   responsesToolsExtendedView,
   responsesToolsViewSource,
+  holdStreamIssues,
+  holdValueIssues,
 } from "./fixture-loader.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -94,7 +98,7 @@ import {
   isJsonObject,
   validateToolsField,
   getTestId,
-  resolveTestId,
+  journalEntryTestId,
   readBody,
   readBodyBufferBounded,
   readBodyBuffer,
@@ -259,6 +263,17 @@ import {
   CHAOS_FIELDS,
   CHAOS_FIELD_NAMES,
 } from "./chaos.js";
+import {
+  ChaosOccurrenceRegistry,
+  clearBaselineChaosOccurrences,
+  clearChaosOccurrences,
+  normalizeChaosSeed,
+  describeChaosValue,
+  registerChaosOccurrences,
+  runInChaosRequestScope,
+  setRequestChaosIdentity,
+  chaosBodyFromRaw,
+} from "./chaos-random.js";
 import { buildOpenApiDocument, CATALOG_ROUTES } from "./openapi.js";
 // Route paths/patterns are the router's single source of truth — shared with
 // the machine-readable catalog (`route-registry.ts` → `openapi.ts`), so the
@@ -382,6 +397,13 @@ import { handleFakesReportRoute } from "./mcp-fakes-report.js";
 import { MCP_FAKES_DEFAULT_MOUNT, McpFakeStore, McpFakesAddError, blockIdOf } from "./mcp-fakes.js";
 import { MCPMock } from "./mcp-mock.js";
 import { build, msg, quote } from "./message-text.js";
+import {
+  bindResponseHoldRegistry,
+  bindWsHoldRegistry,
+  existingHostHoldRegistry,
+  handleStreamControl,
+  hostHoldRegistry,
+} from "./response/hold.js";
 
 const liveClosers = new WeakMap<HandlerDefaults, (testId?: string) => void>();
 
@@ -468,14 +490,192 @@ function setCorsHeaders(res: http.ServerResponse): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Local-only access for the control paths (/__aimock/*, /v1/_requests and its
+// provider-prefixed forms), HTTP and WebSocket upgrades alike, on every bind
+// address. Off with `allowCrossOrigin` / AIMOCK_ALLOW_CROSS_ORIGIN=1.
+// ---------------------------------------------------------------------------
+
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Host name suffixes that public DNS does not serve, so a DNS-rebinding page
+ * cannot use them: Docker (`host.docker.internal`), mDNS (`.local`) and
+ * Kubernetes Service names (`<svc>.<ns>.svc`, `<svc>.<ns>.svc.cluster.local`).
+ */
+const INTERNAL_HOST_SUFFIXES = [".localhost", ".internal", ".local", ".svc", ".svc.cluster.local"];
+
+const IPV4_LITERAL = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+
+function crossOriginAllowedByEnv(): boolean {
+  const v = process.env.AIMOCK_ALLOW_CROSS_ORIGIN;
+  return v === "1" || v === "true";
+}
+
+/** An http(s) origin on localhost, 127.0.0.1 or [::1], any port. */
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      LOOPBACK_HOSTNAMES.has(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The host name of a `Host` header value (or an `allowedHosts` entry): port
+ * removed, lower case, no trailing dot. IPv4 literals are in dotted form and
+ * IPv6 literals keep their brackets. `null` if it will not parse as a host.
+ */
+function hostHeaderName(host: string): string | null {
+  if (host === "" || /[\s/\\@?#]/.test(host)) return null;
+  try {
+    const name = new URL(`http://${host}`).hostname.toLowerCase();
+    const trimmed = name.endsWith(".") ? name.slice(0, -1) : name;
+    return trimmed === "" ? null : trimmed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An `allowedHosts` or AIMOCK_ALLOWED_HOSTS entry, normalized. Wildcards such
+ * as `*.example.com` are not supported, so an entry with `*` is invalid.
+ */
+function allowedHostEntry(entry: string): string | null {
+  return entry.includes("*") ? null : hostHeaderName(entry);
+}
+
+/**
+ * The validated `allowedHosts` server option. A value other than an array of
+ * host names fails startup, as an invalid `allowCrossOrigin` does in a config.
+ */
+function allowedHostsOption(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new TypeError(
+      `allowedHosts must be an array of host names, got ${JSON.stringify(value)}.`,
+    );
+  }
+  return value.map((entry: unknown) => {
+    const name = typeof entry === "string" ? allowedHostEntry(entry.trim()) : null;
+    if (name === null) {
+      throw new TypeError(`allowedHosts: invalid host name ${JSON.stringify(entry)}.`);
+    }
+    return name;
+  });
+}
+
+/** The comma-separated AIMOCK_ALLOWED_HOSTS list. An invalid entry fails startup. */
+function allowedHostsFromEnv(): string[] {
+  const raw = process.env.AIMOCK_ALLOWED_HOSTS;
+  if (raw === undefined) return [];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .map((entry) => {
+      const name = allowedHostEntry(entry);
+      if (name === null) {
+        throw new TypeError(`AIMOCK_ALLOWED_HOSTS: invalid host name ${JSON.stringify(entry)}.`);
+      }
+      return name;
+    });
+}
+
+interface LocalAccessPolicy {
+  /** The opt-out: keep the permissive `*` behaviour. */
+  allowCrossOrigin: boolean;
+  /**
+   * Extra `Host` names to accept: the listen host, the machine host name,
+   * `allowedHosts` and AIMOCK_ALLOWED_HOSTS (all normalized by hostHeaderName).
+   */
+  allowedHosts: ReadonlySet<string>;
+}
+
+/**
+ * True when a page on this host name cannot be a DNS-rebinding attack: the
+ * attacker needs a public DNS name, and none of these is one.
+ */
+function isAllowedControlHost(name: string, policy: LocalAccessPolicy): boolean {
+  return (
+    name === "localhost" ||
+    IPV4_LITERAL.test(name) ||
+    name.startsWith("[") ||
+    !name.includes(".") ||
+    INTERNAL_HOST_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
+    policy.allowedHosts.has(name)
+  );
+}
+
+/**
+ * Why a control-API request (HTTP or WebSocket upgrade) is refused, or `null`
+ * when allowed.
+ * A missing `Origin` (non-browser client) and a missing `Host` pass.
+ */
+function localAccessViolation(req: http.IncomingMessage, policy: LocalAccessPolicy): string | null {
+  if (policy.allowCrossOrigin) return null;
+  const origin = req.headers.origin;
+  if (origin !== undefined && !isLoopbackOrigin(origin)) {
+    return "Forbidden: cross-origin access to aimock is disabled (see --allow-cross-origin)";
+  }
+  const host = req.headers.host;
+  if (host !== undefined) {
+    const name = hostHeaderName(host);
+    if (name === null || !isAllowedControlHost(name, policy)) {
+      return "Forbidden: Host header is not an allowed name (see --allowed-hosts)";
+    }
+  }
+  return null;
+}
+
+/**
+ * CORS for the control API. With the opt-out on it is the provider `*` set.
+ * Otherwise a loopback `Origin` is reflected and any other gets no ACAO.
+ */
+function setControlCorsHeaders(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  policy: LocalAccessPolicy,
+): void {
+  if (policy.allowCrossOrigin) {
+    setCorsHeaders(res);
+    return;
+  }
+  res.setHeader("Vary", "Origin");
+  const origin = req.headers.origin;
+  if (origin === undefined || !isLoopbackOrigin(origin)) return;
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    res.setHeader(key, key === "Access-Control-Allow-Origin" ? origin : value);
+  }
+}
+
+/**
+ * True for every path that reads or changes server state: the /__aimock
+ * control API and the legacy /v1/_requests journal route, including its
+ * provider-prefix aliases such as /openai/v1/_requests.
+ */
+function isControlSurface(pathname: string): boolean {
+  return pathname.startsWith(CONTROL_PREFIX) || normalizeCompatPath(pathname) === REQUESTS_PATH;
+}
+
+function writeLocalAccessRejection(res: http.ServerResponse, message: string): void {
+  res.writeHead(403, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error: message }));
+}
+
 function handleOptions(res: http.ServerResponse): void {
   setCorsHeaders(res);
   res.writeHead(204);
   res.end();
 }
 
-function handleNotFound(res: http.ServerResponse, message: string): void {
-  setCorsHeaders(res);
+function handleNotFound(res: http.ServerResponse, message: string, cors = true): void {
+  // The control API sets its own CORS headers before routing; keep them.
+  if (cors) setCorsHeaders(res);
   writeErrorResponse(
     res,
     404,
@@ -558,6 +758,10 @@ export function performFullReset(fixtures: Fixture[], targets: FullResetTargets 
   resetEventIdCounter();
   if (!targets) return;
   liveClosers.get(targets.defaults)?.();
+  // Abort every held stream (and answer every parked long poll), then forget them.
+  const holds = existingHostHoldRegistry(targets.defaults);
+  holds?.abortAll();
+  holds?.clear();
   targets.journal.clear();
   // Chaos warning latches are per-server state too: a suite that resets between
   // tests must see a bad static chaos value reported again, not inherit the
@@ -569,6 +773,8 @@ export function performFullReset(fixtures: Fixture[], targets: FullResetTargets 
   // isolation barrier every parallel harness leans on; chaos leaking past it
   // poisons later tests with 500s that look like application bugs.
   targets.defaults.chaos = undefined;
+  // Seeded chaos restarts every key at occurrence 0, so a reset replays the run.
+  if (targets.defaults.chaosByTestId) clearChaosOccurrences(targets.defaults.chaosByTestId);
   targets.defaults.misbehavior?.byTestId.clear();
   targets.videoStates.clear();
   targets.openRouterVideoJobs.clear();
@@ -629,26 +835,6 @@ function fixtureResponseKind(response: Fixture["response"]): string {
 }
 
 /**
- * The testId a journal entry was scoped under — `resolveTestId` applied to the
- * journaled headers and path, i.e. the SAME function that scoped the request
- * (fixture match-counts, chaos) when it arrived. Node folds a repeated
- * `X-Test-Id` into one string ("a, a") before either side sees it, and the
- * request is counted and chaos-evaluated under that folded string, so the
- * `?testId=` filter matches it verbatim too: no token-splitting here that the
- * scoping path does not also do. (Splitting on "," additionally broke every
- * legitimately comma-bearing id.) A raw `path.includes("testId=t1")` both
- * prefix-collides with `t10` and matches unrelated params like `notTestId`.
- *
- * An MCP mount records the test id it resolved on the entry (I9, B3): a
- * decoded header or query value, or the one bound to the session at
- * `initialize`. That value wins; LLM entries carry none and are attributed as
- * before.
- */
-function journalEntryTestId(entry: JournalEntry): string {
-  return entry.testId ?? resolveTestId(entry.headers, entry.path);
-}
-
-/**
  * The testId a chaos override is stored under, and read back with — resolved by
  * `getTestId`, i.e. `X-Test-Id` header then `?testId=`, exactly as
  * `resolveScopedDefaults` resolves the traffic being evaluated. A control call
@@ -689,6 +875,18 @@ function effectiveChaos(defaults: HandlerDefaults, scopeId: string): ChaosConfig
   const current = defaults.chaos;
   if (!current) return {};
   return isChaosScope(current) ? (current.base ?? {}) : current;
+}
+
+/**
+ * Rewind the seeded chaos counters after the chaos config for `scopeId`
+ * changed, so the next seeded run in that scope replays from occurrence 0.
+ * The untagged scope is the server-wide baseline: changing it rewinds every
+ * testId that inherits it (no override of its own), not only the default one.
+ */
+function rewindChaosOccurrences(defaults: HandlerDefaults, scopeId: string): void {
+  if (!defaults.chaosByTestId) return;
+  if (scopeId === DEFAULT_TEST_ID) clearBaselineChaosOccurrences(defaults.chaosByTestId);
+  else clearChaosOccurrences(defaults.chaosByTestId, scopeId);
 }
 
 /** The `GET /__aimock/mcp/fakes` query-param vocabulary; anything else 400s. */
@@ -812,6 +1010,7 @@ function planControlApiFakes(
             registry: wiring.defaults.registry,
             logger: wiring.defaults.logger,
             replaySpeed: wiring.defaults.replaySpeed,
+            streamHoldRegistry: hostHoldRegistry(wiring.defaults),
           },
           wiring.defaults.logger,
         );
@@ -913,7 +1112,15 @@ async function handleControlAPI(
   if (!pathname.startsWith(CONTROL_PREFIX)) return false;
 
   const subPath = pathname.slice(CONTROL_PREFIX.length);
-  setCorsHeaders(res);
+  // CORS headers are already set by the caller (setControlCorsHeaders).
+
+  // GET /__aimock/streams, POST /__aimock/streams/{id}/release — stream hold.
+  if (
+    (subPath === "/streams" || subPath.startsWith("/streams/")) &&
+    (await handleStreamControl(req, res, subPath, hostHoldRegistry(defaults)))
+  ) {
+    return true;
+  }
 
   // GET /__aimock/health
   if (subPath === "/health" && req.method === "GET") {
@@ -1162,14 +1369,19 @@ async function handleControlAPI(
     const scopeId = chaosScopeId(req);
     if (scopeId === null) return writeBlankTestId(res);
     defaults.chaosByTestId?.delete(scopeId);
+    // Seeded counters for this scope restart, so the next seeded run replays.
+    // Untagged, that is every scope that inherits the baseline.
+    rewindChaosOccurrences(defaults, scopeId);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ chaos: effectiveChaos(defaults, scopeId) }));
     return true;
   }
 
   // POST /__aimock/chaos — replace the server chaos config at runtime (no
-  // restart). Accepts any subset of dropRate/malformedRate/disconnectRate as
-  // numbers in [0, 1]; `{}` means explicitly no chaos. Unknown fields and
+  // restart). Accepts any subset of the rates (numbers in [0, 1]), `latencyMs`
+  // and `seed` (a finite number or a string, normalized like every other seed;
+  // installing it rewinds the scope's seeded occurrence counters, so the same
+  // seed replays); `{}` means explicitly no chaos. Unknown fields and
   // out-of-range values are rejected with 400.
   //
   // SCOPED to the caller's testId (`X-Test-Id`, else `?testId=`), like every
@@ -1222,7 +1434,7 @@ async function handleControlAPI(
     // resolver silently discarded it at request time as a non-integer: the
     // control API reported a config the traffic never saw.
     for (const key of Object.keys(parsed)) {
-      if (!(CHAOS_FIELD_NAMES as readonly string[]).includes(key)) {
+      if (key !== "seed" && !(CHAOS_FIELD_NAMES as readonly string[]).includes(key)) {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: `Unknown chaos field: '${key}'` }));
         return true;
@@ -1248,6 +1460,23 @@ async function handleControlAPI(
       }
       next[key] = accepted;
     }
+    // `seed` is not a numeric field: a finite number or 1-128 visible ASCII
+    // characters, stored in its normalized string form so `GET` echoes what
+    // the traffic uses.
+    if (parsed.seed !== undefined) {
+      const seed = normalizeChaosSeed(parsed.seed);
+      if (seed === undefined) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error:
+              "Invalid 'seed': must be a finite number or 1-128 visible ASCII characters without spaces or commas",
+          }),
+        );
+        return true;
+      }
+      next.seed = seed;
+    }
     // The install REPLACES what was in effect for this scope; it does not merge
     // over it. Name every field that was in effect and is not restated, so a
     // baseline rate a test silently loses (the classic case: a server-wide
@@ -1266,6 +1495,9 @@ async function handleControlAPI(
       );
     }
     defaults.chaosByTestId?.set(scopeId, next);
+    // A (re-)install starts this scope's seeded sequences from occurrence 0.
+    // Untagged, that is every scope that inherits the baseline.
+    rewindChaosOccurrences(defaults, scopeId);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ chaos: effectiveChaos(defaults, scopeId) }));
     return true;
@@ -1569,7 +1801,7 @@ async function handleControlAPI(
   }
 
   // Unknown control path
-  handleNotFound(res, `Unknown control endpoint: ${pathname}`);
+  handleNotFound(res, `Unknown control endpoint: ${pathname}`, false);
   return true;
 }
 
@@ -1931,6 +2163,10 @@ async function handleCompletions(
       const attempt = selectFixture(probe, matchCounts);
       skippedBySequenceOrTurn = Math.max(skippedBySequenceOrTurn, attempt.skippedBySequenceOrTurn);
       if (!attempt.fixture) return null;
+      // The journal looks the stale mark up on `body`, not on this copy. The
+      // served fixture is always the last candidate that matched, so the last
+      // copy wins.
+      copyStaleFixtureMark(probe, body);
       const response = await resolveResponse(attempt.fixture, probe);
       // A raw fixture with an error status is a provider failure, like a typed
       // error fixture with the same status, so it fails over the same way.
@@ -2059,6 +2295,9 @@ async function handleCompletions(
     );
     return;
   }
+  // Keys a SEEDED verdict by this request (method, raw target and, via the recorded
+  // client body, what the client sent — not `body`, the translated request); unused unseeded.
+  setRequestChaosIdentity({ method, path: req.url ?? path, body });
   const chaosAction = evaluateChaos(
     fixture,
     defaults.chaos,
@@ -2922,6 +3161,10 @@ export async function createServer(
   mounts?: Array<{ path: string; handler: Mountable }>,
   serviceFixtures?: ServiceFixtures,
 ): Promise<ServerInstance> {
+  // Spec 5.6: an invalid hold, or one that can never apply, is rejected
+  // before the server starts.
+  const holdIssues = fixtures.flatMap((f) => [...holdValueIssues(f), ...holdStreamIssues(f)]);
+  if (holdIssues.length > 0) throw new TypeError(holdIssues.join("; "));
   const resolvedAuth = resolveInboundAuth({ value: options?.auth, label: "options.auth" });
   return createServerWithResolvedAuth(fixtures, options, resolvedAuth, mounts, serviceFixtures);
 }
@@ -3021,6 +3264,17 @@ async function startServer(
   ensureRawFixturePositions();
 
   const host = options?.host ?? "127.0.0.1";
+  const localAccess: LocalAccessPolicy = {
+    allowCrossOrigin: options?.allowCrossOrigin ?? crossOriginAllowedByEnv(),
+    allowedHosts: new Set(
+      [
+        hostHeaderName(host.includes(":") && !host.startsWith("[") ? `[${host}]` : host),
+        hostHeaderName(os.hostname()),
+        ...allowedHostsOption(options?.allowedHosts),
+        ...allowedHostsFromEnv(),
+      ].filter((name): name is string => name !== null),
+    ),
+  };
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;
   const serverOptions = options ?? {};
@@ -3055,6 +3309,14 @@ async function startServer(
   // one operation and neither can accidentally take the other's overrides with
   // it; only assigning `undefined` (a full reset) clears the map.
   const chaosByTestId = new Map<string, ChaosConfig>();
+  // Seeded chaos occurrence counters, bounded by `chaosKeysMax` (LRU). Unseeded
+  // chaos never touches it. See `ChaosOccurrenceRegistry`.
+  // An invalid `chaosKeysMax` and an eviction at the cap are warned through the
+  // server logger.
+  registerChaosOccurrences(
+    chaosByTestId,
+    new ChaosOccurrenceRegistry(options?.chaosKeysMax, logger),
+  );
   let misbehaviorBaseline: MisbehaviorConfig | undefined;
   const misbehavior: MisbehaviorScope = {
     byTestId: new Map(),
@@ -3105,14 +3367,21 @@ async function startServer(
     // empty one, so the construction-time chaos config is always recoverable
     // (that is what `POST /__aimock/reset` does). `POST {}` still installs a
     // real, empty override: "explicitly no chaos".
+    //
+    // Rewinds the seeded counters like the HTTP control does (`LLMock.setChaos`
+    // and `clearChaos` write through here): a full clear rewinds every scope,
+    // and a baseline change rewinds every scope that inherits the baseline, so
+    // setting the same seed again replays the run.
     set chaos(value: ChaosDefaults | undefined) {
       if (value === undefined) {
         chaosByTestId.clear();
+        clearChaosOccurrences(chaosByTestId);
         return;
       }
       const base = isChaosScope(value) ? value.base : value;
       if (base === undefined) chaosByTestId.delete(DEFAULT_TEST_ID);
       else chaosByTestId.set(DEFAULT_TEST_ID, base);
+      clearBaselineChaosOccurrences(chaosByTestId);
     },
     registry,
     get record() {
@@ -3166,6 +3435,11 @@ async function startServer(
       const shape = CHAOS_FIELDS[field].integer ? "a whole number of ms" : "a number";
       logger.warn(
         `Chaos default ${field} value ${JSON.stringify(value)} — must be ${shape} in [0,${CHAOS_FIELDS[field].max}]; rejected at runtime, never clamped: this default is ignored`,
+      );
+    }
+    if (chaosDefaults.seed !== undefined && normalizeChaosSeed(chaosDefaults.seed) === undefined) {
+      logger.warn(
+        `Chaos default seed ${describeChaosValue(chaosDefaults.seed)} — must be a finite number or 1-128 visible ASCII characters without spaces or commas; this seed is ignored`,
       );
     }
   }
@@ -3267,6 +3541,16 @@ async function startServer(
     onAdd: (entry) => {
       const req = requestScope.getStore();
       if (req) ownJournalEntry.set(req, entry);
+      const stale = entry.response.staleFixture;
+      if (stale && entry.response.fixture) {
+        const fixture = entry.response.fixture;
+        logger.warn(
+          `STALE FIXTURE — ${entry.method} ${entry.path} served fixture ` +
+            `${describeMatch(fixture.match, fixtures.indexOf(fixture))}, recorded on a different ` +
+            `request (requestHash ${stale.expected}, this request ${stale.actual}); normalize ` +
+            `changing content with requestTransform or re-record`,
+        );
+      }
     },
   });
   // An extended server matches each fixture through its view; the journal
@@ -3585,9 +3869,13 @@ async function startServer(
     }
   }
 
+  // One stream hold registry per server, keyed by its defaults.
+  const streamHolds = hostHoldRegistry(defaults);
+
   // Share journal and metrics registry with mounted services
   for (const { handler } of mountList) {
     if (handler.setJournal) handler.setJournal(journal);
+    handler.setStreamHoldRegistry?.(streamHolds);
     if (registry && handler.setRegistry) handler.setRegistry(registry);
     if (handler.setLogger) handler.setLogger(logger);
     // B11/R12: only aimock's own MCPMock takes the replay speed; a custom
@@ -3603,11 +3891,15 @@ async function startServer(
     // Delegate to async handler — catch unhandled rejections to prevent Node.js crashes.
     // Run inside the request scope so every journal write made while serving
     // this request (in any handler module) is attributed back to it.
+    bindResponseHoldRegistry(res, streamHolds);
     requestScope.run(req, () => {
-      runWithToolArgumentsScope({ strict: defaults.strictToolArguments === true, logger }, () =>
-        handleHttpRequest(req, res).catch((err: unknown) => {
-          routeError(req, res, err, req.url ?? "?");
-        }),
+      // Per-request seeded-chaos state (the jitter source); empty when unseeded.
+      runInChaosRequestScope(() =>
+        runWithToolArgumentsScope({ strict: defaults.strictToolArguments === true, logger }, () =>
+          handleHttpRequest(req, res).catch((err: unknown) => {
+            routeError(req, res, err, req.url ?? "?");
+          }),
+        ),
       );
     });
   });
@@ -3732,6 +4024,31 @@ async function startServer(
     // the user who asked for it.
     const isBytePlusArk =
       defaults.record?.providers.byteplus !== undefined && originalPathname.startsWith("/api/v3/");
+
+    // The control API and the journal route are local-only by default: refuse
+    // a non-loopback Origin or Host (preflights included) before any other
+    // handling.
+    const controlSurface = isControlSurface(pathname);
+    if (controlSurface) {
+      const violation = localAccessViolation(req, localAccess);
+      if (violation !== null) {
+        logger.warn(`${req.method ?? "?"} ${pathname}: ${violation}`);
+        writeLocalAccessRejection(res, violation);
+        return;
+      }
+      setControlCorsHeaders(req, res, localAccess);
+      // Same preflight rule as below, with the control API CORS headers.
+      if (
+        req.method === "OPTIONS" &&
+        (!resolvedAuth.policy.enabled ||
+          (req.headers.origin !== undefined &&
+            req.headers["access-control-request-method"] !== undefined))
+      ) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
 
     // Browser CORS preflights do not carry application credentials. A bare
     // OPTIONS is still a route request and must pass the normal auth boundary.
@@ -4595,8 +4912,8 @@ async function startServer(
     }
 
     // Journal inspection endpoints
-    if (pathname === REQUESTS_PATH) {
-      setCorsHeaders(res);
+    // A control surface: the CORS headers are already set (setControlCorsHeaders).
+    if (pathname === REQUESTS_PATH && controlSurface) {
       if (req.method === "GET") {
         const limitParam = parsedUrl.searchParams.get("limit");
         let opts: { limit: number } | undefined;
@@ -4630,7 +4947,7 @@ async function startServer(
         res.end();
         return;
       }
-      handleNotFound(res, "Not found");
+      handleNotFound(res, "Not found", false);
       return;
     }
 
@@ -5466,6 +5783,13 @@ async function startServer(
             );
             return;
           }
+          // Keys a SEEDED verdict by this request (method, raw target less testId, client body);
+          // unused unseeded.
+          setRequestChaosIdentity({
+            method: req.method ?? "GET",
+            path: req.url ?? pathname,
+            ...chaosBodyFromRaw(raw),
+          });
           const chaosAction = evaluateChaos(
             null,
             defaults.chaos,
@@ -5566,6 +5890,16 @@ async function startServer(
           );
           return;
         }
+        // Keys a SEEDED verdict by this request (method, raw target less testId, client body);
+        // unused unseeded. A GET has no body: `raw` is a stand-in `"{}"` for
+        // `handleFalQueue`, so it is keyed as bodiless, like every other route.
+        setRequestChaosIdentity({
+          method: req.method ?? "GET",
+          path: req.url ?? pathname,
+          ...(req.method === "POST" || req.method === "PUT"
+            ? chaosBodyFromRaw(raw)
+            : { body: undefined }),
+        });
         const chaosAction = evaluateChaos(
           null,
           defaults.chaos,
@@ -5791,6 +6125,22 @@ async function startServer(
     }
     let pathname = parsedUrl.pathname;
 
+    // Only control paths are local-only. Provider WebSocket endpoints stay
+    // open to any Origin and Host, like the provider HTTP routes.
+    const violation = isControlSurface(pathname) ? localAccessViolation(req, localAccess) : null;
+    if (violation !== null) {
+      logger.warn(`WebSocket upgrade ${pathname}: ${violation}`);
+      const body = JSON.stringify({ error: violation });
+      socket.end(
+        "HTTP/1.1 403 Forbidden\r\n" +
+          "Content-Type: application/json\r\n" +
+          `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+          "Connection: close\r\n\r\n" +
+          body,
+      );
+      return;
+    }
+
     if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
       writeApiKeyUpgradeRejection(socket);
       return;
@@ -5895,6 +6245,8 @@ async function startServer(
       activeConnections.delete(ws);
     });
 
+    bindWsHoldRegistry(ws, streamHolds);
+
     // Route to handler
     const wsTestId = getTestId(req);
     if (pathname === LIVE_PATH && liveId !== undefined) {
@@ -5926,6 +6278,12 @@ async function startServer(
         : (parsedUrl.searchParams.get("model") ?? "gpt-realtime-2");
       handleWebSocketRealtime(ws, fixtures, journal, {
         ...defaults,
+        // Read per turn, not snapshotted at connect by the spread above, so a
+        // socket opened before `POST /__aimock/reset` or an untagged
+        // `DELETE /__aimock/chaos` sees the chaos in effect now.
+        get chaos() {
+          return defaults.chaos;
+        },
         model,
         transcriptionIntent,
         testId: wsTestId,
@@ -5947,6 +6305,7 @@ async function startServer(
   const originalClose = server.close.bind(server);
   server.close = function (this: http.Server, callback?: (err?: Error) => void) {
     closeLiveSessions();
+    streamHolds.close();
     for (const ws of activeConnections) {
       ws.close(1001, "Server shutting down");
     }

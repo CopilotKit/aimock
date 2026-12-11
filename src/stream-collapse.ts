@@ -881,9 +881,14 @@ export function collapseOpenAISSEWithResponsesTools(
     const delta = choices[0].delta as Record<string, unknown> | undefined;
     if (!delta) continue;
 
-    // Reasoning content (OpenRouter / chat completions format)
+    // Reasoning text. DeepSeek-style streams use `reasoning_content`; OpenRouter
+    // streams `reasoning` (mirrored in `reasoning_details`). A delta may carry
+    // both with the same text, so take ONE source per delta to avoid
+    // double-counting: `reasoning_content` when it is a string, else `reasoning`.
     if (typeof delta.reasoning_content === "string") {
       reasoning += delta.reasoning_content;
+    } else if (typeof delta.reasoning === "string") {
+      reasoning += delta.reasoning;
     }
 
     // Text content

@@ -7,7 +7,7 @@ type CacheUsage = {
   cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number };
 };
 type AnthropicUsage = { input_tokens: number; output_tokens: number } & CacheUsage;
-type AnthropicDeltaUsage = { output_tokens: number } & CacheUsage;
+type AnthropicDeltaUsage = { input_tokens?: number; output_tokens: number } & CacheUsage;
 type FinalPosition = "messages-final" | "messages-start" | "bedrock-final" | "bedrock-start";
 type DeltaPosition = "messages-delta" | "bedrock-delta";
 type Variant = "ordinary" | "applied-misbehavior";
@@ -42,7 +42,13 @@ export function render(
   position: FinalPosition | DeltaPosition,
   variant: Variant = "ordinary",
 ): AnthropicUsage | AnthropicDeltaUsage {
-  const cache: CacheUsage = {};
+  // The real API always reports both cache counts, 0 when nothing was cached.
+  // Send them when the fixture or a fault set the counts; a fixture with no
+  // usage keeps its exact bytes.
+  const fullUsage = resolved.native != null || variant === "applied-misbehavior";
+  const cache: CacheUsage = fullUsage
+    ? { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+    : {};
   if (variant === "ordinary") {
     const native = resolved.native;
     if (native?.cache_read_input_tokens !== undefined)
@@ -70,12 +76,18 @@ export function render(
       };
     }
   }
-  if (position === "messages-delta" || position === "bedrock-delta") {
+  if (position === "messages-delta") {
+    // The real API repeats input_tokens in message_delta.usage (#688). Send
+    // it when the fixture or a fault set the counts; a fixture with no usage
+    // keeps its exact bytes.
     return {
-      output_tokens:
-        position === "bedrock-delta" && variant === "ordinary" ? 0 : resolved.outputTokens,
+      ...(fullUsage ? { input_tokens: resolved.inputTokens } : {}),
+      output_tokens: resolved.outputTokens,
       ...cache,
     };
+  }
+  if (position === "bedrock-delta") {
+    return { output_tokens: resolved.outputTokens, ...cache };
   }
   return { input_tokens: resolved.inputTokens, output_tokens: resolved.outputTokens, ...cache };
 }

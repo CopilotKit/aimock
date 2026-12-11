@@ -13,3 +13,4 @@ export type {
   A2ARole,
   A2ATaskState,
 } from "./a2a-types.js";
+export type { StreamInfo, StreamFilter, StreamState, StreamSurface, FixtureHold } from "./types.js";

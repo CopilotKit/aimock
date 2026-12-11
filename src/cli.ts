@@ -26,6 +26,12 @@ import { AGUIMock } from "./agui-mock.js";
 import { MCPMock } from "./mcp-mock.js";
 import { mcpRecordEnv, parseMcpRecordFlag } from "./mcp-recorder.js";
 import { parseChaosField, CHAOS_FIELDS, type ChaosField } from "./chaos.js";
+import {
+  DEFAULT_CHAOS_KEYS_MAX,
+  MAX_CHAOS_SEED_LENGTH,
+  normalizeChaosSeed,
+} from "./chaos-random.js";
+import { parseStrictIntegerText } from "./helpers.js";
 import { resolveFixturesValue } from "./fixtures-remote.js";
 import { readProviderKeysFromEnv } from "./provider-auth.js";
 import { resolveInboundAuth, selectInboundAuthSource } from "./api-key-auth.js";
@@ -48,6 +54,14 @@ Options:
       --misbehavior         Enable model misbehavior: fixture misbehavior keys and the
                             X-AIMock-Misbehavior header (ignored without this flag)
       --metrics             Enable Prometheus metrics at GET /metrics
+      --allow-cross-origin  Let any web origin use the control API (/__aimock/*, /v1/_requests
+                            and its provider-prefixed forms, WebSocket upgrades on those paths)
+                            (default: loopback origins and local Host names only, on every bind
+                            address; env AIMOCK_ALLOW_CROSS_ORIGIN=1)
+      --allowed-hosts <list>  Extra Host names the control API accepts (comma-separated, repeatable;
+                            env AIMOCK_ALLOWED_HOSTS). Always accepted: localhost, *.localhost,
+                            IP literals, single-label names (aimock), *.internal, *.local, *.svc,
+                            *.svc.cluster.local, the --host value and the machine host name
       --record              Record mode: proxy unmatched requests and save fixtures
       --record-full-model-version  Record exact model version without date stripping (default: false)
       --proxy-only          Proxy mode: forward unmatched requests without saving
@@ -86,6 +100,8 @@ Options:
       --chaos-disconnect <rate> Probability (0-1) of destroying connection
       --chaos-ratelimit <rate> Probability (0-1) of 429 with Retry-After
       --chaos-latency <ms> Delay (0-${CHAOS_FIELDS.latencyMs.max}ms) injected before handling
+      --chaos-seed <seed>   Seed that makes chaos verdicts and jitter reproducible
+      --chaos-keys-max <n>  Max seeded-chaos occurrence counters kept (default: ${DEFAULT_CHAOS_KEYS_MAX}, LRU)
       AIMOCK_API_KEYS  Comma-separated inbound test API keys (environment only)
       --help                Show this help message
 `.trim();
@@ -102,6 +118,8 @@ const { values } = parseArgs({
     "validate-on-load": { type: "boolean", default: false },
     misbehavior: { type: "boolean", default: false },
     metrics: { type: "boolean", default: false },
+    "allow-cross-origin": { type: "boolean", default: false },
+    "allowed-hosts": { type: "string", multiple: true },
     record: { type: "boolean", default: false },
     "record-full-model-version": { type: "boolean", default: false },
     "proxy-only": { type: "boolean", default: false },
@@ -135,6 +153,8 @@ const { values } = parseArgs({
     "chaos-disconnect": { type: "string" },
     "chaos-ratelimit": { type: "string" },
     "chaos-latency": { type: "string" },
+    "chaos-seed": { type: "string" },
+    "chaos-keys-max": { type: "string" },
     "journal-max": { type: "string", default: "1000" },
     "fixture-counts-max": { type: "string", default: "500" },
     help: { type: "boolean", default: false },
@@ -145,6 +165,18 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(HELP);
   process.exit(0);
+}
+
+// An option GIVEN with a blank value is a usage error, not "not given": Number("") is 0,
+// so a blank --port bound a random port, a blank --journal-max / --fixture-counts-max
+// meant "unbounded", and a blank --host reached listen() as "", which binds every
+// interface instead of the documented 127.0.0.1. (aimock-cli.ts refuses the same.)
+for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"] as const) {
+  const value = values[name];
+  if (value !== undefined && value.trim() === "") {
+    console.error(`Error: --${name} requires a non-empty value.\n\n${HELP}`);
+    process.exit(1);
+  }
 }
 
 const port = Number(values.port);
@@ -203,6 +235,13 @@ if (!parsedPolicy.ok) {
   process.exit(1);
 }
 const policy = parsedPolicy.policy;
+
+// --allowed-hosts is repeatable and comma-separated. Empty entries are skipped;
+// createServer rejects an entry that is not a host name.
+const allowedHosts = (values["allowed-hosts"] ?? [])
+  .flatMap((list) => list.split(","))
+  .map((entry) => entry.trim())
+  .filter((entry) => entry !== "");
 
 const journalMax = Number(values["journal-max"]);
 if (Number.isNaN(journalMax) || !Number.isInteger(journalMax) || journalMax < 0) {
@@ -279,13 +318,15 @@ let chaos: ChaosConfig | undefined;
   const disconnectStr = values["chaos-disconnect"];
   const ratelimitStr = values["chaos-ratelimit"];
   const latencyStr = values["chaos-latency"];
+  const seedStr = values["chaos-seed"];
 
   if (
     dropStr !== undefined ||
     malformedStr !== undefined ||
     disconnectStr !== undefined ||
     ratelimitStr !== undefined ||
-    latencyStr !== undefined
+    latencyStr !== undefined ||
+    seedStr !== undefined
   ) {
     // Same parser, same TABLE, same reject-never-clamp policy as every other
     // chaos input (headers, fixture, server default, control API) — see
@@ -310,6 +351,28 @@ let chaos: ChaosConfig | undefined;
       }
       chaos[field] = val;
     }
+    if (seedStr !== undefined) {
+      const seed = normalizeChaosSeed(seedStr);
+      if (seed === undefined) {
+        console.error(
+          `Invalid chaos-seed: ${JSON.stringify(seedStr)} (after trimming, must be 1-${MAX_CHAOS_SEED_LENGTH} visible ASCII characters with no inner spaces or commas)`,
+        );
+        process.exit(1);
+      }
+      chaos.seed = seed;
+    }
+  }
+}
+
+const chaosKeysMaxStr = values["chaos-keys-max"];
+let chaosKeysMax: number | undefined;
+if (chaosKeysMaxStr !== undefined) {
+  // The strict integer grammar --chaos-latency uses (plain decimal digits, safe
+  // integer), untrimmed: `0x10`, `1e3` and ` 5 ` are typos, not counts.
+  chaosKeysMax = parseStrictIntegerText(chaosKeysMaxStr) ?? undefined;
+  if (chaosKeysMax === undefined || chaosKeysMax <= 0) {
+    console.error(`Invalid chaos-keys-max: ${chaosKeysMaxStr} (must be a positive integer)`);
+    process.exit(1);
   }
 }
 
@@ -717,6 +780,10 @@ async function main() {
       logLevel,
       chaos,
       metrics: values.metrics,
+      // Absent flag: the server falls back to AIMOCK_ALLOW_CROSS_ORIGIN.
+      ...(values["allow-cross-origin"] ? { allowCrossOrigin: true } : {}),
+      // Added to AIMOCK_ALLOWED_HOSTS; the server validates each name.
+      ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
       record,
       strict: values.strict,
       policy,
@@ -725,6 +792,7 @@ async function main() {
       ...(responsesTools !== undefined ? { responsesTools } : {}),
       journalMaxEntries: journalMax,
       fixtureCountsMaxTestIds: fixtureCountsMax,
+      ...(chaosKeysMax !== undefined ? { chaosKeysMax } : {}),
       auth: resolveInboundAuth(selectInboundAuthSource(undefined)).publicConfig,
     },
     mounts,

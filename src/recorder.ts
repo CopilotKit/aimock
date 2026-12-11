@@ -18,6 +18,7 @@ import type {
 } from "./types.js";
 import { getLastMessageByRole, getTextContent, currentTurnHasToolResult } from "./router.js";
 import { normalizeModelName } from "./model-utils.js";
+import { computeRequestHash } from "./request-hash.js";
 import type { Logger } from "./logger.js";
 import {
   collapseStreamingResponseWithResponsesTools,
@@ -28,14 +29,39 @@ import {
 } from "./stream-collapse.js";
 import { CitationRecording, hasNativeCitations } from "./citation-recording.js";
 import { writeErrorResponse } from "./sse-writer.js";
-import { resolveUpstreamUrl } from "./url.js";
-import { applyConfiguredProviderAuth, applyProviderAuth } from "./provider-auth.js";
+import { resolveUpstreamUrl, UnsafeUpstreamPathError } from "./url.js";
+import {
+  applyConfiguredProviderAuth,
+  applyProviderAuth,
+  isProviderOrigin,
+} from "./provider-auth.js";
 import { isAuthenticatedRequest, isRecognizedApiKeyHeader } from "./api-key-auth.js";
-import { getTestId, slugifyTestId, slugifyContext, hasMintedRequestId } from "./helpers.js";
+import {
+  getTestId,
+  slugifyTestId,
+  slugifyContext,
+  hasMintedRequestId,
+  isPlainObject,
+  decodeFloat32Base64,
+  COHERE_INTEGER_EMBEDDING_TYPES,
+} from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
+
+/**
+ * The event types that end an OpenAI stream which sends no `[DONE]`: a transcription's, and the
+ * Responses API's, which ends on exactly one of `response.completed`, `response.failed` or
+ * `response.incomplete` and then closes. A client that stops reading at that event (the Vercel AI
+ * SDK and TanStack AI do) closes before upstream's `end`, and the response must still be recorded.
+ */
+const TERMINAL_EVENT_TYPES = new Set([
+  "transcript.text.done",
+  "response.completed",
+  "response.failed",
+  "response.incomplete",
+]);
 
 /** True when an SSE frame completes an OpenAI stream. */
 function isTerminalSSEFrame(frame: string): boolean {
@@ -49,7 +75,8 @@ function isTerminalSSEFrame(frame: string): boolean {
   if (data === "[DONE]") return true;
 
   try {
-    return (JSON.parse(data) as { type?: unknown }).type === "transcript.text.done";
+    const type = (JSON.parse(data) as { type?: unknown }).type;
+    return typeof type === "string" && TERMINAL_EVENT_TYPES.has(type);
   } catch {
     return false;
   }
@@ -188,6 +215,21 @@ export function removeForwardHeader(headers: Record<string, string>, name: strin
 }
 
 /**
+ * Copy an egress map without any credential: every recognized API-key header
+ * (Authorization, x-api-key, x-goog-api-key, ...) and Cookie. Used before a
+ * request is sent to a host that is not the configured provider origin.
+ */
+export function stripCredentialHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "cookie" || isRecognizedApiKeyHeader(lower)) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
+/**
  * Set a header on an egress map ONLY if the inbound request did not already
  * supply it (in any casing). Used for content-negotiation defaults the mock
  * wants when the caller was not explicit. Never overwrites: a caller-sent
@@ -211,22 +253,30 @@ export function setForwardHeaderDefault(
  * Construct the only safe egress map when inbound access control is enabled.
  * Test credentials are always removed; a static configured provider credential
  * is mandatory so an accepted test credential can never become an upstream one.
+ *
+ * The configured credential is attached only when `target` is on the origin of
+ * `providerBase` (the configured upstream). Off that origin the headers carry
+ * no configured credential: with inbound auth on they carry none at all.
  */
 export function prepareEgressHeaders(
   req: http.IncomingMessage,
   target: URL,
   providerKey: RecordProviderKey,
   configuredKey: string | undefined,
+  providerBase: string | undefined,
 ): Record<string, string> | undefined {
   const headers = buildForwardHeaders(req);
   if (!isAuthenticatedRequest(req)) {
-    applyProviderAuth(headers, target, providerKey, configuredKey);
+    applyProviderAuth(headers, target, providerKey, configuredKey, providerBase);
     return headers;
   }
   for (const name of Object.keys(headers)) {
     if (isRecognizedApiKeyHeader(name)) delete headers[name];
   }
-  return configuredKey && applyConfiguredProviderAuth(headers, target, providerKey, configuredKey)
+  if (!configuredKey) return undefined;
+  // Off the provider origin (e.g. a CDN content URL), egress carries no credential.
+  if (!isProviderOrigin(target, providerBase)) return headers;
+  return applyConfiguredProviderAuth(headers, target, providerKey, configuredKey, providerBase)
     ? headers
     : undefined;
 }
@@ -555,6 +605,18 @@ export async function proxyAndRecord(
     target = resolveUpstreamUrl(upstreamUrl, pathname);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (err instanceof UnsafeUpstreamPathError) {
+      defaults.logger.warn(`Refusing to proxy provider "${providerKey}" request: ${msg}`);
+      writeErrorResponse(
+        res,
+        400,
+        renderError("openai", "route-failure", {
+          message: "Invalid request target",
+          type: "invalid_request_error",
+        }).body,
+      );
+      return "relayed";
+    }
     defaults.logger.error(
       `Invalid upstream URL for provider "${providerKey}": ${upstreamUrl} (${msg})`,
     );
@@ -577,6 +639,7 @@ export async function proxyAndRecord(
     target,
     providerKey,
     record.providerKeys?.[lookupKey],
+    upstreamUrl,
   );
   if (!forwardHeaders) {
     writeErrorResponse(
@@ -969,9 +1032,7 @@ export async function proxyAndRecord(
       parsedResponse = JSON.parse(upstreamBody);
     } catch (parseErr) {
       const msg = parseErr instanceof Error ? parseErr.message : "unknown";
-      defaults.logger.warn(
-        `Upstream response is not valid JSON (${msg}) — saving as error fixture`,
-      );
+      defaults.logger.warn(`Upstream response is not valid JSON (${msg})`);
     }
     // Modern Ollama embeddings retain distinct batch vectors and usage metadata.
     // fal.ai and ElevenLabs Voice Design/create/get/delete return arbitrary JSON shapes
@@ -1058,7 +1119,7 @@ export async function proxyAndRecord(
   }
 
   const matchRequest = defaults.requestTransform ? defaults.requestTransform(request) : request;
-  const metadata = buildFixtureMetadata(request);
+  const metadata = buildFixtureMetadata(request, matchRequest, defaults.logger);
   const embeddingRequest = getEmbeddingRequest(request);
   const fixture: Fixture = {
     match: {
@@ -1791,7 +1852,7 @@ function buildFixtureResponse(
         // return a valid-looking zero-dimension embedding — log it and fall
         // through to the generic error fixture so the loss is diagnosable.
         logger?.warn(
-          `Could not decode base64 embedding (byteLength=${buf.byteLength} is not a positive multiple of 4) — saving as error fixture`,
+          `Could not decode base64 embedding (byteLength=${buf.byteLength} is not a positive multiple of 4)`,
         );
       } else {
         // Uint8Array constructor copies Buffer data to a fresh ArrayBuffer at offset 0,
@@ -1977,6 +2038,39 @@ function buildFixtureResponse(
     return { embedding: obj.embedding as number[] };
   }
 
+  // gemini
+  const geminiEmbedding = obj.embedding as Record<string, unknown> | null | undefined;
+  if (typeof geminiEmbedding === "object" && Array.isArray(geminiEmbedding?.values)) {
+    return { embedding: geminiEmbedding.values as number[] };
+  }
+
+  // cohere: float wins, then base64 (little-endian float32) decoded back to
+  // floats, then the first array-valued type (an integer-only reply). Next
+  // to float or base64, the integer types are kept exactly in
+  // embeddingsByType; an integer-only reply records `embedding` alone.
+  if (typeof obj.embeddings === "object" && obj.embeddings !== null) {
+    const byType = obj.embeddings as Record<string, unknown>;
+    const first = (vectors: unknown) => (Array.isArray(vectors) ? vectors[0] : undefined);
+    const float = first(byType.float);
+    const base64 = first(byType.base64);
+    const decoded = typeof base64 === "string" ? decodeFloat32Base64(base64) : null;
+    const vector = Array.isArray(float)
+      ? float
+      : (decoded ?? Object.values(byType).map(first).find(Array.isArray));
+    if (vector) {
+      const exact =
+        Array.isArray(float) || decoded
+          ? COHERE_INTEGER_EMBEDDING_TYPES.flatMap((type) => {
+              const values = first(byType[type]);
+              return Array.isArray(values) ? [[type, values as number[]] as const] : [];
+            })
+          : [];
+      return exact.length > 0
+        ? { embedding: vector as number[], embeddingsByType: Object.fromEntries(exact) }
+        : { embedding: vector as number[] };
+    }
+  }
+
   // OpenAI chat completion: { choices: [{ message: { content, tool_calls } }] }
   if (Array.isArray(obj.choices) && obj.choices.length > 0) {
     const choice = obj.choices[0] as Record<string, unknown>;
@@ -2052,45 +2146,42 @@ function buildFixtureResponse(
     }
   }
 
-  // OpenAI Responses: { output: [...] }. Recognized only for a turn that
-  // records native citation metadata; an uncited body, including one whose
-  // citation entries were all dropped, keeps the error fallback below, as
-  // before citations. It is collapsed as the stream of the same turn, so both
-  // recordings of one turn are made by one collapse, with the same warnings.
+  // responses
   if (Array.isArray(obj.output)) {
     const collapsed = collapseResponsesJSON(obj);
-    if (!collapsed.blocks?.some(hasNativeCitations)) {
-      if (collapsed.citationNote) {
-        logger?.warn(`Native citation metadata not recorded — ${collapsed.citationNote}`);
-      }
-    } else {
-      logCollapseWarnings(
-        logger,
-        collapsed,
-        "Responses JSON body exceeded the collapse limit — response may be truncated",
-      );
-      // Shape it as the stream recorder shapes the same turn.
-      const shaped =
-        responsesTools === "extended" ? collapsed : withoutResponsesToolFields(collapsed);
-      const hasTools = !!shaped.toolCalls?.length || !!shaped.customToolCalls?.length;
-      return {
-        ...(shaped.content || !hasTools ? { content: shaped.content ?? "" } : {}),
-        ...(hasTools ? { toolCalls: (shaped.toolCalls ?? []).map(sanitizeRecordedToolCall) } : {}),
-        ...(shaped.customToolCalls?.length ? { customToolCalls: shaped.customToolCalls } : {}),
-        ...(shaped.responsesBlocks
-          ? { responsesBlocks: shaped.responsesBlocks }
-          : shaped.blocks
-            ? { blocks: shaped.blocks }
-            : {}),
-        ...(shaped.reasoning ? { reasoning: shaped.reasoning } : {}),
-        ...(shaped.webSearches?.length ? { webSearches: shaped.webSearches } : {}),
-        ...(shaped.usage ? { usage: shaped.usage } : {}),
-      };
+    logCollapseWarnings(
+      logger,
+      collapsed,
+      "Responses JSON body exceeded the collapse limit — response may be truncated",
+    );
+    const shaped =
+      responsesTools === "extended" ? collapsed : withoutResponsesToolFields(collapsed);
+    const hasTools = !!shaped.toolCalls?.length || !!shaped.customToolCalls?.length;
+    // A cited empty-text turn is complete: its citations ride on the blocks.
+    if (
+      !shaped.content &&
+      !hasTools &&
+      ![...(shaped.blocks ?? []), ...(shaped.responsesBlocks ?? [])].some(hasNativeCitations)
+    ) {
+      logger?.warn("Responses JSON collapse produced empty content — fixture may be incomplete");
     }
+    return {
+      ...(shaped.content || !hasTools ? { content: shaped.content ?? "" } : {}),
+      ...(hasTools ? { toolCalls: (shaped.toolCalls ?? []).map(sanitizeRecordedToolCall) } : {}),
+      ...(shaped.customToolCalls?.length ? { customToolCalls: shaped.customToolCalls } : {}),
+      ...(shaped.responsesBlocks
+        ? { responsesBlocks: shaped.responsesBlocks }
+        : shaped.blocks
+          ? { blocks: shaped.blocks }
+          : {}),
+      ...(shaped.reasoning ? { reasoning: shaped.reasoning } : {}),
+      ...(shaped.webSearches?.length ? { webSearches: shaped.webSearches } : {}),
+      ...(shaped.usage ? { usage: shaped.usage } : {}),
+    };
   }
 
   // Anthropic: { content: [{ type: "text", text: "..." }] } or tool_use
-  if (Array.isArray(obj.content) && obj.content.length > 0) {
+  if (Array.isArray(obj.content) && (obj.content.length > 0 || obj.type === "message")) {
     const capturedUsage = captureUsage({
       ...captureContext,
       family: "anthropic",
@@ -2102,17 +2193,12 @@ function buildFixtureResponse(
     const toolUseBlocks = blocks.filter((b) => b.type === "tool_use");
     const textBlocks = blocks.filter((b) => b.type === "text" && typeof b.text === "string");
     const thinkingBlocks = blocks.filter((b) => b.type === "thinking");
-    // Raw `redacted_thinking` block presence drives reasoning-bearing
-    // classification below (mirrors how `thinkingBlocks` keys on PRESENCE, not
-    // surviving payload). A turn whose redacted blocks all carry empty `data`
-    // is constructible upstream and must NOT fall through to the error fallback.
-    const redactedBlocks = blocks.filter((b) => b.type === "redacted_thinking");
     // A `redacted_thinking` block carries its encrypted reasoning in an opaque
     // `data` string; collect the SURVIVING (non-empty) payloads in content-array
     // order for the persisted fixture so the recorded turn round-trips its
     // redacted blocks (mirrors the streaming collapse path; see
     // capturedRedactedData for the non-empty rule — empty-data blocks are dropped
-    // from the payload, but still count toward classification via redactedBlocks).
+    // from the payload).
     const redactedThinking = blocks
       .map((b) => capturedRedactedData(b))
       .filter((data): data is string => data !== undefined);
@@ -2197,130 +2283,117 @@ function buildFixtureResponse(
         ...citedSpread,
       };
     }
-    // Thinking-only / redacted-only response (no text, no tool calls). A turn can
-    // carry only thinking blocks (even ones whose plaintext is empty but which
-    // bear a real signature) or only redacted_thinking blocks (even ones whose
-    // `data` is empty and thus dropped from the persisted payload), so key on the
-    // PRESENCE of those RAW blocks — not the truthiness of the joined thinking text
-    // nor the post-filter `redactedThinking` array — and produce a normal
-    // empty-content fixture rather than falling through to the error fallback
-    // below. This matches the streaming path, which classifies on content
-    // emptiness for the same logical turn. (Per the persistence contract, a bare
-    // signature with empty reasoning is still dropped via
-    // logDroppedReasoningSignature, and empty-data redacted blocks yield NO
-    // redactedThinking field.) A cited turn whose only text is empty (its
-    // citations are the payload) is complete too, as on the streaming path.
-    if (thinkingBlocks.length > 0 || redactedBlocks.length > 0 || "blocks" in citedSpread) {
-      return {
-        ...usageSpread,
-        content: "",
-        ...(anthropicReasoning ? { reasoning: anthropicReasoning } : {}),
-        ...reasoningSignatureSpread,
-        ...redactedThinkingSpread,
-        ...citedSpread,
-      };
+    // A cited empty-text turn is complete: its citations ride on the blocks.
+    if (!citedSpread.blocks) {
+      logger?.warn("Anthropic JSON collapse produced empty content — fixture may be incomplete");
     }
+    return {
+      ...usageSpread,
+      content: "",
+      ...(anthropicReasoning ? { reasoning: anthropicReasoning } : {}),
+      ...reasoningSignatureSpread,
+      ...redactedThinkingSpread,
+      ...citedSpread,
+    };
   }
 
   // Gemini: { candidates: [{ content: { parts: [{ text: "..." }] } }] }
-  if (Array.isArray(obj.candidates) && obj.candidates.length > 0) {
-    const candidate = obj.candidates[0] as Record<string, unknown>;
-    const content = candidate.content as Record<string, unknown> | undefined;
-    if (content && Array.isArray(content.parts)) {
-      const capturedUsage = captureUsage({
-        ...captureContext,
-        family: "gemini",
-        stage: "nonstream",
-        observation: obj,
-      });
-      const usageSpread = capturedUsage ? { usage: capturedUsage } : {};
-      const parts = content.parts as Array<Record<string, unknown>>;
+  if (Array.isArray(obj.candidates) || isPlainObject(obj.promptFeedback)) {
+    const candidate = (obj.candidates as unknown[] | undefined)?.[0];
+    const content = isPlainObject(candidate) ? candidate.content : undefined;
+    const capturedUsage = captureUsage({
+      ...captureContext,
+      family: "gemini",
+      stage: "nonstream",
+      observation: obj,
+    });
+    const usageSpread = capturedUsage ? { usage: capturedUsage } : {};
+    const parts: Array<Record<string, unknown>> =
+      isPlainObject(content) && Array.isArray(content.parts) ? content.parts : [];
 
-      // Audio inlineData parts take priority over text. Key on the PRESENCE of
-      // `inlineData.data` rather than solely on the mimeType: an audio part can
-      // arrive with a missing or unexpected mimeType, and filtering strictly on
-      // an `audio/` prefix would then drop a part that genuinely carries audio
-      // bytes, producing an empty b64Json. A NON-audio mimeType (e.g. `image/`)
-      // still routes elsewhere, so image inlineData is not misclassified — only
-      // an explicit `audio/` prefix OR a missing/blank mimeType counts as audio.
-      const audioParts = parts.filter((p: Record<string, unknown>) => {
-        const inline = p.inlineData as Record<string, unknown> | undefined;
-        if (
-          inline === undefined ||
-          inline === null ||
-          typeof inline.data !== "string" ||
-          inline.data.length === 0
-        ) {
-          return false;
-        }
-        const mt = inline.mimeType;
-        if (typeof mt === "string" && mt.length > 0) {
-          return mt.startsWith("audio/");
-        }
-        // Missing/blank mimeType but data present → treat as audio.
-        return true;
-      });
-      if (audioParts.length > 0) {
-        const inlineData = audioParts[0].inlineData as Record<string, unknown>;
-        return {
-          ...usageSpread,
-          audio: {
-            b64Json: String(inlineData.data ?? ""),
-            contentType:
-              typeof inlineData.mimeType === "string" && inlineData.mimeType.length > 0
-                ? inlineData.mimeType
-                : "audio/mpeg",
-          },
-        };
+    // Audio inlineData parts take priority over text. Key on the PRESENCE of
+    // `inlineData.data` rather than solely on the mimeType: an audio part can
+    // arrive with a missing or unexpected mimeType, and filtering strictly on
+    // an `audio/` prefix would then drop a part that genuinely carries audio
+    // bytes, producing an empty b64Json. A NON-audio mimeType (e.g. `image/`)
+    // still routes elsewhere, so image inlineData is not misclassified — only
+    // an explicit `audio/` prefix OR a missing/blank mimeType counts as audio.
+    const audioParts = parts.filter((p: Record<string, unknown>) => {
+      const inline = p.inlineData as Record<string, unknown> | undefined;
+      if (
+        inline === undefined ||
+        inline === null ||
+        typeof inline.data !== "string" ||
+        inline.data.length === 0
+      ) {
+        return false;
       }
-
-      const fnCallParts = parts.filter((p) => p.functionCall);
-      const textParts = parts.filter((p) => typeof p.text === "string" && !p.thought);
-      const thoughtParts = parts.filter((p) => p.thought === true && typeof p.text === "string");
-      const hasToolCalls = fnCallParts.length > 0;
-      const joinedText = textParts.map((p) => String(p.text ?? "")).join("");
-      const hasContent = joinedText.length > 0;
-      const geminiReasoning =
-        thoughtParts.length > 0
-          ? thoughtParts.map((p) => String(p.text ?? "")).join("")
-          : undefined;
-
-      if (hasToolCalls) {
-        const toolCalls: ToolCall[] = fnCallParts.map((p) => {
-          const fc = p.functionCall as Record<string, unknown>;
-          return {
-            name: String(fc.name),
-            arguments: toToolCallArguments(fc.args),
-          };
-        });
-        if (hasContent) {
-          return {
-            ...usageSpread,
-            content: joinedText,
-            toolCalls,
-            ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
-          };
-        }
-        return {
-          ...usageSpread,
-          toolCalls,
-          ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
-        };
+      const mt = inline.mimeType;
+      if (typeof mt === "string" && mt.length > 0) {
+        return mt.startsWith("audio/");
       }
+      // Missing/blank mimeType but data present → treat as audio.
+      return true;
+    });
+    if (audioParts.length > 0) {
+      const inlineData = audioParts[0].inlineData as Record<string, unknown>;
+      return {
+        ...usageSpread,
+        audio: {
+          b64Json: String(inlineData.data ?? ""),
+          contentType:
+            typeof inlineData.mimeType === "string" && inlineData.mimeType.length > 0
+              ? inlineData.mimeType
+              : "audio/mpeg",
+        },
+      };
+    }
+
+    const fnCallParts = parts.filter((p) => p.functionCall);
+    const textParts = parts.filter((p) => typeof p.text === "string" && !p.thought);
+    const thoughtParts = parts.filter((p) => p.thought === true && typeof p.text === "string");
+    const hasToolCalls = fnCallParts.length > 0;
+    const joinedText = textParts.map((p) => String(p.text ?? "")).join("");
+    const hasContent = joinedText.length > 0;
+    const geminiReasoning =
+      thoughtParts.length > 0 ? thoughtParts.map((p) => String(p.text ?? "")).join("") : undefined;
+
+    if (hasToolCalls) {
+      const toolCalls: ToolCall[] = fnCallParts.map((p) => {
+        const fc = p.functionCall as Record<string, unknown>;
+        return {
+          name: String(fc.name),
+          arguments: toToolCallArguments(fc.args),
+        };
+      });
       if (hasContent) {
         return {
           ...usageSpread,
           content: joinedText,
+          toolCalls,
           ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
         };
       }
-      // Recognized Gemini shape but empty content
       return {
         ...usageSpread,
-        content: "",
+        toolCalls,
         ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
       };
     }
+    if (hasContent) {
+      return {
+        ...usageSpread,
+        content: joinedText,
+        ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
+      };
+    }
+    // Recognized Gemini shape but empty content
+    logger?.warn("Gemini JSON collapse produced empty content — fixture may be incomplete");
+    return {
+      ...usageSpread,
+      content: "",
+      ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
+    };
   }
 
   // Bedrock Converse: { output: { message: { role, content: [{ text }, { toolUse }] } } }
@@ -2504,6 +2577,10 @@ function buildFixtureResponse(
     if (hasOllamaContent) {
       return { ...usageSpread, content: msg.content as string };
     }
+    if (msg.content === "" && typeof obj.done === "boolean") {
+      logger?.warn("Ollama JSON collapse produced empty content — fixture may be incomplete");
+      return { ...usageSpread, content: "" };
+    }
     // Ollama message with content array (like Cohere)
     if (Array.isArray(msg.content) && msg.content.length > 0) {
       const first = msg.content[0] as Record<string, unknown>;
@@ -2527,11 +2604,9 @@ function buildFixtureResponse(
     return { ...(capturedUsage ? { usage: capturedUsage } : {}), content: obj.response };
   }
 
-  // Fallback: unknown format — save as error. Log the observed top-level shape
-  // so an unrecognized/new provider response is diagnosable instead of silently
-  // becoming an opaque error fixture.
+  // unrecognized
   logger?.warn(
-    `Could not detect response format from upstream (status=${status}) — saving as error fixture; top-level keys: [${Object.keys(
+    `Could not detect response format from upstream (status=${status}); top-level keys: [${Object.keys(
       obj,
     ).join(", ")}]`,
   );
@@ -2630,11 +2705,17 @@ export function buildFixtureMatch(
 /**
  * Build optional metadata for drift detection. Contains 8-char SHA-256
  * hashes of the system prompt and tool definitions present in the request.
- * Returns undefined when neither is present.
+ * When either is present it also carries `requestHash`
+ * ({@link computeRequestHash}) of the request after `requestTransform`
+ * (`matchRequest`), for stale-fixture detection at replay, unless that
+ * request cannot be hashed. Returns undefined when neither is present, so
+ * those recordings stay exactly as before.
  */
 function buildFixtureMetadata(
   request: ChatCompletionRequest,
-): { systemHash?: string; toolsHash?: string } | undefined {
+  matchRequest: ChatCompletionRequest,
+  logger: Logger,
+): { systemHash?: string; toolsHash?: string; requestHash?: string } | undefined {
   const meta: { systemHash?: string; toolsHash?: string } = {};
 
   const messages = request.messages ?? [];
@@ -2654,7 +2735,9 @@ function buildFixtureMetadata(
       .slice(0, 8);
   }
 
-  return Object.keys(meta).length > 0 ? meta : undefined;
+  if (Object.keys(meta).length === 0) return undefined;
+  const requestHash = computeRequestHash(matchRequest, logger);
+  return requestHash === undefined ? meta : { ...meta, requestHash };
 }
 
 // ─── Service fakes persistence (MCP recorder, MR11) ─────────────────────────

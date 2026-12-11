@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import {
   existsSync,
   statSync,
@@ -190,6 +190,16 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: argument validation", () => {
     expect(stderr).toContain("Invalid chunk-size");
     expect(code).toBe(1);
   });
+
+  for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"]) {
+    for (const blank of ["", "  "]) {
+      it(`rejects --${name} with a blank value (${JSON.stringify(blank)})`, async () => {
+        const { stderr, code } = await runCli([`--${name}`, blank]);
+        expect(stderr).toContain(`--${name} requires a non-empty value`);
+        expect(code).toBe(1);
+      });
+    }
+  }
 
   it("rejects --journal-max=-5 (negative)", async () => {
     const { stderr, code } = await runCli(["--journal-max=-5"]);
@@ -435,6 +445,53 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: --strict-tool-arguments", () => {
     const { status, body } = await geminiStatus(["--strict-tool-arguments"]);
     expect(status).toBe(500);
     expect(body).toContain("invalid JSON arguments");
+  });
+});
+
+describe.skipIf(!CLI_AVAILABLE)("CLI: --allowed-hosts", () => {
+  function journalStatus(port: string, host: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        { hostname: "127.0.0.1", port, path: "/__aimock/journal", headers: { Host: host } },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  it("adds Host names the control API accepts on a 0.0.0.0 bind", async () => {
+    assertBuiltCliIsCurrent();
+    const child = spawnCli([
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "0",
+      "--allowed-hosts",
+      "mock.example.com, other.example.org",
+      "--allowed-hosts",
+      "third.example.net",
+    ]);
+    try {
+      await child.waitForOutput(/listening on/i, 5000);
+      const port = /listening on http:\/\/\S+:(\d+)/i.exec(child.stdout())![1];
+      for (const host of ["mock.example.com", "other.example.org:4010", "third.example.net"]) {
+        expect(await journalStatus(port, host), host).toBe(200);
+      }
+      expect(await journalStatus(port, "rebind.attacker.example")).toBe(403);
+    } finally {
+      child.kill("SIGTERM");
+      await child.waitForExit();
+    }
+  });
+
+  it("rejects an --allowed-hosts entry that is not a host name", async () => {
+    const { code, stderr } = await runCli(["--port", "0", "--allowed-hosts", "evil.com/x"]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("allowedHosts");
   });
 });
 

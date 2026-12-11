@@ -320,7 +320,8 @@ describe("actual Gemini Vertex and Interactions equivalence", () => {
                       : finish === "content_filter"
                         ? "SAFETY"
                         : finish;
-              const fallback = shape === "text" ? "STOP" : "FUNCTION_CALL";
+              // Gemini ends text and function-call turns alike with STOP.
+              const fallback = "STOP";
               expect(candidates[0].finishReason).toBe(mapped || fallback);
             });
           }

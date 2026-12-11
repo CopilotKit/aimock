@@ -135,7 +135,7 @@ describe("Vertex AI: generateContent (non-streaming)", () => {
     expect(body.candidates[0].content.parts[0].functionCall).toBeDefined();
     expect(body.candidates[0].content.parts[0].functionCall.name).toBe("get_weather");
     expect(body.candidates[0].content.parts[0].functionCall.args).toEqual({ city: "NYC" });
-    expect(body.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(body.candidates[0].finishReason).toBe("STOP");
   });
 });
 
@@ -191,7 +191,7 @@ describe("Vertex AI: streamGenerateContent (streaming)", () => {
 
     expect(chunks).toHaveLength(1);
     expect(chunks[0].candidates[0].content.parts[0].functionCall!.name).toBe("get_weather");
-    expect(chunks[0].candidates[0].finishReason).toBe("FUNCTION_CALL");
+    expect(chunks[0].candidates[0].finishReason).toBe("STOP");
   });
 });
 
@@ -260,9 +260,9 @@ describe("Vertex AI: tool call parity with consumer Gemini", () => {
     const vertexBody = JSON.parse(vertexRes.body);
     const geminiBody_ = JSON.parse(geminiRes.body);
 
-    // Both should have FUNCTION_CALL finish reason
-    expect(vertexBody.candidates[0].finishReason).toBe("FUNCTION_CALL");
-    expect(geminiBody_.candidates[0].finishReason).toBe("FUNCTION_CALL");
+    // Both should have STOP finish reason
+    expect(vertexBody.candidates[0].finishReason).toBe("STOP");
+    expect(geminiBody_.candidates[0].finishReason).toBe("STOP");
 
     // Same role
     expect(vertexBody.candidates[0].content.role).toBe(geminiBody_.candidates[0].content.role);

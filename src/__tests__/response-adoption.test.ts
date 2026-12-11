@@ -227,7 +227,7 @@ function errorObjectClass(
   if (
     path === "src/mcp-recorder.ts" &&
     scope === "answerByFake" &&
-    keys === "code,data,message" &&
+    ["code,data,message", "code,message"].includes(keys) &&
     literal(outer.get("jsonrpc")) === "2.0"
   )
     return "MCP JSON-RPC envelope";
@@ -376,6 +376,7 @@ function nonObjectErrorClass(
     path === "src/server.ts" &&
     [
       "writeBlankTestId",
+      "writeLocalAccessRejection",
       "handleControlAPI",
       "handleControlAPI/bad",
       "handleControlAPI/validationFailed",
@@ -384,6 +385,12 @@ function nonObjectErrorClass(
     ["error", "error,message,rule", "details,error"].includes(keys)
   )
     return "native control API text envelope";
+  if (
+    path === "src/response/hold.ts" &&
+    ["handleStreamControl", "listStreams", "releaseStreamRoute", "callerScope"].includes(scope) &&
+    ["error", "code,error"].includes(keys)
+  )
+    return "native stream-hold control API text envelope";
   if (path === "src/server.ts" && scope === "startServer/handleUpgradeRequest" && keys === "error")
     return "native websocket handshake";
   if (
@@ -448,7 +455,7 @@ function nonObjectErrorClass(
       "createMCPRequestHandler/rejectIdentity",
       "createMCPRequestHandler/messageOf",
     ],
-    "src/mcp-recorder.ts": ["handle", "forward", "relay"],
+    "src/mcp-recorder.ts": ["handle", "forward", "relay", "journal"],
     "src/mcp-mock.ts": ["answerMethodNotAllowed", "journalRequest"],
     "src/mcp-fakes-report.ts": ["handleFakesReportRoute"],
     "src/vector-handler.ts": ["handleQdrant", "handleChromaDB"],
@@ -1148,13 +1155,13 @@ const codecCallInventory = [
   ["responses.ts", "responses", "render", 5],
   ["messages.ts", "anthropic", "resolve", 11],
   ["messages.ts", "anthropic", "render", 13],
-  ["bedrock.ts", "anthropic", "resolve", 5],
-  ["bedrock.ts", "anthropic", "render", 5],
+  ["bedrock.ts", "anthropic", "resolve", 7],
+  ["bedrock.ts", "anthropic", "render", 6],
   ["bedrock-converse.ts", "converse", "render", 2],
   ["gemini.ts", "gemini", "render", 4],
   ["gemini-interactions.ts", "interactions", "render", 2],
   ["cohere.ts", "cohere", "render", 1],
-  ["ollama.ts", "ollama", "render", 3],
+  ["ollama.ts", "ollama", "render", 4],
   ["ws-realtime.ts", "realtime", "render", 8],
 ] as const;
 
@@ -1272,6 +1279,7 @@ describe("W7 aggregate usage adoption", () => {
       "bedrock-final",
       "bedrock-final",
       "bedrock-start",
+      "bedrock-delta",
       "bedrock-delta",
     ]);
     for (const [name, count] of [

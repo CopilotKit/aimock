@@ -834,6 +834,13 @@ export const ROUTE_DEFINITIONS: RouteDefinition[] = [
     description: "OpenAPI catalog",
   },
   { method: "GET", path: "/__aimock/routes", service: "control", description: "Flat route list" },
+  { method: "GET", path: "/__aimock/streams", service: "control", description: "Held streams" },
+  {
+    method: "POST",
+    path: "/__aimock/streams/{id}/release",
+    service: "control",
+    description: "Release a held stream",
+  },
 ];
 
 /**
