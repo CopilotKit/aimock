@@ -185,6 +185,17 @@ export function bedrockToCompletionRequest(
         );
 
         if (toolResults.length > 0) {
+          // Same order as the Anthropic converter (claudeToCompletionRequest):
+          // accompanying text FIRST, then the tool message(s). The tool message
+          // then trails the last user message, so currentTurnHasToolResult
+          // classifies this bundled leg-2 turn `true`, as /v1/messages does.
+          // Tool-first would look like a fresh turn-N question (`false`).
+          if (textBlocks.length > 0) {
+            messages.push({
+              role: "user",
+              content: textBlocks.map((b) => b.text ?? "").join(""),
+            });
+          }
           for (const tr of toolResults) {
             const resultContent =
               typeof tr.content === "string"
@@ -199,12 +210,6 @@ export function bedrockToCompletionRequest(
               role: "tool",
               content: resultContent,
               tool_call_id: tr.tool_use_id,
-            });
-          }
-          if (textBlocks.length > 0) {
-            messages.push({
-              role: "user",
-              content: textBlocks.map((b) => b.text ?? "").join(""),
             });
           }
           continue;
