@@ -10,6 +10,7 @@ import {
   symlinkSync,
   unlinkSync,
 } from "node:fs";
+import * as http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runAimockCli, type AimockCliDeps } from "../aimock-cli.js";
@@ -25,6 +26,20 @@ const CLI_AVAILABLE = existsSync(CLI_PATH);
 // child gets CPU time to print its immediate startup/error result.
 vi.setConfig({ testTimeout: 15_000 });
 
+/**
+ * Env vars that change who may call the server. The parent shell may export
+ * them (AIMOCK_ALLOW_CROSS_ORIGIN=1 turns every 403 into a 200), so a child
+ * gets them only when a test sets them.
+ */
+const ACCESS_ENV = ["AIMOCK_ALLOW_CROSS_ORIGIN", "AIMOCK_ALLOWED_HOSTS", "AIMOCK_API_KEYS"];
+
+/** The child env: the parent's without ACCESS_ENV, then the test's overrides. */
+function childEnv(envOverrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of ACCESS_ENV) delete env[name];
+  return { ...env, ...envOverrides };
+}
+
 /** Spawn the CLI and collect stdout/stderr/exit code. */
 function runCli(
   args: string[],
@@ -32,10 +47,24 @@ function runCli(
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   const timeout = opts.timeout ?? 10_000;
   return new Promise((res) => {
-    const cp = execFile("node", [CLI_PATH, ...args], { timeout }, (err, stdout, stderr) => {
+    const execOpts = { timeout, env: childEnv() };
+    const cp = execFile("node", [CLI_PATH, ...args], execOpts, (err, stdout, stderr) => {
       const code = cp.exitCode ?? (err && "code" in err ? (err as { code: number }).code : null);
       res({ stdout, stderr, code });
     });
+  });
+}
+
+/**
+ * Kill a child and wait until it has exited. A child that already exited
+ * (startup failed) has already emitted "close", so waiting for it would hang
+ * and hide the real failure behind a test timeout.
+ */
+function killAndWait(cp: ChildProcess): Promise<void> {
+  if (cp.exitCode !== null || cp.signalCode !== null) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    cp.once("close", () => resolve());
+    cp.kill();
   });
 }
 
@@ -55,9 +84,7 @@ function spawnCli(
 } {
   let out = "";
   let err = "";
-  const env = { ...process.env, ...envOverrides };
-  if (!("AIMOCK_API_KEYS" in envOverrides)) delete env.AIMOCK_API_KEYS;
-  const cp = execFile("node", [CLI_PATH, ...args], { env });
+  const cp = execFile("node", [CLI_PATH, ...args], { env: childEnv(envOverrides) });
   cp.stdout?.on("data", (d) => {
     out += d;
   });
@@ -142,6 +169,104 @@ describe.skipIf(!CLI_AVAILABLE)("aimock CLI: argument validation", () => {
     const { stderr, code } = await runCli(["--config", "/nonexistent/aimock.json"]);
     expect(stderr).toContain("Failed to load config");
     expect(code).toBe(1);
+  });
+});
+
+describe.skipIf(!CLI_AVAILABLE)("aimock CLI: --allowed-hosts on the real binary", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // Before the fix the server started on these values: a blank value and the
+  // empty entry were dropped in silence. A started server never exits, so the
+  // short timeout turns that into a null exit code here.
+  for (const value of ["", "a,,b"]) {
+    it(`exits 1 on --allowed-hosts ${JSON.stringify(value)} instead of starting`, async () => {
+      const configPath = writeConfig(tmpDir, {});
+      const { stdout, stderr, code } = await runCli(
+        ["--config", configPath, "--allowed-hosts", value],
+        { timeout: 5_000 },
+      );
+      expect(code).toBe(1);
+      expect(stderr).toContain("Error: --allowed-hosts");
+      expect(stdout).not.toContain("listening on");
+    });
+  }
+
+  it("accepts a Host named only by --allowed-hosts (no config allowedHosts)", async () => {
+    const configPath = writeConfig(tmpDir, {});
+    const child = spawnCli(["--config", configPath, "--allowed-hosts", "mock.example.com"]);
+    try {
+      await child.waitForOutput(/listening on/i);
+      const url = child.stdout().match(/listening on (http:\/\/\S+)/)![1];
+      const status = (host: string): Promise<number> =>
+        new Promise((res, rej) => {
+          const req = http.request(
+            {
+              hostname: "127.0.0.1",
+              port: new URL(url).port,
+              path: "/__aimock/journal",
+              headers: { Host: host },
+            },
+            (r) => {
+              r.resume();
+              r.on("end", () => res(r.statusCode ?? 0));
+            },
+          );
+          req.on("error", rej);
+          req.end();
+        });
+      expect(await status("mock.example.com")).toBe(200);
+      expect(await status("rebind.attacker.example")).toBe(403);
+    } finally {
+      await killAndWait(child.cp);
+    }
+  });
+});
+
+describe.skipIf(!CLI_AVAILABLE)("aimock CLI: --allow-cross-origin precedence", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  /** Status of a cross-origin control request to a real `aimock` process. */
+  async function crossOriginStatus(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
+    const child = spawnCli(args, env);
+    try {
+      await child.waitForOutput(/listening on/i);
+      const url = child.stdout().match(/listening on (http:\/\/\S+)/)![1];
+      const res = await fetch(`${url}/v1/_requests`, {
+        headers: { Origin: "http://evil.example" },
+      });
+      await res.text();
+      return res.status;
+    } finally {
+      await killAndWait(child.cp);
+    }
+  }
+
+  it("follows flag > config > env, as --help states", async () => {
+    const deny = writeConfig(tmpDir, { allowCrossOrigin: false }, "deny.json");
+    const plain = writeConfig(tmpDir, {}, "plain.json");
+    const envOn = { AIMOCK_ALLOW_CROSS_ORIGIN: "1" };
+    const envUnset = { AIMOCK_ALLOW_CROSS_ORIGIN: "" };
+    // The env var applies only when the config omits allowCrossOrigin.
+    expect(await crossOriginStatus(["--config", plain], envOn)).toBe(200);
+    expect(await crossOriginStatus(["--config", deny], envOn)).toBe(403);
+    // The flag wins over config false.
+    expect(await crossOriginStatus(["--config", deny, "--allow-cross-origin"], envUnset)).toBe(200);
   });
 });
 
@@ -1060,6 +1185,26 @@ describe("aimock: an option GIVEN an empty value is a usage error", () => {
     expect(r.started).not.toHaveBeenCalled();
   });
 
+  it("rejects a blank --allowed-hosts, naming the option", () => {
+    for (const value of ["", "  "]) {
+      const r = surface(["--config", "/c.json", "--allowed-hosts", value]);
+      expect(r.code, JSON.stringify(value)).toBe(1);
+      expect(r.errors.join("\n")).toContain("Error: --allowed-hosts requires a non-empty value.");
+      expect(r.started).not.toHaveBeenCalled();
+    }
+  });
+
+  it("rejects an --allowed-hosts list with an empty entry", () => {
+    for (const value of ["a,,b", "a,", ",a", "a, ,b"]) {
+      const r = surface(["--config", "/c.json", "--allowed-hosts", value]);
+      expect(r.code, value).toBe(1);
+      expect(r.errors.join("\n")).toContain(
+        `Error: --allowed-hosts ${JSON.stringify(value)} has an empty entry.`,
+      );
+      expect(r.started).not.toHaveBeenCalled();
+    }
+  });
+
   it("still treats an ABSENT option as absent", () => {
     const r = surface(["--config", "/c.json"]);
     expect(r.errors).toEqual([]);
@@ -1136,6 +1281,23 @@ describe("runAimockCli: opt-in flags", () => {
     });
   });
 
+  it("passes --allow-cross-origin and --allowed-hosts as overrides", async () => {
+    expect(
+      await overridesFor([
+        "--allow-cross-origin",
+        "--allowed-hosts",
+        "a.example.com, b.example.com",
+        "--allowed-hosts",
+        "c.example.com",
+      ]),
+    ).toEqual({
+      port: undefined,
+      host: undefined,
+      allowCrossOrigin: true,
+      allowedHosts: ["a.example.com", "b.example.com", "c.example.com"],
+    });
+  });
+
   it("rejects an invalid --responses-tools value", () => {
     const { errors, exitCode } = callCli(["--config", "/c.json", "--responses-tools", "wide"], {
       loadConfigFn: () => ({}) as AimockConfig,
@@ -1149,5 +1311,19 @@ describe("runAimockCli: opt-in flags", () => {
     expect(help).toContain("--misbehavior");
     expect(help).toContain("--strict-tool-arguments");
     expect(help).toContain("--responses-tools");
+    expect(help).toContain("--allow-cross-origin");
+    expect(help).toContain("--allowed-hosts");
+  });
+
+  it("states the --allow-cross-origin precedence in --help", () => {
+    // The help once listed AIMOCK_ALLOW_CROSS_ORIGIN=1 beside the flag as if
+    // the two were equal, but a config `allowCrossOrigin: false` makes the env
+    // var be ignored. The help must say so.
+    const help = callCli(["--help"]).logs.join("\n").replace(/\s+/g, " ");
+    expect(help).toContain(
+      "Precedence: this flag, then config allowCrossOrigin, then env " +
+        "AIMOCK_ALLOW_CROSS_ORIGIN=1 (read only when the config omits allowCrossOrigin).",
+    );
+    expect(help).toContain("No flag turns it off; edit the config instead.");
   });
 });

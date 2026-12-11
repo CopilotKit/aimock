@@ -376,7 +376,6 @@ function nonObjectErrorClass(
     path === "src/server.ts" &&
     [
       "writeBlankTestId",
-      "writeLocalAccessRejection",
       "handleControlAPI",
       "handleControlAPI/bad",
       "handleControlAPI/validationFailed",
@@ -384,6 +383,8 @@ function nonObjectErrorClass(
     ].includes(scope) &&
     ["error", "error,message,rule", "details,error"].includes(keys)
   )
+    return "native control API text envelope";
+  if (path === "src/local-access.ts" && scope === "writeLocalAccessRejection" && keys === "error")
     return "native control API text envelope";
   if (
     path === "src/response/hold.ts" &&
