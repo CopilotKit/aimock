@@ -262,6 +262,14 @@ describe("normalize", () => {
     expect(normalize("batch_req_AAAAAAAAAAAAAAAA")).toBe("batch_req_<#0>");
   });
 
+  it("normalizes the 24-character Anthropic request id, and only after a bare req_", () => {
+    expect(normalize("req_011CSHoEeqs5C35K2UUqR7Fy")).toBe("req_<#0>");
+    expect(normalize("batch_req_011CSHoEeqs5C35K2UUqR7Fy")).toBe(
+      "batch_req_011CSHoEeqs5C35K2UUqR7Fy",
+    );
+    expect(normalize("req_011CSHoEeqs5C35K2UUqR7Fy9")).toBe("req_011CSHoEeqs5C35K2UUqR7Fy9");
+  });
+
   it("normalizes a minted id followed by a suffix", () => {
     expect(normalize("call_AAAAAAAAAAAAAAAA_1 fc-BBBBBBBBBBBBBBBB-chunk")).toBe(
       "call_<#0>_1 fc-<#1>-chunk",

@@ -62,7 +62,9 @@
  *      derives the prefix set from src and fails when one is missing. The id
  *      may be followed by a suffix that starts with `-` or `_` (`call_<16>_1`);
  *      it must not be followed by a letter or digit. Fixture-authored ids such
- *      as `toolu_fixed_1` are not 16 characters and stay as written.
+ *      as `toolu_fixed_1` are not 16 characters and stay as written. The
+ *      Anthropic request id (`anthropicRequestId`) is the one exception: `req_`
+ *      plus 24 base62 characters, the live length.
  *   2. UUIDs (8-4-4-4-12 hex), also behind a dash prefix (`cgt-<uuid>`).
  *      For rules 1 and 2, a JSON escape right before the value (`\n`, `\t`,
  *      `\r`, `\b`, `\f`, `\uXXXX`) does not count as a letter or digit, so an
@@ -265,7 +267,9 @@ const PREFIX_ALT = [...ID_PREFIXES].sort((a, b) => b.length - a.length).join("|"
  * escaped backslash and a real `n`).
  */
 const AFTER_ESCAPE = String.raw`(?<=(?<!\\)(?:\\\\)*\\(?:[bfnrt]|u[0-9a-fA-F]{4}))`;
-const ID_SRC = `(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})(${PREFIX_ALT})([-_])[A-Za-z0-9_-]{16}(?![A-Za-z0-9])`;
+/** 24 base62 characters after a bare `req_` (not `batch_req_`): `anthropicRequestId`. */
+const REQUEST_ID_TAIL = String.raw`(?<=(?<!batch_)req_)[A-Za-z0-9]{24}`;
+const ID_SRC = `(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})(${PREFIX_ALT})([-_])(?:[A-Za-z0-9_-]{16}|${REQUEST_ID_TAIL})(?![A-Za-z0-9])`;
 const UUID_SRC = `(?:(?<![0-9a-fA-F])|${AFTER_ESCAPE})[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F])`;
 /** Ids and UUIDs in one pass, so numbering follows first appearance. */
 const ID_OR_UUID_RE = new RegExp(`${ID_SRC}|${UUID_SRC}`, "g");
