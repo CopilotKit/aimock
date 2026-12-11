@@ -262,6 +262,15 @@ export function geminiToCompletionRequest(
             .reverse()
             .find((m) => m.role === "assistant" && m.tool_calls);
           const matchedToolCallIds = new Set<string>();
+          // Emit accompanying text BEFORE the tool message(s), the same order
+          // claudeToCompletionRequest uses, so the tool message trails the last
+          // user message and currentTurnHasToolResult classifies this turn true.
+          if (textParts.length > 0) {
+            messages.push({
+              role: "user",
+              content: textParts.map((p) => p.text!).join(""),
+            });
+          }
           for (const part of funcResponses) {
             const matchingCall = lastAssistant?.tool_calls?.find(
               (tc) =>
@@ -277,13 +286,6 @@ export function geminiToCompletionRequest(
                   ? part.functionResponse!.response
                   : JSON.stringify(part.functionResponse!.response),
               tool_call_id: toolCallId,
-            });
-          }
-          // Any text parts alongside → user message
-          if (textParts.length > 0) {
-            messages.push({
-              role: "user",
-              content: textParts.map((p) => p.text!).join(""),
             });
           }
         } else {

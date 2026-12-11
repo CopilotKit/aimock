@@ -178,19 +178,21 @@ function geminiTurnsToMessages(turns: GeminiLiveTurn[], logger?: Logger): ChatMe
       const textParts = turn.parts.filter((p) => p.text !== undefined && !p.thought);
 
       if (funcResponses.length > 0) {
-        for (let i = 0; i < funcResponses.length; i++) {
-          const part = funcResponses[i];
+        // Emit accompanying text BEFORE the tool message(s), the same order
+        // geminiToCompletionRequest uses, so the tool message trails the last
+        // user message and currentTurnHasToolResult classifies this turn true.
+        if (textParts.length > 0) {
+          messages.push({
+            role: "user",
+            content: textParts.map((p) => p.text!).join(""),
+          });
+        }
+        for (const part of funcResponses) {
           const fr = part.functionResponse!;
           messages.push({
             role: "tool",
             content: typeof fr.response === "string" ? fr.response : JSON.stringify(fr.response),
             tool_call_id: fr.id ?? generateToolCallId(),
-          });
-        }
-        if (textParts.length > 0) {
-          messages.push({
-            role: "user",
-            content: textParts.map((p) => p.text!).join(""),
           });
         }
       } else {

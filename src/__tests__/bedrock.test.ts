@@ -3,6 +3,8 @@ import * as http from "node:http";
 import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { bedrockToCompletionRequest, handleBedrock, handleBedrockStream } from "../bedrock.js";
+import { claudeToCompletionRequest } from "../messages.js";
+import { currentTurnHasToolResult } from "../router.js";
 import { Journal } from "../journal.js";
 import { Logger } from "../logger.js";
 import { createMockReq, createMockRes, createDefaults } from "./helpers/mock-res.js";
@@ -176,6 +178,47 @@ describe("POST /model/{modelId}/invoke (tool call response)", () => {
     expect(body.content[0].name).toBe("get_weather");
     expect(body.content[0].input).toEqual({ city: "SF" });
     expect(body.content[0].id).toBeDefined();
+  });
+});
+
+describe("POST /model/{modelId}/invoke (bundled tool_result + text)", () => {
+  it("answers with the hasToolResult:true fixture", async () => {
+    const bundledFixtures: Fixture[] = [
+      {
+        match: { userMessage: "second question", hasToolResult: false },
+        response: { toolCalls: [{ name: "lookup", arguments: "{}" }] },
+      },
+      {
+        match: { userMessage: "second question", hasToolResult: true },
+        response: { content: "answered after tool" },
+      },
+    ];
+    instance = await createServer(bundledFixtures);
+    const res = await post(
+      `${instance.url}/model/anthropic.claude-3-5-sonnet-20241022-v2:0/invoke`,
+      {
+        anthropic_version: "bedrock-2023-05-31",
+        max_tokens: 512,
+        messages: [
+          { role: "user", content: "first question" },
+          {
+            role: "assistant",
+            content: [{ type: "tool_use", id: "toolu_1", name: "lookup", input: {} }],
+          },
+          {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: "toolu_1", content: "r" },
+              { type: "text", text: "second question" },
+            ],
+          },
+        ],
+      },
+    );
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.content).toEqual([{ type: "text", text: "answered after tool" }]);
   });
 });
 
@@ -452,12 +495,40 @@ describe("bedrockToCompletionRequest", () => {
         },
       ],
     });
-    expect(result.messages[2]).toEqual({
+    // Accompanying text is emitted BEFORE the tool message, matching the
+    // Anthropic converter, so the tool message trails the last user message.
+    expect(result.messages[2]).toEqual({ role: "user", content: "Tell me more" });
+    expect(result.messages[3]).toEqual({
       role: "tool",
       content: "72°F and sunny",
       tool_call_id: "toolu_123",
     });
-    expect(result.messages[3]).toEqual({ role: "user", content: "Tell me more" });
+  });
+
+  it("classifies a bundled [tool_result, text] user message like the Anthropic endpoint", () => {
+    const body = {
+      messages: [
+        { role: "user" as const, content: "first question" },
+        {
+          role: "assistant" as const,
+          content: [{ type: "tool_use" as const, id: "toolu_1", name: "lookup", input: {} }],
+        },
+        {
+          role: "user" as const,
+          content: [
+            { type: "tool_result" as const, tool_use_id: "toolu_1", content: "r" },
+            { type: "text" as const, text: "second question" },
+          ],
+        },
+      ],
+      max_tokens: 100,
+    };
+
+    const bedrock = bedrockToCompletionRequest(body, "anthropic.claude-3-5-sonnet");
+    const anthropic = claudeToCompletionRequest({ ...body, model: "claude-3-5-sonnet" });
+
+    expect(bedrock.messages).toEqual(anthropic.messages);
+    expect(currentTurnHasToolResult(bedrock.messages)).toBe(true);
   });
 
   it("converts assistant messages with tool_use blocks", () => {
@@ -821,9 +892,14 @@ describe("bedrockToCompletionRequest (edge cases)", () => {
       } as unknown as Parameters<typeof bedrockToCompletionRequest>[0],
       "model",
     );
-    // tool result + text block with missing text
+    // text block with missing text (emitted first) + tool result
     expect(result.messages).toHaveLength(2);
-    expect(result.messages[1].content).toBe("");
+    expect(result.messages[0]).toEqual({ role: "user", content: "" });
+    expect(result.messages[1]).toEqual({
+      role: "tool",
+      content: "result",
+      tool_call_id: "toolu_abc",
+    });
   });
 
   it("omits system message when system field is absent", () => {
