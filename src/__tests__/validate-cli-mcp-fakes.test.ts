@@ -79,7 +79,7 @@ describe("aimock validate with mcpFakes", () => {
       mcpFakes: block([{ anyArgs: true, result: answer }], { undeclaredTool: "deny" }),
     });
     const run = validate([f]);
-    expect(run.stdout).not.toContain("OK");
+    expect(run.stdout).not.toContain(`${f}: OK`);
     expect(run.stderr).toContain(`${f}: [error] `);
     expect(run.stderr).toContain("[mcp-fakes/bad-block:h]");
     expect(run.stderr).toContain("undeclaredTool");

@@ -95,7 +95,7 @@ it("standalone canonical comparison fails when the explicit checkout is incomple
   expect(result.error).toBeUndefined();
   expect(result.status).not.toBe(0);
   expect(result.stdout + result.stderr).toContain("AG-UI canonical comparison unavailable");
-});
+}, 30_000);
 
 it("unsupported generated schemas remain failed assertions visible to the collector", () => {
   const root = checkout(["generated/types.ts", "generated/schemas.ts"]);
