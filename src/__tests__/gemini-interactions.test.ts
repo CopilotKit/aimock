@@ -14,6 +14,7 @@ import {
   buildInteractionsContentWithToolCallsSSEEvents,
 } from "../gemini-interactions.js";
 import { collapseGeminiInteractionsSSE } from "../stream-collapse.js";
+import { currentTurnHasToolResult } from "../router.js";
 import { Logger } from "../logger.js";
 import { SKIPPED_BY_STATE_RE } from "./helpers/strict-matchers.js";
 import { fnArgs } from "./helpers/tool-calls.js";
@@ -263,6 +264,201 @@ describe("geminiInteractionsToCompletionRequest", () => {
     expect(result.messages[0].role).toBe("tool");
     expect(result.messages[0].content).toBe('{"temperature":72}');
     expect(result.messages[0].tool_call_id).toBe("call_abc");
+  });
+
+  it("emits bundled user text before its tool results so hasToolResult sees the turn", () => {
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        {
+          role: "user",
+          content: [
+            { type: "function_result", call_id: "call_abc", result: { temperature: 72 } },
+            { type: "text", text: "second question" },
+          ],
+        },
+      ],
+    });
+    expect(result.messages).toEqual([
+      { role: "user", content: "second question" },
+      { role: "tool", content: '{"temperature":72}', tool_call_id: "call_abc" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
+  });
+
+  it("keeps a non-function Step result in a user turn, after the user text", () => {
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "next?" },
+            { type: "code_execution_result", call_id: "c2", result: "ran" },
+          ],
+        },
+      ],
+    });
+    expect(result.messages).toEqual([
+      { role: "user", content: "next?" },
+      { role: "tool", content: "ran", tool_call_id: "c2" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
+  });
+
+  it("keeps a model turn with text + code_execution_result as assistant text", () => {
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        { role: "user", content: [{ type: "text", text: "run it" }] },
+        {
+          role: "model",
+          content: [
+            { type: "text", text: "done" },
+            { type: "code_execution_result", call_id: "c2", result: "ran" },
+          ],
+        },
+      ],
+    });
+    expect(result.messages).toEqual([
+      { role: "user", content: "run it" },
+      { role: "assistant", content: "done" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(false);
+  });
+
+  it.each([
+    [
+      "text first",
+      [
+        { type: "text", text: "next?" },
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+      ],
+    ],
+    [
+      "function_result first",
+      [
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+        { type: "text", text: "next?" },
+      ],
+    ],
+  ])("keeps text and tool results in bare content-block input (%s)", (_label, input) => {
+    const result = geminiInteractionsToCompletionRequest({ model: "gemini-2.5-flash", input });
+    expect(result.messages).toEqual([
+      { role: "user", content: "next?" },
+      { role: "tool", content: "42", tool_call_id: "c1" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
+  });
+
+  it("keeps function_result and code_execution_result in a bare bundle, after the user text", () => {
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        { type: "text", text: "next?" },
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+        { type: "code_execution_result", call_id: "c2", result: "ran" },
+      ],
+    });
+    expect(result.messages).toEqual([
+      { role: "user", content: "next?" },
+      { role: "tool", content: "42", tool_call_id: "c1" },
+      { role: "tool", content: "ran", tool_call_id: "c2" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
+  });
+
+  it("keeps the text of a bare bundle that leads with a non-function Step result", () => {
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        { type: "code_execution_result", call_id: "c2", result: "ran" },
+        { type: "text", text: "next?" },
+      ],
+    });
+    expect(result.messages).toEqual([
+      { role: "user", content: "next?" },
+      { role: "tool", content: "ran", tool_call_id: "c2" },
+    ]);
+  });
+
+  it.each([
+    [
+      "text, image, function_result",
+      [
+        { type: "text", text: "next?" },
+        { type: "image", data: "aGk=", mime_type: "image/png" },
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+      ],
+    ],
+    [
+      "function_result, image, text",
+      [
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+        { type: "image", data: "aGk=", mime_type: "image/png" },
+        { type: "text", text: "next?" },
+      ],
+    ],
+  ])("converts a role-less result list with other blocks as a user turn (%s)", (_label, input) => {
+    const result = geminiInteractionsToCompletionRequest({ model: "gemini-2.5-flash", input });
+    const asUserTurn = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [{ role: "user", content: input }],
+    });
+    expect(result.messages).toEqual(asUserTurn.messages);
+    expect(result.messages).toEqual([
+      { role: "user", content: "next?" },
+      { role: "tool", content: "42", tool_call_id: "c1" },
+    ]);
+    expect(currentTurnHasToolResult(result.messages)).toBe(true);
+  });
+
+  it.each([
+    [
+      "google_search_call, google_search_result, text",
+      [
+        { type: "google_search_call", id: "s1", arguments: { queries: ["q"] } },
+        { type: "google_search_result", call_id: "s1", result: [{ url: "u" }] },
+        { type: "text", text: "next?" },
+      ],
+      [{ role: "user", content: "next?" }],
+    ],
+    [
+      "thought, code_execution_result",
+      [
+        { type: "thought", signature: "sig" },
+        { type: "code_execution_result", call_id: "c1", result: "ran" },
+      ],
+      [{ role: "user", content: "" }],
+    ],
+    [
+      "code_execution_call, code_execution_result",
+      [
+        { type: "code_execution_call", id: "c1", arguments: { code: "1" } },
+        { type: "code_execution_result", call_id: "c1", result: "ran" },
+      ],
+      [{ role: "user", content: "" }],
+    ],
+  ])(
+    "keeps a role-less list with a model-side step off the user-turn path (%s)",
+    (_label, input, expected) => {
+      const result = geminiInteractionsToCompletionRequest({ model: "gemini-2.5-flash", input });
+      expect(result.messages).toEqual(expected);
+      expect(currentTurnHasToolResult(result.messages)).toBe(false);
+    },
+  );
+
+  it("sends a bare list with a function_call down the Content[] path, which keeps only the text", () => {
+    // A function_call is not a bare-bundle item, so its results are not kept.
+    const result = geminiInteractionsToCompletionRequest({
+      model: "gemini-2.5-flash",
+      input: [
+        { type: "text", text: "next?" },
+        { type: "function_call", id: "c1", name: "lookup", arguments: {} },
+        { type: "function_result", call_id: "c1", name: "lookup", result: "42" },
+      ],
+    });
+    expect(result.messages).toEqual([{ role: "user", content: "next?" }]);
   });
 
   it("converts system_instruction to system message", () => {

@@ -173,6 +173,105 @@ function validateInteractionsTools(tools: unknown): string | null {
 
 // ─── Input conversion: Interactions → ChatCompletionRequest ───────────────
 
+// A Step result (function_result, code_execution_result, ...) as a tool message.
+function toolMessageFromResult(part: InteractionsContentBlock | InteractionsStep): ChatMessage {
+  const resultValue = part.result ?? part.output;
+  return {
+    role: "tool",
+    content: typeof resultValue === "string" ? resultValue : JSON.stringify(resultValue ?? ""),
+    tool_call_id: part.call_id ?? part.id ?? "",
+  };
+}
+
+// Push the joined text as one user message (skipped when empty), then one tool
+// message per result. The text goes first because a turn that ends on a user
+// message looks like a fresh question to currentTurnHasToolResult.
+function pushTextThenToolResults(
+  messages: ChatMessage[],
+  textParts: InteractionsContentBlock[],
+  resultParts: InteractionsContentBlock[],
+): void {
+  const text = textParts.map((p) => p.text ?? "").join("");
+  if (text) {
+    messages.push({ role: "user", content: text });
+  }
+  for (const part of resultParts) {
+    messages.push(toolMessageFromResult(part));
+  }
+}
+
+/** Content block types a user sends: text and media/document inputs. */
+const USER_CONTENT_TYPES = new Set<string>(["text", "image", "audio", "document", "video"]);
+
+// True for a role-less list with at least one Step result item where every
+// item is a user content block or a Step result. Such a list converts as one
+// user turn with the same blocks. Any other item (function_call, thought, a
+// server-side *_call, user_input, model_output, an unknown type), a non-object
+// item or an item with a role returns false, so the list keeps the Step[] or
+// Content[] path picked by its first item.
+function isRolelessResultList(items: unknown[]): boolean {
+  let hasResult = false;
+  for (const item of items) {
+    if (!isJsonObject(item) || "role" in item || typeof item.type !== "string") return false;
+    if (STEP_RESULT_TYPES.has(item.type)) hasResult = true;
+    else if (!USER_CONTENT_TYPES.has(item.type)) return false;
+  }
+  return hasResult;
+}
+
+// Convert one Turn (role + content blocks) into chat messages.
+function pushTurnMessages(messages: ChatMessage[], turn: InteractionsTurn): void {
+  const role = turn.role === "model" ? "assistant" : turn.role;
+  const blocks = turn.content ?? turn.parts;
+  if (!blocks || blocks.length === 0) {
+    if (role === "user" || role === "assistant") {
+      messages.push({ role: role as "user" | "assistant", content: "" });
+    }
+    return;
+  }
+
+  // Check for function_call parts or result parts. A user turn keeps
+  // every Step result type. Every other role (model, assistant, or any
+  // non-user role) keeps only function_result, because server-side
+  // results (code_execution_result, ...) belong to the model's own
+  // output there.
+  const funcCallParts = blocks.filter((p) => p.type === "function_call");
+  const resultParts = blocks.filter((p) =>
+    role === "user" ? STEP_RESULT_TYPES.has(p.type) : p.type === "function_result",
+  );
+  const textParts = blocks.filter((p) => p.type === "text");
+
+  if (funcCallParts.length > 0) {
+    // Assistant tool call message
+    const textContent = textParts.map((p) => p.text ?? "").join("");
+    messages.push({
+      role: "assistant",
+      content: textContent || null,
+      tool_calls: funcCallParts.map((p) => ({
+        id: p.id ?? p.call_id ?? generateToolCallId(),
+        type: "function" as const,
+        function: {
+          name: p.name ?? "",
+          arguments: JSON.stringify(p.arguments ?? {}),
+        },
+      })),
+    });
+  } else if (resultParts.length > 0) {
+    pushTextThenToolResults(messages, textParts, resultParts);
+  } else {
+    // Text-only turn
+    const text = textParts.map((p) => p.text ?? "").join("");
+    if (role === "user" && textParts.length === 0) {
+      messages.push({ role: "user", content: null });
+    } else if (role === "user" || role === "assistant" || role === "system") {
+      messages.push({
+        role: role as "user" | "assistant" | "system",
+        content: text,
+      });
+    }
+  }
+}
+
 export function geminiInteractionsToCompletionRequest(
   req: InteractionsRequest,
 ): ChatCompletionRequest {
@@ -190,7 +289,7 @@ export function geminiInteractionsToCompletionRequest(
       // Simple string input → single user message
       messages.push({ role: "user", content: req.input });
     } else if (Array.isArray(req.input)) {
-      // Could be Turn[], Step[], or Content[]
+      // Could be Turn[], a role-less result list (a user turn), Step[], or Content[]
       const firstItem = req.input[0] as
         | InteractionsTurn
         | InteractionsStep
@@ -205,66 +304,14 @@ export function geminiInteractionsToCompletionRequest(
       if (firstItem && "role" in firstItem) {
         // Turn[] format
         for (const turn of req.input as InteractionsTurn[]) {
-          const role = turn.role === "model" ? "assistant" : turn.role;
-          const blocks = turn.content ?? turn.parts;
-          if (!blocks || blocks.length === 0) {
-            if (role === "user" || role === "assistant") {
-              messages.push({ role: role as "user" | "assistant", content: "" });
-            }
-            continue;
-          }
-
-          // Check for function_call or function_result parts
-          const funcCallParts = blocks.filter((p) => p.type === "function_call");
-          const funcResultParts = blocks.filter((p) => p.type === "function_result");
-          const textParts = blocks.filter((p) => p.type === "text");
-
-          if (funcCallParts.length > 0) {
-            // Assistant tool call message
-            const textContent = textParts.map((p) => p.text ?? "").join("");
-            messages.push({
-              role: "assistant",
-              content: textContent || null,
-              tool_calls: funcCallParts.map((p) => ({
-                id: p.id ?? p.call_id ?? generateToolCallId(),
-                type: "function" as const,
-                function: {
-                  name: p.name ?? "",
-                  arguments: JSON.stringify(p.arguments ?? {}),
-                },
-              })),
-            });
-          } else if (funcResultParts.length > 0) {
-            // Tool response messages
-            for (const part of funcResultParts) {
-              const resultValue = part.result ?? part.output;
-              messages.push({
-                role: "tool",
-                content:
-                  typeof resultValue === "string" ? resultValue : JSON.stringify(resultValue ?? ""),
-                tool_call_id: part.call_id ?? part.id ?? "",
-              });
-            }
-            // Any text parts alongside → separate user message
-            if (textParts.length > 0) {
-              const text = textParts.map((p) => p.text ?? "").join("");
-              if (text) {
-                messages.push({ role: "user", content: text });
-              }
-            }
-          } else {
-            // Text-only turn
-            const text = textParts.map((p) => p.text ?? "").join("");
-            if (role === "user" && textParts.length === 0) {
-              messages.push({ role: "user", content: null });
-            } else if (role === "user" || role === "assistant" || role === "system") {
-              messages.push({
-                role: role as "user" | "assistant" | "system",
-                content: text,
-              });
-            }
-          }
+          pushTurnMessages(messages, turn);
         }
+      } else if (isRolelessResultList(req.input)) {
+        // Step results with no model step: convert exactly as one user turn.
+        pushTurnMessages(messages, {
+          role: "user",
+          content: req.input as InteractionsContentBlock[],
+        });
       } else if (isStepArray) {
         // Step[] format — the wire contract Google's /v1beta/interactions accepts.
         for (const step of req.input as InteractionsStep[]) {
@@ -297,13 +344,7 @@ export function geminiInteractionsToCompletionRequest(
               messages.push({ role: "assistant", content: textContent });
             }
           } else if (STEP_RESULT_TYPES.has(step.type)) {
-            const resultValue = step.result ?? step.output;
-            messages.push({
-              role: "tool",
-              content:
-                typeof resultValue === "string" ? resultValue : JSON.stringify(resultValue ?? ""),
-              tool_call_id: step.call_id ?? step.id ?? "",
-            });
+            messages.push(toolMessageFromResult(step));
           }
         }
       } else {
