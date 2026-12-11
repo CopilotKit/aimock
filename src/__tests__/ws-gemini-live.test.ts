@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { createServer, type ServerInstance } from "../server.js";
 import type { ChatCompletionRequest, Fixture, JournalEntry } from "../types.js";
 import { isChatCompletionBody } from "../journal.js";
@@ -1164,6 +1164,60 @@ describe("WebSocket Gemini Live BidiGenerateContent", () => {
     expect(toolMsg!.tool_call_id).toMatch(/^call_/);
     // Verify it's a random ID (not the old deterministic format)
     expect(toolMsg!.tool_call_id).not.toMatch(/^call_gemini_/);
+
+    ws.close();
+  });
+
+  it("classifies a user turn bundling functionResponse + text as hasToolResult: true", async () => {
+    // Same order as /v1/messages and HTTP generateContent: text first, then the
+    // tool message, so the tool result trails the last user message.
+    const fixtures: Fixture[] = [
+      {
+        match: { userMessage: "second question", hasToolResult: false },
+        response: { toolCalls: [{ name: "search", arguments: '{"q":"again"}' }] },
+      },
+      {
+        match: { userMessage: "second question", hasToolResult: true },
+        response: { content: "answered after tool" },
+      },
+    ];
+    instance = await createServer(fixtures);
+    const ws = await connectWebSocket(instance.url, GEMINI_WS_PATH);
+
+    ws.send(setupMsg());
+    await ws.waitForMessages(1); // setupComplete
+
+    ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            { role: "user", parts: [{ text: "first question" }] },
+            { role: "model", parts: [{ functionCall: { name: "search", args: { q: "x" } } }] },
+            {
+              role: "user",
+              parts: [
+                { functionResponse: { id: "call_1", name: "search", response: { r: "ok" } } },
+                { text: "second question" },
+              ],
+            },
+          ],
+          turnComplete: true,
+        },
+      }),
+    );
+
+    const raw = await ws.waitForMessages(3); // setupComplete + content/toolCall + turnComplete
+    const first = JSON.parse(raw[1]);
+    expect(first.toolCall).toBeUndefined();
+    expect(first.serverContent?.modelTurn?.parts?.[0]?.text).toBe("answered after tool");
+
+    // Poll for the journal entry instead of a fixed sleep (bounded at 2s).
+    const journal = instance.journal;
+    const messages = await vi.waitFor(() => chatBodyOf(journal.getLast()).messages, {
+      timeout: 2000,
+      interval: 10,
+    });
+    expect(messages.slice(-2).map((m) => m.role)).toEqual(["user", "tool"]);
 
     ws.close();
   });
