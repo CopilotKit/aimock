@@ -187,16 +187,17 @@ jobs:
         # the job unchanged passed. A release gate that cries wolf is one people
         # stop reading, so poll to a deadline instead of asking once.
         #
-        # 300s: ~16x the observed 18s lag, past npm's replication tail, and
-        # still small beside this job's own checkout/setup. A pin still missing
-        # after five minutes is a bad pin, not propagation, and must go red.
+        # 900s: npm visibility now lags 4-8 minutes after publish, and the old
+        # 300s window made v1.41, v1.49.0 and v1.50.0 each need a manual
+        # re-run. Fifteen minutes clears that lag with margin. A pin still
+        # missing after that is a bad pin, not propagation, and must go red.
         run: |
           # Read the pin WITHOUT importing the package: aimock_pytest/__init__.py
           # imports _server, which imports `requests`, and no Python deps are
           # installed at this point in the job. runpy executes _version.py alone.
           VERSION=$(python -c "import runpy; print(runpy.run_path('packages/aimock-pytest/src/aimock_pytest/_version.py')['AIMOCK_VERSION'])")
           PKG="@copilotkit/aimock"
-          DEADLINE=${NPM_VIEW_DEADLINE_SECONDS:-300}
+          DEADLINE=${NPM_VIEW_DEADLINE_SECONDS:-900}
           DELAY=${NPM_VIEW_INITIAL_DELAY_SECONDS:-5}
           MAX_DELAY=${NPM_VIEW_MAX_DELAY_SECONDS:-30}
           START=$(date +%s)

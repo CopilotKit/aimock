@@ -31,7 +31,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60_000 });
 
 /** The shipped defaults of the step, which the observations below exercise. */
-const DEFAULT_DEADLINE = 300;
+const DEFAULT_DEADLINE = 900;
 const DEFAULT_INITIAL_DELAY = 5;
 const DEFAULT_MAX_DELAY = 30;
 
@@ -261,9 +261,10 @@ describe("publish-release.yml — the run body under test is the committed one",
     expect(runBody().body).toContain("packages/aimock-pytest/src/aimock_pytest/_version.py");
   });
 
-  it("ships a 300s default window, not whatever the tests happen to set", () => {
-    // A five-minute ceiling: ~16x the 18s lag that broke the v1.41.0 release,
-    // past npm's replication tail, still small beside the job's own setup.
+  it("ships a 900s default window, not whatever the tests happen to set", () => {
+    // A fifteen-minute ceiling. npm visibility now lags 4-8 minutes, and
+    // v1.41, v1.49.0 and v1.50.0 all needed a manual re-run under 300s.
+    expect(DEFAULT_DEADLINE).toBeGreaterThanOrEqual(900);
     // The observations below run AT these defaults, so the exact attempt
     // counts and backoff schedules they assert are the shipped ones.
     expect(runBody().body).toContain(`NPM_VIEW_DEADLINE_SECONDS:-${DEFAULT_DEADLINE}}`);
@@ -306,18 +307,18 @@ describe("publish-release.yml — the race it used to lose", () => {
 describe("publish-release.yml — NEGATIVE CONTROLS: the guard still bites", () => {
   /**
    * The schedule the shipped defaults produce, worked out by hand from
-   * 5s doubling to a 30s ceiling until the loop's own clock reaches 300s:
+   * 5s doubling to a 30s ceiling until the loop's own clock reaches 900s:
    *
-   *   attempt  1   2   3   4   5   6    7    8    9   10   11   12   13
-   *   at t+    0   5  15  35  65  95  125  155  185  215  245  275  305
-   *   slept     5  10  20  30  30  30   30   30   30   30   30   30
+   *   attempt  1   2   3   4   5   6  ...   32   33
+   *   at t+    0   5  15  35  65  95  ...  875  905
+   *   slept     5  10  20  30  30  30 ...   30
    *
-   * Attempt 13 sees t+305 >= 300 and fails. These are exact because the loop
+   * Attempt 33 sees t+905 >= 900 and fails. These are exact because the loop
    * runs on the test's clock; there is no runner-dependent quantity left in
    * any of them.
    */
-  const DEFAULT_SLEEPS = [5, 10, 20, 30, 30, 30, 30, 30, 30, 30, 30, 30];
-  const DEFAULT_TOTAL = 305;
+  const DEFAULT_SLEEPS = [5, 10, 20, ...Array<number>(29).fill(30)];
+  const DEFAULT_TOTAL = 905;
 
   it("EXECUTED: a version that never appears FAILS, after waiting out the window", () => {
     const o = observe("99.99.99", { eventually: false });
