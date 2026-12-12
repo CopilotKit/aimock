@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.53.2] - 2026-12-12
+
+### Fixed
+
+- Responses API usage always carries `input_tokens_details` (`cached_tokens`, `cache_write_tokens`) and `output_tokens_details` (`reasoning_tokens`), as OpenAI always sends them and its own `ResponseUsage` type requires them, streamed and not, over HTTP and WebSocket. A fixture without them, or without usage, is served them at 0; before, it got only the three counts, and a client that reads the breakdowns (AG2 reads `input_tokens_details.cache_write_tokens`) failed on every answer. A fixture's or recording's own breakdowns are still served as given
+
+### Changed
+
+- `aimock-pytest` 0.7.26 defaults to `@copilotkit/aimock` 1.53.2
+
 ## [1.53.1] - 2026-12-12
 
 ### Fixed
