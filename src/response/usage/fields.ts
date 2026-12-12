@@ -24,6 +24,14 @@ const USAGE_FIELD_DEFINITIONS = {
     numericMembers: ["cached_tokens", "cache_write_tokens", "audio_tokens"],
   },
   completion_tokens_details: { kind: "object", numericMembers: ["reasoning_tokens"] },
+  // OpenAI Responses (and xAI on the same wire): the cache-read and reasoning
+  // breakdowns. `cache_write_tokens_details` (per-retention write counts) is a
+  // nested object of numbers and is kept as one.
+  input_tokens_details: {
+    kind: "object",
+    numericMembers: ["cached_tokens", "cache_write_tokens"],
+  },
+  output_tokens_details: { kind: "object", numericMembers: ["reasoning_tokens"] },
   is_byok: { kind: "boolean" },
 } as const satisfies Readonly<Record<string, UsageFieldDefinition>>;
 
@@ -51,6 +59,13 @@ export function sanitizeUsage(raw: unknown): ResponseOverrides["usage"] | undefi
       if (typeof val !== "object" || val === null || Array.isArray(val)) continue;
       const inner: Record<string, unknown> = {};
       for (const [innerKey, innerVal] of Object.entries(val as Record<string, unknown>)) {
+        if (key !== "cache_creation" && isPlainObject(innerVal)) {
+          // A nested breakdown of counts (OpenAI's
+          // input_tokens_details.cache_write_tokens_details) keeps its numbers.
+          const nested = finiteNumberMembers(innerVal);
+          if (nested) defineOwn(inner, innerKey, nested);
+          continue;
+        }
         if (typeof innerVal === "number" && Number.isFinite(innerVal)) {
           if (key === "cache_creation") {
             // Cache members parsed from JSON include own names such as __proto__.
@@ -73,4 +88,45 @@ export function sanitizeUsage(raw: unknown): ResponseOverrides["usage"] | undefi
     if (typeof val === "number" && Number.isFinite(val)) out[key] = val;
   }
   return Object.keys(out).length > 0 ? (out as ResponseOverrides["usage"]) : undefined;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Own data property, so a JSON-parsed `__proto__` name stays a plain key. */
+function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/** The finite numeric members of an object, or undefined when it has none. */
+function finiteNumberMembers(raw: Record<string, unknown>): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (typeof val === "number" && Number.isFinite(val)) defineOwn(out, key, val);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * A usage breakdown object as the fixture supplied it, for replay: a copy of
+ * its members in their order, with the wire's required member defaulted to 0
+ * (appended) when absent. Undefined when the fixture did not supply the object.
+ */
+export function renderUsageDetails(
+  raw: unknown,
+  required: string,
+): Record<string, unknown> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (val !== undefined) defineOwn(out, key, val);
+  }
+  if (typeof out[required] !== "number") defineOwn(out, required, 0);
+  return out;
 }

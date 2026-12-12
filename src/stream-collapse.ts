@@ -852,6 +852,28 @@ export function collapseOpenAISSEWithResponsesTools(
       continue;
     }
 
+    // A Responses stream reports usage once, on its terminal event's
+    // `response.usage` (with the cache-read and reasoning breakdowns), so
+    // the recorded fixture keeps it exactly as the non-streamed body does.
+    if (
+      (parsed.type === "response.completed" ||
+        parsed.type === "response.incomplete" ||
+        parsed.type === "response.failed") &&
+      typeof parsed.response === "object" &&
+      parsed.response !== null
+    ) {
+      usage = captureUsage({
+        provider: "openai",
+        contentType: "text/event-stream",
+        operation: "responses",
+        family: "openai",
+        stage: "stream",
+        previous: usage,
+        observation: parsed.response,
+      });
+      continue;
+    }
+
     // Skip other Responses API structural events
     if (typeof parsed.type === "string" && parsed.type.startsWith("response.")) {
       continue;

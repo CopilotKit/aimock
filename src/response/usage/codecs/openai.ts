@@ -1,5 +1,10 @@
-import type { ResponseOverrides } from "../../../types.js";
+import type { OpenRouterUsageExtras, ResponseOverrides } from "../../../types.js";
 import { estimateTokens } from "../estimate.js";
+import { renderUsageDetails } from "../fields.js";
+
+/** The breakdowns as the wire carries them: each with its required count. */
+type PromptTokensDetails = NonNullable<OpenRouterUsageExtras["prompt_tokens_details"]>;
+type CompletionTokensDetails = NonNullable<OpenRouterUsageExtras["completion_tokens_details"]>;
 
 /** Token aliases shared with the OpenRouter passthrough exclusion. Order is observable. */
 export const OPENAI_TOKEN_KEYS = [
@@ -17,6 +22,9 @@ interface ResolvedOpenAIUsage {
   prompt: number;
   completion: number;
   total: number;
+  /** The fixture's own breakdowns, emitted as supplied (never invented). */
+  promptDetails?: PromptTokensDetails;
+  completionDetails?: CompletionTokensDetails;
 }
 
 /** Preserve definedness, alias precedence and caller text estimation without sanitizing. */
@@ -39,10 +47,19 @@ export function resolve(
     const prompt = u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount ?? fallbackPrompt;
     const completion =
       u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? fallbackCompletion;
+    const promptDetails = renderUsageDetails(u.prompt_tokens_details, "cached_tokens") as
+      | PromptTokensDetails
+      | undefined;
+    const completionDetails = renderUsageDetails(
+      u.completion_tokens_details,
+      "reasoning_tokens",
+    ) as CompletionTokensDetails | undefined;
     return {
       prompt,
       completion,
       total: u.total_tokens ?? u.totalTokenCount ?? prompt + completion,
+      ...(promptDetails ? { promptDetails } : {}),
+      ...(completionDetails ? { completionDetails } : {}),
     };
   }
   const prompt = estimateTokens(promptText || "x");
@@ -54,15 +71,23 @@ export function resolve(
   };
 }
 
-/** Native field order is identical for final responses and terminal usage chunks. */
+/**
+ * Native field order is identical for final responses and terminal usage
+ * chunks. The cache-read and reasoning breakdowns follow the counts, as on
+ * OpenAI's wire, and only when the fixture supplied them.
+ */
 export function render(usage: ResolvedOpenAIUsage): {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  prompt_tokens_details?: PromptTokensDetails;
+  completion_tokens_details?: CompletionTokensDetails;
 } {
   return {
     prompt_tokens: usage.prompt,
     completion_tokens: usage.completion,
     total_tokens: usage.total,
+    ...(usage.promptDetails ? { prompt_tokens_details: usage.promptDetails } : {}),
+    ...(usage.completionDetails ? { completion_tokens_details: usage.completionDetails } : {}),
   };
 }

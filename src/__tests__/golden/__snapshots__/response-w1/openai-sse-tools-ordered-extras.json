@@ -14,7 +14,7 @@
     "data: {\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion.chunk\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_fixed\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"\"}}]},\"logprobs\":null,\"finish_reason\":null}]}",
     "data: {\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion.chunk\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null}]}",
     "data: {\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion.chunk\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}]}",
-    "data: {\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion.chunk\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}",
+    "data: {\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion.chunk\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7,\"prompt_tokens_details\":{\"audio_tokens\":4,\"cached_tokens\":0,\"cache_write_tokens\":0,\"unknown\":null},\"completion_tokens_details\":{\"extra\":9,\"reasoning_tokens\":0}}}",
     "data: [DONE]"
   ]
 }

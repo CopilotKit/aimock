@@ -1186,8 +1186,8 @@ describe("native citation fixtures", () => {
 });
 
 describe("native citations with current Responses tool modes", () => {
-  // Real Responses usage nests *_details objects; a fixture keeps only the
-  // sanitized numeric fields.
+  // Real Responses usage nests *_details objects; a fixture keeps them as
+  // sent, streamed or not.
   const upstreamUsage = {
     input_tokens: 7,
     input_tokens_details: { cached_tokens: 0 },
@@ -1223,10 +1223,8 @@ describe("native citations with current Responses tool modes", () => {
     it(`preserves extended calls, text metadata and sanitized usage while recording ${stream ? "SSE" : "JSON"}`, async () => {
       const server = await recorded("responses", toolModeTurn(stream), stream, true);
       const saved = server.getFixtures()[0].response as Json;
-      // JSON capture keeps the sanitized usage exactly; a Responses stream
-      // records no usage, cited or not.
-      if (stream) expect(saved).not.toHaveProperty("usage");
-      else expect(saved.usage).toEqual({ input_tokens: 7, output_tokens: 3, total_tokens: 10 });
+      // JSON and stream capture both keep the provider's usage as sent.
+      expect(saved.usage).toEqual(upstreamUsage);
       const { body } = await request(server, "responses", false);
       expect(
         body.output.find((item: Json) => item.type === "message").content[0].annotations,
@@ -1239,8 +1237,7 @@ describe("native citations with current Responses tool modes", () => {
         namespace: "sandbox",
         input: "print(1)",
       });
-      if (!stream)
-        expect(body.usage).toMatchObject({ input_tokens: 7, output_tokens: 3, total_tokens: 10 });
+      expect(body.usage).toEqual(upstreamUsage);
     });
     it(`retains citations while dropping extended tool fields in default ${stream ? "SSE" : "JSON"} recording`, async () => {
       const server = await recorded("responses", toolModeTurn(stream), stream);
@@ -1581,6 +1578,7 @@ describe("a cited recording is the uncited recording plus its citations", () => 
         text("responses", "fact", [urlCitation]),
         { type: "toolCall", name: "lookup", arguments: "{}", id: "call_1" },
       ],
+      usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
     });
   });
 
@@ -1597,7 +1595,7 @@ describe("a cited recording is the uncited recording plus its citations", () => 
       expect(saved(server)).toEqual({
         content: "fact",
         blocks: [text("responses", "fact", [urlCitation])],
-        ...(stream ? {} : { usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 } }),
+        usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
       });
     });
 

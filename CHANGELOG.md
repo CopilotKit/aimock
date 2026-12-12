@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.51.4] - 2026-12-12
+
+### Fixed
+
+- Record and replay keep OpenAI's cached and reasoning token breakdowns as sent: Responses `input_tokens_details` / `output_tokens_details` (streamed turns now record usage at all) and Chat Completions `prompt_tokens_details` / `completion_tokens_details`; a hand-written fixture with them now loads
+
+### Changed
+
+- `aimock-pytest` 0.7.17 defaults to `@copilotkit/aimock` 1.51.4
+
 ## [1.51.3] - 2026-12-12
 
 ### Fixed

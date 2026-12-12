@@ -503,6 +503,12 @@ export interface ResponseOverrides {
      * ephemeral_1h_input_tokens. Missing object members render as zero in final
      * and message_start usage; message_delta emits only the flat cache fields.
      * Record mode preserves Anthropic token counts and cache usage for replay.
+     *
+     * OpenAI Responses accepts input_tokens_details (cached_tokens,
+     * cache_write_tokens, a nested cache_write_tokens_details object) and
+     * output_tokens_details (reasoning_tokens); Chat Completions accepts
+     * prompt_tokens_details and completion_tokens_details. Each is emitted as
+     * supplied, and record mode keeps them as the provider sent them.
      */
     [key: string]: unknown;
   };

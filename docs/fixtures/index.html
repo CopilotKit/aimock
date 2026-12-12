@@ -954,11 +954,15 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 Gemini field names (<code>promptTokenCount</code>,
                 <code>candidatesTokenCount</code>, <code>totalTokenCount</code>). OpenAI Chat
                 Completions includes usage in the response body; the Responses API uses a separate
-                <code>response.usage</code> object. Claude Messages and Bedrock Claude invoke also
-                accept <code>cache_read_input_tokens</code>,
-                <code>cache_creation_input_tokens</code> and a <code>cache_creation</code> object
-                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token
-                counts are auto-computed from content length
+                <code>response.usage</code> object. OpenAI's cache-read and reasoning breakdowns are
+                served as supplied: <code>input_tokens_details</code> and
+                <code>output_tokens_details</code> on the Responses API,
+                <code>prompt_tokens_details</code> and <code>completion_tokens_details</code> on
+                Chat Completions. Claude Messages and Bedrock Claude invoke also accept
+                <code>cache_read_input_tokens</code>, <code>cache_creation_input_tokens</code> and a
+                <code>cache_creation</code> object (see
+                <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token counts
+                are auto-computed from content length
               </td>
             </tr>
             <tr>
