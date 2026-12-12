@@ -26,6 +26,7 @@
 - A recorded tool call's arguments replay byte for byte, spacing included, on Anthropic and Bedrock streams, Bedrock ConverseStream and Gemini Interactions, so a next turn that quotes the call matches its recording. A hand-written fixture's `arguments` string is streamed as written on these wires too, as on OpenAI and Cohere; it parses to the same value, but a test that compares the streamed text sees the fixture's own spacing instead of compact JSON
 - In record mode the OpenRouter video model listing follows the other catalog GETs: it is recorded, a provider error is relayed and recorded as sent, and an unreachable, hung or over-cap upstream answers aimock's 502 instead of the synthesized listing
 - Answers recorded within the same millisecond are saved to files that sort, and so load, in the order they were recorded, so a provider error and the retry's success replay in that order
+- A recorded catalog error (a model list's 503, say) and a video job that ended failed (Veo, Grok, OpenRouter, BytePlus) are sequenced like chat errors: a retry while recording reaches the provider, and replay answers the error once, then what the provider answered next, instead of the error for every repeat. Two different catalog GETs keep separate sequences
 
 ## [1.52.3] - 2026-12-12
 

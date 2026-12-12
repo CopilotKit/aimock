@@ -4,7 +4,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import { isDeepStrictEqual } from "node:util";
 import type {
   ChatCompletionRequest,
   Fixture,
@@ -50,7 +49,7 @@ import {
   exactRequestBody,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
-import { holdRecordedError } from "./recorded-errors.js";
+import { holdRecordedError, nextErrorSequenceIndex } from "./recorded-errors.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
@@ -1295,33 +1294,6 @@ function rawWireForProxy(providerKey: RecordProviderKey, pathname: string): RawW
     default:
       return undefined;
   }
-}
-
-/** Whether two matches select the same requests, `sequenceIndex` aside. */
-function sameMatchCriteria(a: FixtureMatch, b: FixtureMatch): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  keys.delete("sequenceIndex");
-  for (const key of keys) {
-    const k = key as keyof FixtureMatch;
-    if (!isDeepStrictEqual(a[k], b[k])) return false;
-  }
-  return true;
-}
-
-/**
- * The `sequenceIndex` for a newly recorded provider error: one past the
- * highest index among sequenced fixtures with the same match (loaded or
- * recorded earlier), or 0 for the first.
- */
-function nextErrorSequenceIndex(fixtures: Fixture[], match: FixtureMatch): number {
-  let next = 0;
-  for (const f of fixtures) {
-    const index = f.match.sequenceIndex;
-    if (index !== undefined && index >= next && sameMatchCriteria(f.match, match)) {
-      next = index + 1;
-    }
-  }
-  return next;
 }
 
 /**

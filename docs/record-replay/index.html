@@ -120,7 +120,8 @@
           <span class="str">"path"</span>: <span class="str">"/v1/models"</span>,
           <span class="str">"query"</span>: <span class="str">"limit=1"</span>,
           <span class="str">"testId"</span>: <span class="str">"models > wrong key"</span>
-        }
+        },
+        <span class="str">"sequenceIndex"</span>: 0
       },
       <span class="str">"response"</span>: {
         <span class="str">"json"</span>: {
@@ -144,7 +145,10 @@
           <code>{ "json", "status" }</code> (status 200 when omitted) and is served as
           <code>application/json</code>. Fixtures are checked when loaded: a catalog fixture without
           a valid <code>catalogRequest</code> or a <code>json</code> response is an error. The first
-          matching fixture answers every repeat of the request.
+          matching fixture answers every repeat of the request, except a recorded error: like
+          <a href="#provider-errors">a recorded chat error</a>, it carries the next
+          <code>match.sequenceIndex</code>, a retry while recording reaches the provider, and replay
+          answers the error once, in order, then what the provider answered next.
         </p>
         <p>
           No header and no <code>key</code> query value is saved. A credential the provider echoes
@@ -872,7 +876,9 @@ try {
           VCR-style recorders replay a recording: each recorded interaction once, in order. A
           recorded error is kept in the server's fixture list but skipped while recording is on;
           once <code>disableRecording()</code> is called, the same process replays it like a fixture
-          loaded from disk.
+          loaded from disk. The same holds on every recorded route: embeddings, images, audio,
+          <a href="#catalog-and-count-routes">catalog GETs</a>, and a video job (Veo, Grok,
+          OpenRouter, BytePlus) that ended failed.
         </p>
         <p>
           The <a href="/agui-mock">AG-UI recorder</a> does the same: the agent's error reaches the

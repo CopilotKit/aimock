@@ -25,6 +25,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { readEnvelopeText, upstreamTimeoutSignal } from "./video-proxy-shared.js";
 
 /**
@@ -1396,11 +1397,16 @@ function captureBytePlusVideoRecordFixture(args: {
     const { id: _discardedUpstreamId, ...envelope } = upstreamBody;
     void _discardedUpstreamId;
 
+    const fixture: Fixture = { match: { ...job.match }, response: { json: envelope } };
+    // A task that ended in anything but success (failed, expired, cancelled)
+    // is an error answer: a retry while recording reaches the provider, and
+    // replay serves it once before what followed it.
+    if (envelope.status !== "succeeded") sequenceRecordedError(fixture, fixtures);
     const persistResult = persistFixture({
       record,
       providerKey: "byteplus",
       testId,
-      fixture: { match: job.match, response: { json: envelope } },
+      fixture,
       fixtures,
       logger,
     });

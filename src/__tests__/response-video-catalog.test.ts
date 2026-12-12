@@ -367,6 +367,8 @@ describe("real video catalog equivalence", () => {
               path: "/api/v1/videos/models",
               query: "limit=1",
             },
+            // An error answer is the first in its request's sequence.
+            ...(upstreamFailed && { sequenceIndex: 0 }),
           },
           response: { json: JSON.parse(upstreamBody), status: upstreamFailed ? 503 : 200 },
         },

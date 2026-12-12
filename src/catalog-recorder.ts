@@ -11,6 +11,9 @@
  *      request is not strict, the GET goes to the provider. The client gets the
  *      provider's own status, body and content type, and the answer is saved as
  *      a `catalog` fixture under the request's test id (never a credential).
+ *      An error answer is saved with the next `sequenceIndex` and held while
+ *      recording (see recorded-errors.ts), so a retry reaches the provider and
+ *      replay answers the error once, then what the provider answered next.
  *   3. Otherwise the caller answers as before (the synthesized catalog).
  *
  * This is what VCR-style recorders do for every request (vcrpy, Ruby VCR,
@@ -24,6 +27,7 @@ import { catalogProviderFor, catalogRequestKey, findCatalogFixture } from "./cat
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { flattenHeaders, getContext, getTestId } from "./helpers.js";
 import { clampMaxBufferBytes, persistFixture, prepareEgressHeaders } from "./recorder.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { resolveUpstreamUrl, UnsafeUpstreamPathError } from "./url.js";
 import { isAuthenticatedRequest, isRecognizedApiKeyHeader } from "./api-key-auth.js";
 import { getDummyKeyMarker } from "./provider-auth.js";
@@ -71,8 +75,14 @@ export async function handleCatalogRecordReplay(
   const context = getContext(req);
   const journalPath = withoutKeyParam(rawUrl);
 
-  const fixture = findCatalogFixture(fixtures, key, context);
+  const fixture = findCatalogFixture(
+    fixtures,
+    key,
+    context,
+    journal.getFixtureMatchCountsForTest(testId),
+  );
   if (fixture) {
+    journal.incrementFixtureMatchCount(fixture, fixtures, testId);
     const response = fixture.response as { json: unknown; status?: number };
     const status = response.status ?? 200;
     setCorsHeaders(res);
@@ -273,18 +283,23 @@ async function forwardAndRecord(
       );
       relayHeaders["X-AIMock-Record-Error"] = "catalog answer is not JSON; not recorded";
     } else {
+      const fixture: Fixture = {
+        match: {
+          endpoint: "catalog",
+          catalogRequest: key,
+          ...(context !== undefined && { context }),
+        },
+        response: { json, status },
+      };
+      // A provider error is one answer in a sequence, as on every other
+      // route: a retry goes to the provider and is recorded after it, and
+      // replay answers the errors once each, then the answer that followed.
+      if (status >= 400) sequenceRecordedError(fixture, fixtures);
       const result = persistFixture({
         record,
         providerKey: provider,
         testId,
-        fixture: {
-          match: {
-            endpoint: "catalog",
-            catalogRequest: key,
-            ...(context !== undefined && { context }),
-          },
-          response: { json, status },
-        },
+        fixture,
         fixtures,
         warnings,
         logger,

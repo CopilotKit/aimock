@@ -138,6 +138,7 @@ function matchCriteriaEqual(a: FixtureMatch, b: FixtureMatch): boolean {
     fieldEqual(a.responseFormat, b.responseFormat) &&
     fieldEqual(a.predicate, b.predicate) &&
     fieldEqual(a.endpoint, b.endpoint) &&
+    isDeepStrictEqual(a.catalogRequest, b.catalogRequest) &&
     fieldEqual(a.turnIndex, b.turnIndex) &&
     fieldEqual(a.hasToolResult, b.hasToolResult) &&
     fieldEqual(a.requestHash, b.requestHash) &&

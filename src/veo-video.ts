@@ -32,6 +32,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { readEnvelopeText, testIdSuffix, upstreamTimeoutSignal } from "./video-proxy-shared.js";
 
 /**
@@ -1007,11 +1008,15 @@ async function proxyVeoVideoRecordPoll(args: {
       status: "failed",
       ...(error !== undefined ? { error } : {}),
     };
+    // A failed job is an error answer: a retry while recording reaches the
+    // provider, and replay serves the failure once before what followed it.
+    const fixture: Fixture = { match: { ...job.match }, response: { video } };
+    sequenceRecordedError(fixture, fixtures);
     const persistResult = persistFixture({
       record,
       providerKey: "veo",
       testId,
-      fixture: { match: job.match, response: { video } },
+      fixture,
       fixtures,
       logger,
     });

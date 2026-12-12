@@ -20,8 +20,8 @@
  *
  * This module holds the request key (how a request becomes a
  * `catalogRequest`), the match rule and the load-time checks. It depends on
- * nothing but types and route constants so the fixture loader can use it
- * without an import cycle through the recorder.
+ * nothing but types, route constants and the recorded-error hold, so the
+ * fixture loader can use it without an import cycle through the recorder.
  */
 import type { IncomingHttpHeaders } from "node:http";
 import type { CatalogProvider, CatalogRequestMatch, Fixture } from "./types.js";
@@ -37,6 +37,7 @@ import {
   OPENROUTER_VIDEO_MODELS_PATH,
 } from "./route-registry.js";
 import { isAnthropicModelRequest } from "./response/profiles.js";
+import { isHeldRecordedError } from "./recorded-errors.js";
 
 export const CATALOG_PROVIDERS: readonly CatalogProvider[] = [
   "openai",
@@ -124,18 +125,29 @@ function catalogRequestMatches(
 /**
  * The first `catalog` fixture with a static JSON response that answers
  * `request` (and the request's context, when the fixture names one).
+ *
+ * Sequencing works as on every other route: an error recorded while
+ * recording is on is passed over (a retry reaches the provider), and with
+ * `matchCounts` (the test's match counts from the journal) a fixture with a
+ * `sequenceIndex` answers only at its turn. So replay serves the recorded
+ * errors once each, in order, then the answer recorded after them.
  */
 export function findCatalogFixture(
   fixtures: readonly Fixture[],
   request: CatalogRequestMatch,
   context: string | undefined,
+  matchCounts?: ReadonlyMap<Fixture, number>,
 ): Fixture | undefined {
   for (const fixture of fixtures) {
     const { match, response } = fixture;
     if (match.endpoint !== "catalog" || match.catalogRequest === undefined) continue;
+    if (isHeldRecordedError(fixture)) continue;
     if (match.context !== undefined && match.context !== context) continue;
     if (!catalogRequestMatches(match.catalogRequest, request)) continue;
     if (typeof response === "function" || !isCatalogJson(response)) continue;
+    if (match.sequenceIndex !== undefined && matchCounts !== undefined) {
+      if ((matchCounts.get(fixture) ?? 0) !== match.sequenceIndex) continue;
+    }
     return fixture;
   }
   return undefined;
