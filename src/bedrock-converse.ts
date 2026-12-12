@@ -58,6 +58,7 @@ import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { applyChaosAsync } from "./chaos.js";
 import { proxyAndRecord } from "./recorder.js";
+import { reasoningArtifactsOf } from "./bedrock-reasoning.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 
 // ─── Converse request types ─────────────────────────────────────────────────
@@ -114,25 +115,6 @@ function parseConverseToolArgumentsForStream(toolCall: ToolCall, logger: Logger)
 
 type ConverseStreamEvent = { eventType: string; payload: object };
 
-/** The recorded reasoning artifacts a fixture response may carry (see TextResponse). */
-function reasoningArtifactsOf(response: object): {
-  signature?: string;
-  redacted: string[];
-} {
-  const { reasoningSignature, redactedThinking } = response as {
-    reasoningSignature?: unknown;
-    redactedThinking?: unknown;
-  };
-  return {
-    ...(typeof reasoningSignature === "string" && reasoningSignature
-      ? { signature: reasoningSignature }
-      : {}),
-    redacted: Array.isArray(redactedThinking)
-      ? redactedThinking.filter((one): one is string => typeof one === "string" && !!one)
-      : [],
-  };
-}
-
 /**
  * A Converse stream with a recorded reasoning signature and redacted reasoning put back, as Bedrock
  * streams them: the signature as a `reasoningContent.signature` delta closing the reasoning block,
@@ -145,27 +127,29 @@ function withConverseReasoningArtifacts(
   response: object,
 ): ConverseStreamEvent[] {
   const { signature, redacted } = reasoningArtifactsOf(response);
-  if (!(reasoning && signature) && redacted.length === 0) return events;
+  if (!(reasoning !== undefined && signature) && redacted.length === 0) return events;
   const indexOf = (event: ConverseStreamEvent) =>
     (event.payload as { contentBlockIndex?: unknown }).contentBlockIndex;
-  const base = reasoning ? 1 : 0;
+  const base = reasoning !== undefined ? 1 : 0;
   const out: ConverseStreamEvent[] = events.map((event) => {
     const index = indexOf(event);
     return typeof index === "number" && index >= base && redacted.length > 0
       ? { ...event, payload: { ...event.payload, contentBlockIndex: index + redacted.length } }
       : event;
   });
-  const reasoningStop = reasoning
-    ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0)
-    : -1;
-  if (reasoning && signature && reasoningStop >= 0)
+  const reasoningStop =
+    reasoning !== undefined
+      ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0)
+      : -1;
+  if (reasoning !== undefined && signature && reasoningStop >= 0)
     out.splice(reasoningStop, 0, {
       eventType: "contentBlockDelta",
       payload: { contentBlockIndex: 0, delta: { reasoningContent: { signature } } },
     });
-  const after = reasoning
-    ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0) + 1
-    : out.findIndex((event) => event.eventType === "messageStart") + 1;
+  const after =
+    reasoning !== undefined
+      ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0) + 1
+      : out.findIndex((event) => event.eventType === "messageStart") + 1;
   out.splice(
     after,
     0,
@@ -190,7 +174,7 @@ function withConverseReasoningArtifactsBody(
   response: object,
 ): object {
   const { signature, redacted } = reasoningArtifactsOf(response);
-  if (!(reasoning && signature) && redacted.length === 0) return body;
+  if (!(reasoning !== undefined && signature) && redacted.length === 0) return body;
   const message = (body as { output?: { message?: { content?: unknown } } }).output?.message;
   if (!message || !Array.isArray(message.content)) return body;
   const content = [...(message.content as Array<Record<string, unknown>>)];
@@ -200,7 +184,7 @@ function withConverseReasoningArtifactsBody(
       block.reasoningContent !== null &&
       "reasoningText" in (block.reasoningContent as object),
   );
-  if (at >= 0 && reasoning && signature) {
+  if (at >= 0 && reasoning !== undefined && signature) {
     const inner = (content[at] as { reasoningContent: { reasoningText: object } }).reasoningContent
       .reasoningText;
     content[at] = { reasoningContent: { reasoningText: { ...inner, signature } } };
@@ -226,7 +210,7 @@ function buildBedrockStreamTextEvents(
     { eventType: "messageStart", payload: { role: "assistant" } },
   ];
 
-  if (reasoning) {
+  if (reasoning !== undefined) {
     const blockIndex = 0;
     events.push({
       eventType: "contentBlockStart",
@@ -247,7 +231,7 @@ function buildBedrockStreamTextEvents(
     });
   }
 
-  const textBlockIndex = reasoning ? 1 : 0;
+  const textBlockIndex = reasoning !== undefined ? 1 : 0;
   events.push({
     eventType: "contentBlockStart",
     payload: { contentBlockIndex: textBlockIndex, start: {} },
@@ -297,7 +281,7 @@ function buildBedrockStreamContentWithToolCallsEvents(
     ];
 
     let blockIndex = 0;
-    if (reasoning) {
+    if (reasoning !== undefined) {
       events.push({
         eventType: "contentBlockStart",
         payload: { contentBlockIndex: blockIndex, start: { reasoningContent: {} } },
@@ -393,7 +377,7 @@ function buildBedrockStreamContentWithToolCallsEvents(
       events.splice(i, 1);
     }
   }
-  let blockIndex = reasoning ? 2 : 1;
+  let blockIndex = reasoning !== undefined ? 2 : 1;
 
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
@@ -445,7 +429,7 @@ function buildBedrockStreamToolCallEvents(
 
   // A leading reasoning block occupies contentBlockIndex 0, shifting the
   // toolUse blocks by +1 (mirrors the content+tool builder's sequencing).
-  if (reasoning) {
+  if (reasoning !== undefined) {
     const reasoningBlockIndex = 0;
     events.push({
       eventType: "contentBlockStart",
@@ -466,7 +450,7 @@ function buildBedrockStreamToolCallEvents(
     });
   }
 
-  const toolBlockOffset = reasoning ? 1 : 0;
+  const toolBlockOffset = reasoning !== undefined ? 1 : 0;
 
   for (let tcIdx = 0; tcIdx < toolCalls.length; tcIdx++) {
     const blockIndex = tcIdx + toolBlockOffset;
@@ -681,7 +665,7 @@ function buildConverseTextResponse(
   overrides?: ResponseOverrides,
 ): object {
   const contentBlocks: object[] = [];
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       reasoningContent: { reasoningText: { text: reasoning } },
     });
@@ -708,7 +692,7 @@ function buildConverseToolCallResponse(
   overrides?: ResponseOverrides,
 ): object {
   const contentBlocks: object[] = [];
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       reasoningContent: { reasoningText: { text: reasoning } },
     });
@@ -746,7 +730,7 @@ function buildConverseContentWithToolCallsResponse(
   blocks?: FixtureBlock[],
 ): object {
   const contentBlocks: object[] = [];
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       reasoningContent: { reasoningText: { text: reasoning } },
     });
@@ -1321,6 +1305,7 @@ export async function handleConverse(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1365,6 +1350,7 @@ export async function handleConverse(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1401,6 +1387,7 @@ export async function handleConverse(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1767,6 +1754,7 @@ export async function handleConverseStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1806,6 +1794,7 @@ export async function handleConverseStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1836,6 +1825,7 @@ export async function handleConverseStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",

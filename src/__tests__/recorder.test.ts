@@ -1060,13 +1060,12 @@ describe("recorder streaming collapse", () => {
     }
   });
 
-  it("drops a bare reasoningSignature when no reasoning text was captured", async () => {
+  it("keeps a bare reasoningSignature when no reasoning text was captured (omitted thinking)", async () => {
     const REAL_SIGNATURE = "ErcBCkgIA...recordedRealCryptographicSignature==";
     // Raw Anthropic SSE upstream that streams a thinking block which emits a
-    // signature_delta but NO thinking_delta text. The collapsed result then
-    // carries a reasoningSignature with empty reasoning. The recorder
-    // intentionally drops the bare signature (it has nothing to attach to on
-    // replay) via the `collapsed.reasoning && collapsed.reasoningSignature` gate.
+    // signature_delta but NO thinking_delta text: Claude's newer models default
+    // to `thinking.display: "omitted"`, the whole thinking encrypted in the
+    // signature alone, which the client must hand back. So it is kept.
     const sse = [
       `event: content_block_start\ndata: ${JSON.stringify({ index: 0, content_block: { type: "thinking", thinking: "", signature: "" } })}`,
       "",
@@ -1139,10 +1138,10 @@ describe("recorder streaming collapse", () => {
         reasoning?: string;
         reasoningSignature?: string;
       };
-      // A bare signature with no reasoning text is dropped — only the text content survives.
+      // A bare signature with no reasoning text is kept: it is the thinking block.
       expect(savedResponse.content).toBe("Answer.");
       expect(savedResponse.reasoning).toBeUndefined();
-      expect(savedResponse.reasoningSignature).toBeUndefined();
+      expect(savedResponse.reasoningSignature).toBe(REAL_SIGNATURE);
     } finally {
       await new Promise<void>((resolve) => anthropicUpstream.close(() => resolve()));
       await new Promise<void>((resolve) => recorderServer.close(() => resolve()));
@@ -1387,12 +1386,12 @@ describe("recorder streaming collapse", () => {
     // A thinking-only turn whose plaintext is empty but which bears a real
     // signature is classified by the PRESENCE of the thinking block, so it
     // round-trips as a normal empty-content response, not the "Could not detect
-    // response format" error fallback. The bare signature is still dropped per
-    // the persistence contract (no reasoning text to attach it to on replay).
+    // response format" error fallback. Its signature is kept: an omitted
+    // thinking block (`thinking.display: "omitted"`) is the signature alone.
     expect(savedResponse.error).toBeUndefined();
     expect(savedResponse.content).toBe("");
     expect(savedResponse.reasoning).toBeUndefined();
-    expect(savedResponse.reasoningSignature).toBeUndefined();
+    expect(savedResponse.reasoningSignature).toBe("ErcBCkgIA...emptyTextThinkingOnlySignature==");
   });
 
   it("records a streaming empty-text thinking-only Anthropic turn as empty content, not an error", async () => {
@@ -1476,7 +1475,9 @@ describe("recorder streaming collapse", () => {
       expect(savedResponse.error).toBeUndefined();
       expect(savedResponse.content).toBe("");
       expect(savedResponse.reasoning).toBeUndefined();
-      expect(savedResponse.reasoningSignature).toBeUndefined();
+      expect(savedResponse.reasoningSignature).toBe(
+        "ErcBCkgIA...streamingEmptyTextThinkingOnlySignature==",
+      );
     } finally {
       await new Promise<void>((resolve) => anthropicUpstream.close(() => resolve()));
       await new Promise<void>((resolve) => recorderServer.close(() => resolve()));

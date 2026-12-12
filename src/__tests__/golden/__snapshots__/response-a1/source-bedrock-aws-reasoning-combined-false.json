@@ -44,7 +44,7 @@
           ":message-type": "event"
         },
         "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-        "decodedBytes": "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"\"}}"
+        "decodedBytes": "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"signature\"}}"
       },
       {
         "headers": {

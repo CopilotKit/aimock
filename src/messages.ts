@@ -571,7 +571,7 @@ function buildClaudeTextStreamEvents(
   blockIndex = pushRedactedThinkingStreamEvents(events, blockIndex, redactedThinking);
 
   // Thinking block (emitted before text when reasoning is present)
-  if (reasoning) {
+  if (reasoning !== undefined) {
     // Real Anthropic emits an empty `signature` on the thinking
     // `content_block_start`; the cryptographic signature arrives only via the
     // trailing `signature_delta`. Mirror that wire shape here.
@@ -691,7 +691,7 @@ function buildClaudeToolCallStreamEvents(
   // a pure-tool-call turn under extended thinking emits a leading thinking
   // block — without it, replaying the emitted turn under strict self-trips
   // `missing_thinking_first`.
-  if (reasoning) {
+  if (reasoning !== undefined) {
     // Real Anthropic emits an empty `signature` on the thinking
     // `content_block_start`; the cryptographic signature arrives only via the
     // trailing `signature_delta`. Mirror that wire shape here.
@@ -815,7 +815,7 @@ function buildClaudeTextResponse(
   // see the helper for the ordering caveat.
   pushRedactedThinkingBlocks(contentBlocks, redactedThinking);
 
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       type: "thinking",
       thinking: reasoning,
@@ -859,7 +859,7 @@ function buildClaudeToolCallResponse(
   // Leading thinking block when reasoning is present — mirrors
   // buildClaudeContentWithToolCallsResponse so a pure-tool-call turn under
   // extended thinking carries the same leading thinking block.
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       type: "thinking",
       thinking: reasoning,
@@ -933,7 +933,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
   blockIndex = pushRedactedThinkingStreamEvents(events, blockIndex, redactedThinking);
 
   // Optional thinking block — also shared by both paths.
-  if (reasoning) {
+  if (reasoning !== undefined) {
     // Real Anthropic emits an empty `signature` on the thinking
     // `content_block_start`; the cryptographic signature arrives only via the
     // trailing `signature_delta`. Mirror that wire shape here.
@@ -1160,7 +1160,7 @@ function buildClaudeContentWithToolCallsResponse(
   // tool_use); see the helper for the ordering caveat.
   pushRedactedThinkingBlocks(contentBlocks, redactedThinking);
 
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({
       type: "thinking",
       thinking: reasoning,
@@ -1331,6 +1331,7 @@ export function prepareClaudeMisbehavior(
           context.request.model,
           context.strict,
           context.logger,
+          response.reasoningSignature,
         );
   const artifacts = resolveReasoningArtifactsForModel(
     response.reasoningSignature,
@@ -1986,6 +1987,7 @@ export async function handleMessages(
       completionReq.model,
       effectiveStrict,
       defaults.logger,
+      response.reasoningSignature,
     );
     const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(
@@ -2065,6 +2067,7 @@ export async function handleMessages(
       completionReq.model,
       effectiveStrict,
       defaults.logger,
+      response.reasoningSignature,
     );
     const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(
@@ -2137,6 +2140,7 @@ export async function handleMessages(
       completionReq.model,
       effectiveStrict,
       defaults.logger,
+      response.reasoningSignature,
     );
     const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(

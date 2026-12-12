@@ -1,5 +1,16 @@
 # @copilotkit/aimock
 
+## [1.51.5] - 2026-12-12
+
+### Fixed
+
+- Claude's omitted thinking (`thinking.display: "omitted"`, the default on Claude's newer models: a thinking block with empty text and the whole thinking in its `signature`) is recorded and replayed: recording kept a signature only beside plaintext, and replay sent no thinking block without plaintext (Anthropic Messages, Bedrock InvokeModel and Converse, streamed and not)
+- Bedrock InvokeModel replays a recorded thinking `signature` and `redacted_thinking` blocks, streamed and not; it sent an empty signature and no redacted blocks
+
+### Changed
+
+- `aimock-pytest` 0.7.18 defaults to `@copilotkit/aimock` 1.51.5
+
 ## [1.51.4] - 2026-12-12
 
 ### Fixed
