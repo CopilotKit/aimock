@@ -649,7 +649,8 @@ describe("POST /v1/chat/completions (non-streaming)", () => {
       recordedTimings: { ttftMs: 60, interChunkDelaysMs: [], totalDurationMs: 60 },
       nonStreamingTiming: true,
     };
-    instance = await createServer([fixture]);
+    // Recorded timings replay only when replaySpeed is set.
+    instance = await createServer([fixture], { replaySpeed: 1 });
 
     const started = Date.now();
     const res = await post(`${instance.url}/v1/chat/completions`, {

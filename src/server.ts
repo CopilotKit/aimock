@@ -35,6 +35,8 @@ import {
 } from "./misbehavior.js";
 import { Journal } from "./journal.js";
 import { copyStaleFixtureMark } from "./request-hash.js";
+import { composeRequestTransform } from "./normalize.js";
+import { GEMINI_OPENAI_PREFIX } from "./provider-auth.js";
 import { matchFixtureDiagnostic, recordMatchOptions, type MatchOptions } from "./router.js";
 import {
   validateFixtures,
@@ -144,6 +146,7 @@ import {
   renderOllamaTags,
 } from "./response/catalog/render.js";
 import { renderError } from "./response/errors.js";
+import { handleCatalogRecordReplay } from "./catalog-recorder.js";
 import {
   isOpenRouterPath,
   buildOpenRouterCandidates,
@@ -387,7 +390,7 @@ import {
   matchRouteDefinition,
 } from "./route-registry.js";
 import { createMetricsRegistry, normalizePathLabel, DESTROYED_STATUS_LABEL } from "./metrics.js";
-import { proxyAndRecord } from "./recorder.js";
+import { assertRecordMatchOn, proxyAndRecord } from "./recorder.js";
 import {
   resolveInboundAuth,
   markAuthenticatedRequest,
@@ -3253,10 +3256,32 @@ async function startServer(
         : parsed.config;
   }
 
+  // The normalisation rules and the caller's requestTransform, composed once
+  // per (rules, transform) pair: an invalid rule fails here, at start.
+  let composedTransform = {
+    rules: serverOptions.normalize,
+    transform: serverOptions.requestTransform,
+    composed: composeRequestTransform(serverOptions.normalize, serverOptions.requestTransform),
+  };
+  const effectiveRequestTransform = () => {
+    if (
+      composedTransform.rules !== serverOptions.normalize ||
+      composedTransform.transform !== serverOptions.requestTransform
+    ) {
+      composedTransform = {
+        rules: serverOptions.normalize,
+        transform: serverOptions.requestTransform,
+        composed: composeRequestTransform(serverOptions.normalize, serverOptions.requestTransform),
+      };
+    }
+    return composedTransform.composed;
+  };
+
   const defaults = {
     latency: serverOptions.latency ?? 0,
     chunkSize: Math.max(1, serverOptions.chunkSize ?? DEFAULT_CHUNK_SIZE),
-    replaySpeed: serverOptions.replaySpeed ?? 1.0,
+    // Left undefined unless set: recorded timings replay at once without one.
+    replaySpeed: serverOptions.replaySpeed,
     logger,
     chaosByTestId,
     misbehavior: misbehaviorEnabled ? misbehavior : undefined,
@@ -3309,7 +3334,7 @@ async function startServer(
       return validResponsesTools(mode) ? mode : undefined;
     },
     get requestTransform() {
-      return serverOptions.requestTransform;
+      return effectiveRequestTransform();
     },
     get falQueue() {
       return serverOptions.falQueue;
@@ -3386,6 +3411,11 @@ async function startServer(
       );
     }
   }
+
+  // Reject an unknown record.matchOn (for example from a config file): a typo
+  // such as "Request" would otherwise record last-message fixtures silently,
+  // and the collision it was meant to prevent would only show at replay.
+  if (options?.record) assertRecordMatchOn(options.record);
 
   // Reject a BytePlus upstream base that already carries Ark's `/api/v3`
   // prefix. `record.providers.byteplus` is an ORIGIN: the video handlers pass
@@ -3791,7 +3821,7 @@ async function startServer(
     if (handler.setLogger) handler.setLogger(logger);
     // B11/R12: only aimock's own MCPMock takes the replay speed; a custom
     // Mountable is never called (1.44.0 had no such hook).
-    if (handler instanceof MCPMock) handler.setReplaySpeed(defaults.replaySpeed);
+    if (handler instanceof MCPMock) handler.setReplaySpeed(defaults.replaySpeed ?? 1);
   }
 
   // Set initial fixtures-loaded gauge
@@ -3937,6 +3967,14 @@ async function startServer(
     // the user who asked for it.
     const isBytePlusArk =
       defaults.record?.providers.byteplus !== undefined && originalPathname.startsWith("/api/v3/");
+    // Gemini's OpenAI-compatible endpoint (base URL
+    // https://generativelanguage.googleapis.com/v1beta/openai/, Bearer auth),
+    // gated the same way: with a gemini upstream configured, a request under
+    // /v1beta/openai/ records against Gemini, so one aimock can record OpenAI
+    // and Gemini side by side. Without one it stays an OpenAI request.
+    const isGeminiOpenAI =
+      defaults.record?.providers.gemini !== undefined &&
+      originalPathname.startsWith(GEMINI_OPENAI_PREFIX);
 
     // The control API and the journal route are local-only by default: refuse
     // a non-loopback Origin or Host (preflights included) before any other
@@ -4062,6 +4100,30 @@ async function startServer(
         const subPath = pathname.slice(mountPath.length) || "/";
         const handled = await handler.handleRequest(req, res, subPath);
         if (handled) return;
+      }
+    }
+
+    // Catalog GETs (model listings, model details, key checks): a recorded
+    // `catalog` fixture answers; record mode forwards and records the
+    // provider's real answer. Otherwise the routes below synthesize as before.
+    if (req.method === "GET") {
+      try {
+        if (
+          await handleCatalogRecordReplay(
+            req,
+            res,
+            normalizeCompatPath(pathname),
+            fixtures,
+            journal,
+            defaults,
+            setCorsHeaders,
+          )
+        ) {
+          return;
+        }
+      } catch (err: unknown) {
+        routeError(req, res, err, pathname);
+        return;
       }
     }
 
@@ -4343,7 +4405,9 @@ async function startServer(
       return;
     }
 
-    // Catalog GETs are synthesized in every mode, without journal or egress.
+    // Catalog GETs with no recording, outside record mode (or strict): synthesized,
+    // without journal or egress. Recorded and record-mode ones are answered by
+    // handleCatalogRecordReplay above.
     const modelDetailMatch = pathname.match(MODELS_DETAIL_RE);
     const geminiModelDetailMatch = pathname.match(GEMINI_MODEL_DETAIL_RE);
     if (
@@ -4978,7 +5042,11 @@ async function startServer(
     if (pathname === EMBEDDINGS_PATH && req.method === "POST") {
       try {
         const deploymentId = azureDeploymentId;
-        const embeddingsProvider: RecordProviderKey = azureDeploymentId ? "azure" : "openai";
+        const embeddingsProvider: RecordProviderKey = azureDeploymentId
+          ? "azure"
+          : isGeminiOpenAI
+            ? "gemini"
+            : "openai";
         let raw = await readBody(req);
         // Azure deployments may omit model from body — use deployment ID as fallback
         if (deploymentId) {
@@ -5030,7 +5098,7 @@ async function startServer(
           setCorsHeaders,
           "openai",
           undefined,
-          isBytePlusArk ? "byteplus" : undefined,
+          isBytePlusArk ? "byteplus" : isGeminiOpenAI ? "gemini" : undefined,
         );
       } catch (err: unknown) {
         routeError(req, res, err, pathname);
@@ -5911,7 +5979,9 @@ async function startServer(
         ? "openrouter"
         : isBytePlusArk
           ? "byteplus"
-          : "openai";
+          : isGeminiOpenAI
+            ? "gemini"
+            : "openai";
     try {
       await handleCompletions(
         req,

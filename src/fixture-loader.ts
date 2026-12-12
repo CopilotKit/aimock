@@ -42,6 +42,7 @@ import { Message, build, fixed, jsonText, msg, quote, within } from "./message-t
 import { MCP_FAKES_ECHO_LIMIT } from "./constants.js";
 import { getUsageFieldDefinition } from "./response/usage/fields.js";
 import { validateHold } from "./response/hold.js";
+import { catalogFixtureIssues } from "./catalog-fixture.js";
 import {
   copyFixtureMisbehaviorPosition,
   parseMisbehavior,
@@ -173,7 +174,11 @@ export function entryToFixture(
       ...(entry.match.hasToolResult !== undefined && {
         hasToolResult: entry.match.hasToolResult,
       }),
+      ...(entry.match.requestHash !== undefined && { requestHash: entry.match.requestHash }),
       ...(entry.match.context !== undefined && { context: entry.match.context }),
+      ...(entry.match.catalogRequest !== undefined && {
+        catalogRequest: entry.match.catalogRequest,
+      }),
     },
     response:
       entry.match.endpoint === "openai-live"
@@ -1211,6 +1216,7 @@ export const HOLD_ENDPOINT_STREAMS = {
   "byteplus-tts": false,
   "fal-audio": false,
   fal: false,
+  catalog: false,
 } as const satisfies Record<NonNullable<FixtureMatch["endpoint"]>, boolean>;
 
 /**
@@ -1882,6 +1888,15 @@ export function validateFixtures(
         message: `match.hasToolResult must be a boolean, got ${typeof f.match.hasToolResult}`,
       });
     }
+    if (f.match.requestHash !== undefined) {
+      if (typeof f.match.requestHash !== "string" || f.match.requestHash.length === 0) {
+        results.push({
+          severity: "error",
+          fixtureIndex: i,
+          message: "match.requestHash must be a non-empty string",
+        });
+      }
+    }
     if (f.match.toolResultContains !== undefined) {
       if (typeof f.match.toolResultContains !== "string") {
         results.push({
@@ -1984,6 +1999,9 @@ export function validateFixtures(
         message: `match.context must be a string, got ${typeof f.match.context}`,
       });
     }
+    for (const message of catalogFixtureIssues(f)) {
+      results.push({ severity: "error", fixtureIndex: i, message });
+    }
 
     // --- Warning checks ---
 
@@ -2029,6 +2047,7 @@ export function validateFixtures(
               // Appended only when set, so every key without it is unchanged.
               ...(m.toolNamespace !== undefined ? [`toolNamespace=${m.toolNamespace}`] : []),
               ...(m.embeddingRequest !== undefined ? [JSON.stringify(m.embeddingRequest)] : []),
+              ...(m.requestHash !== undefined ? [`requestHash=${m.requestHash}`] : []),
             ]
               .map((v) => (v === undefined ? "" : String(v)))
               .join("|");
@@ -2068,7 +2087,8 @@ export function validateFixtures(
       match.predicate !== undefined ||
       match.turnIndex !== undefined ||
       match.sequenceIndex !== undefined ||
-      match.hasToolResult !== undefined;
+      match.hasToolResult !== undefined ||
+      match.requestHash !== undefined;
 
     if (!hasDiscriminator && i < fixtures.length - 1) {
       const ref: ValidationRef = {

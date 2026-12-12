@@ -266,6 +266,18 @@ agui.<span class="fn">enableRecording</span>({
           still relayed to the client in full; only the fixture is skipped, so an empty tape can
           never replay as a silently empty agent turn.
         </p>
+        <p>
+          The client gets the agent's own status and content type, success and error alike: a
+          <code>429</code> from the agent stays a <code>429</code> with the agent's body. aimock
+          answers with its own <code>502</code> only when it cannot reach the agent. An agent's
+          error (<code>4xx</code> or <code>5xx</code>) is saved as a fixture with an
+          <code>error</code> field, <code>{ "status", "body", "contentType" }</code>, which
+          <code>AGUIMock</code> answers with instead of an event stream. The error is not answered
+          from memory: the same run sent again goes to the agent and is recorded after it, and each
+          recorded error gets the next <code>match.sequenceIndex</code>, so replay answers the
+          errors once each, in recorded order, before the answer that followed them. See
+          <a href="/record-replay#provider-errors">Provider Errors</a>.
+        </p>
 
         <h2>CLI Usage</h2>
         <div class="code-block">

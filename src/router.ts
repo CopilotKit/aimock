@@ -1,7 +1,12 @@
 import { claimOneShotError, isOneShotError } from "./fixture-loader.js";
 import { isDeepStrictEqual } from "node:util";
 import { getEmbeddingRequest } from "./embedding-request.js";
-import { noteStaleFixture } from "./request-hash.js";
+import {
+  computeRequestHash,
+  describeRequestHashDifference,
+  noteStaleFixture,
+} from "./request-hash.js";
+import { isHeldRecordedError } from "./recorded-errors.js";
 import type {
   ChatCompletionRequest,
   ChatMessage,
@@ -358,9 +363,18 @@ export function matchFixtureDiagnostic(
   // Raw fixtures whose content matched but whose `raw.wire` is not this
   // request's wire, kept only for the miss warning below.
   const rawWireMisses: { fixture: Fixture; wire: unknown }[] = [];
+  // Fixtures that matched in every way except `match.requestHash`, kept only
+  // for the miss warning below. `effectiveHash` is computed on first need
+  // (null = not yet; undefined = the request cannot be hashed).
+  const hashMisses: Fixture[] = [];
+  let effectiveHash: string | undefined | null = null;
 
   for (const fixture of fixtures) {
     const { match } = fixture;
+
+    // A provider error recorded while recording is on never answers: the same
+    // request sent again goes to the provider (see recorded-errors.ts).
+    if (isHeldRecordedError(fixture)) continue;
 
     // Recorded embeddings retain the operation and exact wire inputs so a
     // changed batch or width cannot reuse another operation's response.
@@ -659,6 +673,18 @@ export function matchFixtureDiagnostic(
       if (currentTurnHasToolResult(effective.messages) !== match.hasToolResult) continue;
     }
 
+    // requestHash — whole-request match (recorded with `record.matchOn:
+    // "request"`). Hashed once per call, after `requestTransform`, exactly as
+    // the recorder hashed it. Checked after every other content predicate so a
+    // fixture that fails ONLY here can be named in the miss warning below.
+    if (match.requestHash !== undefined) {
+      if (effectiveHash === null) effectiveHash = computeRequestHash(effective, options?.logger);
+      if (effectiveHash !== match.requestHash) {
+        hashMisses.push(fixture);
+        continue;
+      }
+    }
+
     // A raw fixture for another wire is skipped here, after its content
     // matched and before the sequence/turn gates (it is not a count skip).
     if (rawWire !== undefined && rawWire.wire !== options?.wire) {
@@ -721,6 +747,20 @@ export function matchFixtureDiagnostic(
           `raw fixture not served: ${describeMatch(miss.fixture.match, fixtures.indexOf(miss.fixture))} ` +
             `matched the request except its wire (${fixtureWire}, ${requestWire})`,
         );
+      }
+      // Near-miss: a whole-request fixture matched in every other way, so the
+      // conversation itself changed since the recording. Not while recording,
+      // where a miss is expected: it proxies and records the new conversation.
+      if (!options.strictTurnIndex) {
+        for (const miss of hashMisses) {
+          options.logger.warn(
+            `fixture not served: ${describeMatch(miss.match, fixtures.indexOf(miss))} matched ` +
+              `the request except its whole-request hash (match.requestHash ${miss.match.requestHash}, ` +
+              `this request ${effectiveHash ?? "unhashable"}); differs in: ` +
+              `${describeRequestHashDifference(miss, req)}. Normalize changing content with ` +
+              `requestTransform or re-record`,
+          );
+        }
       }
     }
     return { fixture: null, skippedBySequenceOrTurn };

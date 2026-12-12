@@ -228,6 +228,16 @@
               </td>
             </tr>
             <tr>
+              <td>requestHash</td>
+              <td>string</td>
+              <td>
+                Hash of the whole request (every message, system prompt, tools and settings, taken
+                after <code>requestTransform</code>); the request must hash the same. Written by the
+                recorder with <code>matchOn: "request"</code>, not usually by hand. See
+                <a href="/record-replay#whole-request-matching">Whole-Request Matching</a>
+              </td>
+            </tr>
+            <tr>
               <td>endpoint</td>
               <td>string</td>
               <td>
@@ -340,14 +350,15 @@
             <code>systemMessage</code>, <code>inputText</code>, <code>toolCallId</code>,
             <code>toolResultContains</code>, <code>toolName</code>, <code>toolNamespace</code>,
             <code>model</code>, <code>responseFormat</code>, <code>endpoint</code>,
-            <code>context</code>, <code>sequenceIndex</code>, <code>turnIndex</code>, and
-            <code>hasToolResult</code> &mdash; so two fixtures that differ on any one of them do not
-            trigger the warning. A <code>predicate</code> is a function that cannot be compared for
-            equivalence, so any fixture carrying one is keyed by its own identity: it is treated as
-            unconditionally distinct and never reported as a duplicate (and two fixtures with
-            distinct predicates are likewise treated as distinct). Only fixtures with no
-            differentiator at all will truly shadow on match &mdash; that's the case where the
-            second is never reached because the first wins. That is the case worth investigating.
+            <code>context</code>, <code>sequenceIndex</code>, <code>turnIndex</code>,
+            <code>hasToolResult</code>, and <code>requestHash</code> &mdash; so two fixtures that
+            differ on any one of them do not trigger the warning. A <code>predicate</code> is a
+            function that cannot be compared for equivalence, so any fixture carrying one is keyed
+            by its own identity: it is treated as unconditionally distinct and never reported as a
+            duplicate (and two fixtures with distinct predicates are likewise treated as distinct).
+            Only fixtures with no differentiator at all will truly shadow on match &mdash; that's
+            the case where the second is never reached because the first wins. That is the case
+            worth investigating.
           </li>
           <li>
             <strong>Catch-all not last</strong> &mdash; a fixture with an empty <code>match</code>
@@ -961,11 +972,13 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 served as supplied: <code>input_tokens_details</code> and
                 <code>output_tokens_details</code> on the Responses API,
                 <code>prompt_tokens_details</code> and <code>completion_tokens_details</code> on
-                Chat Completions. Claude Messages and Bedrock Claude invoke also accept
-                <code>cache_read_input_tokens</code>, <code>cache_creation_input_tokens</code> and a
-                <code>cache_creation</code> object (see
-                <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token counts
-                are auto-computed from content length
+                Chat Completions. The Responses API always carries both breakdowns, as OpenAI's
+                does: a fixture without them is served <code>cached_tokens</code>,
+                <code>cache_write_tokens</code> and <code>reasoning_tokens</code> at 0. Claude
+                Messages and Bedrock Claude invoke also accept <code>cache_read_input_tokens</code>,
+                <code>cache_creation_input_tokens</code> and a <code>cache_creation</code> object
+                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token
+                counts are auto-computed from content length
               </td>
             </tr>
             <tr>

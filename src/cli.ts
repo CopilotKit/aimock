@@ -32,10 +32,18 @@ import {
   normalizeChaosSeed,
 } from "./chaos-random.js";
 import { parseStrictIntegerText } from "./helpers.js";
+import { parseNormalizeFlag, type NormalizeRule } from "./normalize.js";
 import { resolveFixturesValue } from "./fixtures-remote.js";
 import { readProviderKeysFromEnv } from "./provider-auth.js";
 import { resolveInboundAuth, selectInboundAuthSource } from "./api-key-auth.js";
-import type { Fixture, ChaosConfig, RecordConfig, McpFakeSource, Mountable } from "./types.js";
+import type {
+  Fixture,
+  ChaosConfig,
+  RecordConfig,
+  RecordMatchOn,
+  McpFakeSource,
+  Mountable,
+} from "./types.js";
 
 const HELP = `
 Usage: aimock [options]
@@ -62,8 +70,14 @@ Options:
                             env AIMOCK_ALLOWED_HOSTS). Always accepted: localhost, *.localhost,
                             IP literals, single-label names (aimock), *.internal, *.local, *.svc,
                             *.svc.cluster.local, the --host value and the machine host name
+      --normalize <regex>   Remove what matches <regex> (or /regex/flags) from message text before
+                            matching and recording, e.g. a date note that changes every hour
+                            (repeatable; the request sent upstream is unchanged)
       --record              Record mode: proxy unmatched requests and save fixtures
       --record-full-model-version  Record exact model version without date stripping (default: false)
+      --record-match-on <mode>  What a recorded chat fixture matches on: lastMessage (default; last user
+                            message, model, turn) or request (also a hash of the whole request: every
+                            message, system prompt, tools, settings, taken after requestTransform)
       --proxy-only          Proxy mode: forward unmatched requests without saving
       --strict              Strict mode: fail on unmatched requests (overridable per-request via X-AIMock-Strict header)
       --strict-tool-arguments  Reject fixture tool calls with invalid JSON arguments instead of serving {} (default: false)
@@ -96,7 +110,8 @@ Options:
       --agui-proxy-only          AG-UI proxy mode: forward without saving
       --mcp-record <mount>=<url>   Record an upstream MCP server into mcpFakes (repeatable)
       --mcp-proxy-only <mount>=<url>  Proxy an upstream MCP server without saving
-      --replay-speed <n>    Replay speed multiplier (default: 1.0, 2.0 = 2x faster)
+      --replay-speed <n>    Replay recorded timings at this speed (1 = as recorded, 2 = 2x faster;
+                            default: recorded answers replay at once)
       --chaos-drop <rate>   Probability (0-1) of dropping requests with 500
       --chaos-malformed <rate>  Probability (0-1) of returning malformed JSON
       --chaos-disconnect <rate> Probability (0-1) of destroying connection
@@ -122,8 +137,10 @@ const { values } = parseArgs({
     metrics: { type: "boolean", default: false },
     "allow-cross-origin": { type: "boolean", default: false },
     "allowed-hosts": { type: "string", multiple: true },
+    normalize: { type: "string", multiple: true },
     record: { type: "boolean", default: false },
     "record-full-model-version": { type: "boolean", default: false },
+    "record-match-on": { type: "string" },
     "proxy-only": { type: "boolean", default: false },
     strict: { type: "boolean", default: false },
     "strict-tool-arguments": { type: "boolean", default: false },
@@ -149,7 +166,7 @@ const { values } = parseArgs({
     "agui-proxy-only": { type: "boolean", default: false },
     "mcp-record": { type: "string", multiple: true },
     "mcp-proxy-only": { type: "string", multiple: true },
-    "replay-speed": { type: "string", default: "1.0" },
+    "replay-speed": { type: "string" },
     "chaos-drop": { type: "string" },
     "chaos-malformed": { type: "string" },
     "chaos-disconnect": { type: "string" },
@@ -220,8 +237,10 @@ if (Number.isNaN(chunkSize) || chunkSize < 1) {
   process.exit(1);
 }
 
-const replaySpeed = Number(values["replay-speed"]);
-if (Number.isNaN(replaySpeed) || replaySpeed <= 0) {
+// Absent: recorded timings replay at once (set it to replay them, 1 = as recorded).
+const replaySpeed =
+  values["replay-speed"] === undefined ? undefined : Number(values["replay-speed"]);
+if (replaySpeed !== undefined && (!Number.isFinite(replaySpeed) || replaySpeed <= 0)) {
   console.error("--replay-speed must be a positive number");
   process.exit(1);
 }
@@ -239,6 +258,19 @@ if (
 }
 const responsesTools: ResponsesToolsMode | undefined = responsesToolsFlag;
 
+const recordMatchOnFlag = values["record-match-on"];
+if (
+  recordMatchOnFlag !== undefined &&
+  recordMatchOnFlag !== "lastMessage" &&
+  recordMatchOnFlag !== "request"
+) {
+  console.error(
+    `Invalid --record-match-on: ${recordMatchOnFlag} (expected "lastMessage" or "request")`,
+  );
+  process.exit(1);
+}
+const recordMatchOn: RecordMatchOn | undefined = recordMatchOnFlag;
+
 const parsedPolicy = parsePolicyFlags(values.policy ?? []);
 if (!parsedPolicy.ok) {
   console.error(`${parsedPolicy.error}\n\n${HELP}`);
@@ -252,6 +284,15 @@ const allowedHosts = (values["allowed-hosts"] ?? [])
   .flatMap((list) => list.split(","))
   .map((entry) => entry.trim())
   .filter((entry) => entry !== "");
+
+// --normalize is repeatable; an invalid regular expression stops startup.
+let normalize: NormalizeRule[];
+try {
+  normalize = (values.normalize ?? []).map(parseNormalizeFlag);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
 
 const journalMax = Number(values["journal-max"]);
 if (Number.isNaN(journalMax) || !Number.isInteger(journalMax) || journalMax < 0) {
@@ -442,6 +483,7 @@ if (values.record || values["proxy-only"]) {
     fixturePath: recordBaseIsUrl ? undefined : resolve(recordBase, "recorded"),
     proxyOnly: values["proxy-only"],
     recordFullModelVersion: values["record-full-model-version"],
+    ...(recordMatchOn !== undefined && { matchOn: recordMatchOn }),
     upstreamTimeoutMs,
     bodyTimeoutMs,
     maxProxyBufferBytes,
@@ -480,6 +522,9 @@ if (values.record || values["proxy-only"]) {
     logger.warn(
       "--upstream-timeout-ms/--body-timeout-ms/--max-proxy-buffer-bytes/--max-proxy-buffer-frames only apply to --record/--proxy-only upstream proxying — ignored without one of those flags.",
     );
+  }
+  if (recordMatchOn !== undefined) {
+    logger.warn("--record-match-on only applies to --record — ignored without it.");
   }
 }
 
@@ -803,6 +848,7 @@ async function main() {
       // Added to AIMOCK_ALLOWED_HOSTS; the server validates each name.
       ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
       record,
+      ...(normalize.length > 0 ? { normalize } : {}),
       strict: values.strict,
       policy,
       strictToolArguments: values["strict-tool-arguments"],

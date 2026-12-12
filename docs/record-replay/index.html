@@ -62,19 +62,104 @@
           <li>
             <strong>On miss:</strong> the request is forwarded to the configured upstream provider
           </li>
-          <li>The upstream response is relayed back to the client immediately</li>
+          <li>
+            The upstream response is relayed back to the client immediately, with the provider's own
+            status, body and content type
+          </li>
           <li>
             The response is collapsed (if streaming) and saved as a fixture to disk and memory
           </li>
-          <li>Subsequent identical requests match the newly recorded fixture</li>
+          <li>
+            Subsequent identical requests match the newly recorded fixture (a provider error is the
+            exception: see <a href="#provider-errors">Provider Errors</a>)
+          </li>
         </ol>
 
         <h2 id="catalog-and-count-routes">Catalog and Count Routes</h2>
         <p>
-          Native model catalogs and token-count routes always answer locally, including in record
-          and proxy-only modes. They never contact upstream providers or save recordings. Catalog
-          GETs do not create journal entries. Count POSTs create entries with
-          <code>source: "internal"</code> and <code>fixture: null</code>.
+          Catalog GETs are model listings, model details and key checks: <code>/v1/models</code> and
+          <code>/v1/models/{id}</code> (OpenAI, or Anthropic when the request carries
+          <code>anthropic-version</code> or only <code>x-api-key</code>),
+          <code>/v1beta/models</code> and <code>/v1beta/models/{id}</code> (Gemini),
+          <code>/api/v1/models</code>, <code>/api/v1/key</code>, <code>/api/v1/credits</code> and
+          <code>/api/v1/videos/models</code> (OpenRouter), and <code>/api/tags</code> (Ollama). They
+          are recorded and replayed like any other request:
+        </p>
+        <ol>
+          <li>
+            A recorded <code>catalog</code> fixture for the request answers with its recorded status
+            and body, in every mode, strict included.
+          </li>
+          <li>
+            In record mode (and proxy-only mode), when an upstream is configured for the provider
+            and the request is not strict, the GET goes to the provider with your credential, or
+            with <a href="#own-provider-keys">aimock&rsquo;s own key</a> in place of a placeholder.
+            Your client gets the provider&rsquo;s answer as it is: the real model list, or the real
+            401 for a wrong key, with the provider&rsquo;s status and content type. Record mode
+            saves it as a <code>catalog</code> fixture in the provider&rsquo;s file, under the
+            request&rsquo;s <a href="#snapshot-style-recording">test id</a>.
+          </li>
+          <li>
+            Otherwise aimock answers from its fixtures as before: the catalog lists the models your
+            fixtures name. Such answers create no journal entry.
+          </li>
+        </ol>
+        <div class="code-block">
+          <div class="code-block-header">
+            A recorded wrong-key check (fixtures/recorded/models--wrong-key/anthropic.json)
+            <span class="lang-tag">json</span>
+          </div>
+          <pre><code>{
+  <span class="str">"fixtures"</span>: [
+    {
+      <span class="str">"match"</span>: {
+        <span class="str">"endpoint"</span>: <span class="str">"catalog"</span>,
+        <span class="str">"catalogRequest"</span>: {
+          <span class="str">"provider"</span>: <span class="str">"anthropic"</span>,
+          <span class="str">"method"</span>: <span class="str">"GET"</span>,
+          <span class="str">"path"</span>: <span class="str">"/v1/models"</span>,
+          <span class="str">"query"</span>: <span class="str">"limit=1"</span>,
+          <span class="str">"testId"</span>: <span class="str">"models > wrong key"</span>
+        },
+        <span class="str">"sequenceIndex"</span>: 0
+      },
+      <span class="str">"response"</span>: {
+        <span class="str">"json"</span>: {
+          <span class="str">"type"</span>: <span class="str">"error"</span>,
+          <span class="str">"error"</span>: { <span class="str">"type"</span>: <span class="str">"authentication_error"</span>, <span class="str">"message"</span>: <span class="str">"invalid x-api-key"</span> }
+        },
+        <span class="str">"status"</span>: 401
+      }
+    }
+  ]
+}</code></pre>
+        </div>
+        <p>
+          <code>catalogRequest</code> holds <code>provider</code> (<code>openai</code>,
+          <code>anthropic</code>, <code>gemini</code>, <code>openrouter</code> or
+          <code>ollama</code>), <code>method</code> (only <code>GET</code>, the default),
+          <code>path</code> without the query, <code>query</code> and <code>testId</code>. The query
+          is compared in any order and never includes <code>key</code> (Gemini&rsquo;s API key) or
+          <code>testId</code>. Without <code>testId</code> the fixture answers every test. A fixture
+          may also set <code>match.context</code>. The response is
+          <code>{ "json", "status" }</code> (status 200 when omitted) and is served as
+          <code>application/json</code>. Fixtures are checked when loaded: a catalog fixture without
+          a valid <code>catalogRequest</code> or a <code>json</code> response is an error. The first
+          matching fixture answers every repeat of the request, except a recorded error: like
+          <a href="#provider-errors">a recorded chat error</a>, it carries the next
+          <code>match.sequenceIndex</code>, a retry while recording reaches the provider, and replay
+          answers the error once, in order, then what the provider answered next.
+        </p>
+        <p>
+          No header and no <code>key</code> query value is saved. A credential the provider echoes
+          in its answer is saved as <code>[REDACTED]</code>. An answer that is not JSON is passed on
+          but not saved, with an <code>X-AIMock-Record-Error</code> header. When the provider cannot
+          be reached, the client gets a 502 <code>proxy_error</code>, as for any recorded request.
+        </p>
+        <p>
+          Token-count routes always answer locally, including in record and proxy-only modes. Count
+          POSTs create journal entries with <code>source: "internal"</code> and
+          <code>fixture: null</code>.
         </p>
         <p>
           Count routes estimate the translated request, including system text and converted tools.
@@ -205,6 +290,14 @@
             <tr>
               <td><code>--record</code></td>
               <td>Enable record mode (proxy, save, and cache on miss)</td>
+            </tr>
+            <tr>
+              <td><code>--record-match-on &lt;mode&gt;</code></td>
+              <td>
+                What a recorded chat fixture matches on: <code>lastMessage</code> (default) or
+                <code>request</code> (the whole request). See
+                <a href="#whole-request-matching">Whole-Request Matching</a>
+              </td>
             </tr>
             <tr>
               <td><code>--proxy-only</code></td>
@@ -740,6 +833,63 @@ try {
           <code>mock.reset()</code> closes active sessions and clears fixtures.
         </p>
 
+        <h2 id="provider-errors">Provider Errors</h2>
+        <p>
+          While recording, your client gets exactly what the provider answered: its status, its body
+          and its content type. A <code>201</code> stays <code>201</code>, a <code>429</code> stays
+          <code>429</code> with the provider's own error body. aimock answers with its own
+          <code>502</code> only when the failure is aimock's: the provider can't be reached, the
+          upstream URL is invalid, the answer is over the proxy's size ceiling, or no credential is
+          configured.
+        </p>
+        <p>
+          A provider error on a chat wire (OpenAI Chat Completions and Responses, Claude Messages,
+          Gemini, Bedrock, Cohere, Ollama) is saved as a
+          <a href="/raw-passthrough">raw fixture</a>, so replay sends the provider's own error body,
+          including fields such as Claude's <code>request_id</code> and Gemini's
+          <code>status</code>. A streaming request the provider refused with a JSON error replays as
+          that JSON error. Other endpoints save the error as an <code>error</code> fixture with the
+          provider's status.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            A recorded Claude rate limit <span class="lang-tag">json</span>
+          </div>
+          <pre><code>{
+  <span class="key">"match"</span>: { <span class="key">"userMessage"</span>: <span class="str">"hello"</span>, <span class="key">"model"</span>: <span class="str">"claude-sonnet-4-5"</span>, <span class="key">"sequenceIndex"</span>: <span class="num">0</span> },
+  <span class="key">"response"</span>: {
+    <span class="key">"raw"</span>: {
+      <span class="key">"wire"</span>: <span class="str">"anthropic"</span>,
+      <span class="key">"status"</span>: <span class="num">429</span>,
+      <span class="key">"json"</span>: {
+        <span class="key">"type"</span>: <span class="str">"error"</span>,
+        <span class="key">"error"</span>: { <span class="key">"type"</span>: <span class="str">"rate_limit_error"</span>, <span class="key">"message"</span>: <span class="str">"..."</span> },
+        <span class="key">"request_id"</span>: <span class="str">"req_..."</span>
+      }
+    }
+  }
+}</code></pre>
+        </div>
+        <p>
+          A provider error is never answered from memory. When your client sends the same request
+          again (an SDK retry, say), it goes to the provider and the new answer is recorded after
+          the error. Each recorded error gets the next <code>match.sequenceIndex</code>, so replay
+          plays the errors once each, in the order they were recorded, and then the answer that
+          followed them, which keeps answering repeats as any recorded success does. This is how
+          VCR-style recorders replay a recording: each recorded interaction once, in order. A
+          recorded error is kept in the server's fixture list but skipped while recording is on;
+          once <code>disableRecording()</code> is called, the same process replays it like a fixture
+          loaded from disk. The same holds on every recorded route: embeddings, images, audio,
+          <a href="#catalog-and-count-routes">catalog GETs</a>, and a video job (Veo, Grok,
+          OpenRouter, BytePlus) that ended failed.
+        </p>
+        <p>
+          The <a href="/agui-mock">AG-UI recorder</a> does the same: the agent's error reaches the
+          client as the agent sent it, and is saved as a fixture with an <code>error</code> field
+          (<code>{ "status", "body", "contentType" }</code>) and a <code>match.sequenceIndex</code>.
+          <code>AGUIMock</code> replays it with that status and body.
+        </p>
+
         <h2>Stream Collapsing</h2>
         <p>
           When the upstream provider returns a streaming response, aimock collapses it into a
@@ -797,6 +947,27 @@ try {
           <a href="/fixtures#ordered-blocks"><code>blocks</code></a> array. See
           <a href="#recording-block-order">Recording Block Order</a> and
           <a href="#recording-usage">Recording Token Usage &amp; Cost</a> below.
+        </p>
+        <p>
+          A tool call's <code>arguments</code> string is saved exactly as the provider wrote it,
+          spacing included (<code>{"sheet": "CRM"}</code> stays <code>{"sheet": "CRM"}</code>).
+          Every wire that carries arguments as a string replays that same string: OpenAI Chat
+          Completions and Responses, Anthropic and Bedrock <code>input_json_delta</code>, Bedrock
+          Converse stream, Cohere, and Gemini Interactions. An app that quotes the arguments into
+          its next request therefore sends the same bytes on replay as it did while recording, so
+          the next recorded turn still matches. Wires that carry arguments as an object (Anthropic
+          non-streaming <code>input</code>, Gemini <code>args</code>, Ollama, Bedrock Converse
+          non-streaming) serve the parsed object, as the provider does.
+        </p>
+
+        <h3 id="recording-generated-pictures">Generated pictures</h3>
+        <p>
+          A picture the model generates is kept as the fixture's <code>files</code>: Gemini
+          <code>inlineData</code> image parts (JSON and streamed) and OpenAI Responses
+          <code>image_generation_call</code> results (JSON and streamed). On replay they come back
+          as the same parts and items, before the answer's text. Request and answer bodies are
+          forwarded byte for byte while recording, so an uploaded picture (an image edit) or audio
+          file reaches the provider exactly as the client sent it.
         </p>
 
         <h2 id="recording-block-order">Recording Block Order</h2>
@@ -885,8 +1056,9 @@ try {
           <code>cache_write_tokens</code> and its nested <code>cache_write_tokens_details</code>)
           and <code>output_tokens_details</code> (<code>reasoning_tokens</code>); on Chat
           Completions <code>prompt_tokens_details</code> and <code>completion_tokens_details</code>.
-          A test can check how much of a recorded run's input the provider read from its cache. A
-          fixture without a breakdown replays without one.
+          A test can check how much of a recorded run's input the provider read from its cache. On
+          Chat Completions a fixture without a breakdown replays without one; the Responses API
+          always carries both, as OpenAI's does, with zeros when the fixture gives none.
         </p>
         <p>
           <strong>Record with usage enabled to get cost.</strong> If the recorded request did not
@@ -946,6 +1118,16 @@ try {
           the match criteria (derived from the last user message) and the response content — plus,
           when applicable, a <code>metadata</code> block (drift-detection hashes, below) and a
           <code>recordedTimings</code> block (streaming frame timings) — never the request headers.
+        </p>
+
+        <h3 id="replay-timing">Replay timing</h3>
+        <p>
+          A recorded answer replays at once by default, the way other HTTP recorders replay their
+          recordings. Its <code>recordedTimings</code> pace a replay only when you set a replay
+          speed: <code>--replay-speed 1</code> (or <code>replaySpeed: 1</code> on the server, in the
+          config file or on the fixture) replays the provider's recorded time to first token and
+          gaps between chunks, and <code>2</code> replays them twice as fast. Delays you write
+          yourself, <code>latency</code> and <code>streamingProfile</code>, apply either way.
         </p>
 
         <h2 id="own-provider-keys">aimock-Owned Upstream Keys</h2>
@@ -1122,6 +1304,28 @@ try {
           empty messages), the fixture is saved to disk with a warning but not registered in memory.
         </p>
 
+        <h2 id="gemini-openai-compatible">Recording Gemini's OpenAI-Compatible Endpoint</h2>
+        <p>
+          An app can reach Gemini through an OpenAI client, at
+          <code>https://generativelanguage.googleapis.com/v1beta/openai/</code>. Point that client
+          at <code>&lt;aimock&gt;/v1beta/openai/</code> and configure a Gemini upstream (base URL
+          <code>https://generativelanguage.googleapis.com</code>, no path): chat completions,
+          embeddings and image generations under <code>/v1beta/openai/</code> then record against
+          Gemini, while the same aimock records OpenAI's own <code>/v1/...</code> requests against
+          the OpenAI upstream. An aimock-owned Gemini key is sent as
+          <code>Authorization: Bearer</code>, as that endpoint expects. Without a Gemini upstream,
+          these requests record against OpenAI as before.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            OpenAI and Gemini in one recording <span class="lang-tag">shell</span>
+          </div>
+          <pre><code>npx -p @copilotkit/aimock llmock --record \
+  --provider-openai https://api.openai.com \
+  --provider-gemini https://generativelanguage.googleapis.com</code></pre>
+        </div>
+
         <h2 id="model-aware-recording">Model-Aware Recording</h2>
         <p>
           New Ollama and OpenAI-compatible embedding recordings also keep the operation, exact input
@@ -1208,6 +1412,88 @@ try {
   <span class="prop">recordFullModelVersion</span>: <span class="kw">true</span>,
 });</code></pre>
         </div>
+
+        <h2 id="whole-request-matching">Whole-Request Matching</h2>
+        <p>
+          By default a recorded chat fixture matches on the <strong>last user message</strong>, the
+          model, <code>turnIndex</code>, <code>hasToolResult</code> and <code>context</code>. Two
+          conversations that end on the same words but differ earlier (another opening question,
+          another system prompt, other tools) therefore share one fixture: the second replays the
+          first one&rsquo;s answer, and while recording it never reaches the provider at all.
+        </p>
+        <p>
+          Set <code>matchOn: "request"</code> to match on the whole request instead. The recorder
+          then also saves <code>match.requestHash</code>, a hash of every message (system prompt and
+          tool results included), the tool definitions, <code>tool_choice</code>,
+          <code>response_format</code>, <code>temperature</code>, <code>max_tokens</code> and the
+          model without its date suffix. It is taken after <code>requestTransform</code>, in
+          canonical JSON, so key order and whitespace do not change it, and anything you normalize
+          there (dates, IDs) is normalized before hashing. On replay a fixture with a
+          <code>requestHash</code> matches only a request that hashes the same, so each conversation
+          gets its own answer without an <code>X-AIMock-Context</code> label.
+          <code>sequenceIndex</code> and <code>turnIndex</code> work alongside it as before.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">Programmatic usage <span class="lang-tag">ts</span></div>
+          <pre><code><span class="op">mock</span>.<span class="fn">enableRecording</span>({
+  <span class="prop">providers</span>: { <span class="prop">openai</span>: <span class="str">"https://api.openai.com"</span> },
+  <span class="prop">fixturePath</span>: <span class="str">"./fixtures/recorded"</span>,
+  <span class="prop">matchOn</span>: <span class="str">"request"</span>,
+});</code></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-block-header">Config file <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="key">"llm"</span>: {
+    <span class="key">"record"</span>: {
+      <span class="key">"providers"</span>: { <span class="key">"openai"</span>: <span class="str">"https://api.openai.com"</span> },
+      <span class="key">"matchOn"</span>: <span class="str">"request"</span>
+    }
+  }
+}</code></pre>
+        </div>
+
+        <p>
+          Or via CLI: <code>--record --record-match-on request</code>. Any other value is rejected
+          at startup.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            Recorded fixture with a whole-request key <span class="lang-tag">json</span>
+          </div>
+          <pre><code>{
+  <span class="key">"match"</span>: {
+    <span class="key">"userMessage"</span>: <span class="str">"Summarise it in one line."</span>,
+    <span class="key">"model"</span>: <span class="str">"gpt-4o"</span>,
+    <span class="key">"turnIndex"</span>: <span class="num">1</span>,
+    <span class="key">"hasToolResult"</span>: <span class="kw">false</span>,
+    <span class="key">"requestHash"</span>: <span class="str">"3f9a1c0be27d4e85"</span>
+  },
+  <span class="key">"response"</span>: { <span class="key">"content"</span>: <span class="str">"Ticket 42: printer jam, fixed."</span> }
+}</code></pre>
+        </div>
+
+        <p>
+          A hash does not tell a person what changed, so when a strict replay misses because only
+          <code>requestHash</code> differed, aimock logs a warning that names the fixture, both
+          hashes, and the part that differs: <code>system prompt</code>, <code>tools</code>, or
+          <code>messages or settings</code> (told apart through the fixture&rsquo;s recorded
+          <code>metadata.systemHash</code> and <code>metadata.toolsHash</code>). Content that
+          changes on every run, such as a date in the system prompt, changes the hash too: normalize
+          it with <a href="#request-transform"><code>requestTransform</code></a
+          >, or re-record.
+        </p>
+        <p>
+          The default stays <code>"lastMessage"</code>, so every fixture you already have replays
+          exactly as before; fixtures without <code>requestHash</code> are never checked against it.
+          Four of the five major HTTP recorders match the whole request body by default (Polly.JS,
+          Nock, WireMock and Hoverfly; vcrpy is the exception, with body matching opt-in), so
+          aimock&rsquo;s default may change to <code>"request"</code> for new recordings at the next
+          major version.
+        </p>
 
         <h2 id="context-aware-recording">Context-Aware Recording</h2>
         <p>
@@ -1607,6 +1893,95 @@ describe(<span class="str">"agent chat"</span>, () => {
           as on the CLI.
         </p>
 
+        <h2 id="tool-tapes">Recording In-Process Tools (Tool Tapes)</h2>
+        <p>
+          Recording the model is half of an agent test. The agent also runs its tools, and a tool
+          with side effects or one that depends on the machine (a shell that runs the model&rsquo;s
+          commands, the file system, an SDK called inside your process) makes a replay
+          non-deterministic. A tool reached over MCP is covered by
+          <a href="#mcp-recording">MCP recording</a>. For a tool that runs in-process, where there
+          is no network hop for aimock to sit on, wrap it with <code>tapeTool</code>: in record mode
+          the real tool runs and each answer is saved, in call order, to a tool tape beside the
+          model fixtures of the same test id. In replay the tool never runs. Each call gets the
+          recorded answer for its place in the run, and a call that differs fails loudly.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            Tape a tool beside the model <span class="lang-tag">ts</span>
+          </div>
+          <pre><code><span class="kw">import</span> { <span class="op">LLMock</span> } <span class="kw">from</span> <span class="str">"@copilotkit/aimock"</span>;
+
+<span class="kw">const</span> <span class="op">mock</span> = <span class="kw">new</span> <span class="fn">LLMock</span>();
+<span class="kw">if</span> (<span class="op">process</span>.<span class="prop">env</span>.<span class="prop">RECORD</span>) {
+  <span class="op">mock</span>.<span class="fn">enableRecording</span>({
+    <span class="prop">providers</span>: { <span class="prop">openai</span>: <span class="str">"https://api.openai.com"</span> },
+    <span class="prop">fixturePath</span>: <span class="str">"./fixtures/recorded"</span>,
+  });
+} <span class="kw">else</span> {
+  <span class="op">mock</span>.<span class="fn">loadFixtureDir</span>(<span class="str">"./fixtures/recorded"</span>);
+}
+<span class="kw">await</span> <span class="op">mock</span>.<span class="fn">start</span>();
+
+<span class="cm">// Recording: runs the real shell and saves each answer.</span>
+<span class="cm">// Replay: never runs it; returns the saved answers in order.</span>
+<span class="kw">const</span> <span class="op">shell</span> = <span class="op">mock</span>.<span class="fn">tapeTool</span>(<span class="str">"shell"</span>, <span class="op">runInSandbox</span>, {
+  <span class="prop">testId</span>: <span class="str">"agent &gt; fixes the failing build"</span>, <span class="cm">// the X-Test-Id your model requests send</span>
+  <span class="prop">fixturePath</span>: <span class="str">"./fixtures/recorded"</span>,
+  <span class="prop">normalize</span>: (<span class="op">input</span>) =&gt; ({ <span class="prop">command</span>: <span class="op">input</span>.<span class="prop">command</span> }), <span class="cm">// drop volatile fields</span>
+});
+<span class="cm">// Hand `shell` to your agent in place of runInSandbox.</span></code></pre>
+        </div>
+
+        <ul>
+          <li>
+            <strong>Where it goes:</strong>
+            <code>&lt;fixturePath&gt;/&lt;test-id-slug&gt;/tool-tape.json</code>, next to the
+            <a href="#snapshot-style-recording">snapshot-style</a> model fixtures of that test id
+            (<code>&lt;fixturePath&gt;/tool-tape.json</code> for the default test id). The file
+            holds <code>{ "fixtures": [], "toolTape": [{ "tool", "input", "output" }] }</code>; a
+            call that threw is saved as <code>"error": { "name", "message" }</code> and replays as a
+            thrown error. The empty <code>fixtures</code> array lets <code>loadFixtureDir</code>,
+            <code>useAimock({ fixtures })</code> and older aimock releases read the directory as
+            before.
+          </li>
+          <li>
+            <strong>Mode:</strong> <code>mock.tapeTool</code> records while recording is enabled
+            (and not proxy-only) and replays otherwise. <code>fixturePath</code> defaults to the
+            recording&rsquo;s; pass it when replaying. The standalone
+            <code>tapeTool(name, fn, { mode, fixturePath, testId })</code> replays unless
+            <code>mode: "record"</code> is given.
+          </li>
+          <li>
+            <strong>Order:</strong> one sequence per test id, shared by every tool of the run, as
+            durable-execution engines keep their history. A call takes its place when it starts, so
+            tool calls started together line up however they finish.
+          </li>
+          <li>
+            <strong>Strict:</strong> a different tool or input at a place, or a call past the end of
+            the tape, throws <code>ToolTapeMismatchError</code> naming the recorded and the actual
+            call (<code>reason</code> is <code>"mismatch"</code>, <code>"exhausted"</code> or
+            <code>"missing"</code>). Every later call of that run throws the same error, so an agent
+            that turns a tool error into model input cannot carry on past it.
+          </li>
+          <li>
+            <strong>Input and output:</strong> the input is the tool&rsquo;s first argument (further
+            arguments, such as an SDK&rsquo;s call options or an abort signal, are passed through
+            when recording and ignored for matching). <code>normalize(input)</code> runs before the
+            input is saved and before it is compared. Inputs and outputs must be JSON; both modes
+            return the JSON copy, so a test that passes while recording passes in replay.
+            <code>secretValues</code> are replaced with <code>[REDACTED]</code> in what is saved.
+          </li>
+          <li>
+            <strong>Rewind:</strong> <code>mock.resetMatchCounts(testId?)</code> (which
+            <a href="/test-plugins"><code>useAimock()</code></a> runs before each test) and
+            <code>mock.reset()</code> start the tapes again from the first call;
+            <code>resetToolTapes(testId?)</code> does the same for the standalone
+            <code>tapeTool</code>. <code>useAimock()</code> hands out the LLMock as
+            <code>llm</code>, so <code>llm.tapeTool(...)</code> works there unchanged.
+          </li>
+        </ul>
+
         <h2 id="misbehavior-overlays">Model Misbehavior During Replay</h2>
         <p>
           <a href="/model-misbehavior">Model misbehavior</a> applies to matched fixture responses on
@@ -1662,7 +2037,8 @@ describe(<span class="str">"agent chat"</span>, () => {
           </li>
           <li>
             <strong>In memory:</strong> Recorded fixtures are immediately available for matching
-            subsequent requests in the same session
+            subsequent requests in the same session (a recorded provider error only once recording
+            is off; see <a href="#provider-errors">Provider Errors</a>)
           </li>
           <li>
             <strong>After restart:</strong> Load the recorded fixture directory to replay previous
@@ -1735,7 +2111,7 @@ $ docker run -d -p 4010:4010 \
   run: docker rm -f aimock</code></pre>
         </div>
 
-        <h2>Request Transform</h2>
+        <h2 id="request-transform">Request Transform</h2>
         <p>
           Prompts often contain dynamic data &mdash; timestamps, UUIDs, session IDs &mdash; that
           changes between runs. This causes fixture mismatches on replay because the recorded key no
@@ -1784,6 +2160,47 @@ await mock.start();</code></pre>
           recorded fixtures and live requests always use the same normalized key.
         </p>
 
+        <h3 id="normalize">Normalize rules (no code)</h3>
+        <p>
+          For the common case &mdash; a value in the message text that changes every run &mdash;
+          <code>normalize</code> rules do the same without a function, from code, the CLI, a config
+          file or aimock-pytest. Each rule is a regular expression; every match in a message's text
+          is removed (or replaced by <code>replacement</code>) before matching and before recording.
+          A text part left empty is dropped. The request forwarded to the provider while recording
+          is left exactly as sent. Rules run before <code>requestTransform</code>, and like it
+          switch string matching to exact equality. An invalid rule stops aimock at startup.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            Ignore a date and time note <span class="lang-tag">ts</span>
+          </div>
+          <pre><code>const mock = new LLMock({
+  normalize: [{ pattern: "\\s*&lt;date_and_time&gt;[\\s\\S]*?&lt;/date_and_time&gt;" }],
+});</code></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            CLI, config file and pytest <span class="lang-tag">shell</span>
+          </div>
+          <pre><code># repeatable; a bare pattern or /pattern/flags
+npx -p @copilotkit/aimock llmock --record --normalize '/\s*&lt;date_and_time&gt;[\s\S]*?&lt;\/date_and_time&gt;/'
+
+# aimock.json
+{ "llm": { "normalize": [{ "pattern": "\\d{4}-\\d{2}-\\d{2}T[\\d:.+Z-]+" }] } }
+
+# aimock-pytest
+AIMockServer(node_manager, normalize=[r"\d{4}-\d{2}-\d{2}T[\d:.+Z-]+"])</code></pre>
+        </div>
+
+        <p>
+          This is how VCR-style recorders handle volatile fields: one rule applied both when saving
+          and when matching (vcrpy <code>before_record_request</code>, Nock
+          <code>filteringRequestBody</code>, Polly.JS <code>matchRequestsBy</code>, WireMock and
+          Hoverfly regex matchers).
+        </p>
+
         <h2>Building Fixture Sets</h2>
         <p>A practical workflow for building and maintaining fixture sets:</p>
         <ol>
@@ -1805,9 +2222,12 @@ await mock.start();</code></pre>
           <code>turnIndex</code> (how many assistant messages the conversation already contains) and
           <code>hasToolResult</code> (whether the current turn &mdash; the messages after the last
           user message &mdash; contains a tool result). Embedding requests key on the input text
-          instead. There is no history-based fingerprinting of the full request body &mdash; but
-          because a growing conversation carries a growing <code>turnIndex</code>, successive turns
-          that happen to end with the same user message still record as <em>distinct</em> fixtures.
+          instead. By default there is no fingerprint of the full request body &mdash; but because a
+          growing conversation carries a growing <code>turnIndex</code>, successive turns that
+          happen to end with the same user message still record as <em>distinct</em> fixtures.
+          Separate conversations of the same length that end on the same words do collide; record
+          them with <a href="#whole-request-matching"><code>matchOn: "request"</code></a> to key
+          each on the whole request.
         </p>
 
         <div class="code-block">

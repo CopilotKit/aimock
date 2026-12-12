@@ -497,7 +497,8 @@ describe("real WebSocket K4 recorded timing", () => {
   ];
 
   async function measure(response: (typeof timingShapes)[number]["response"], applied: boolean) {
-    const mock = new LLMock({ port: 0, chunkSize: 100 });
+    // replaySpeed 1: the recorded pace replays only when set.
+    const mock = new LLMock({ port: 0, chunkSize: 100, replaySpeed: 1 });
     const recordedTimings = { ttftMs: 0, interChunkDelaysMs: [300, 20], totalDurationMs: 320 };
     mock.addFixture({
       match: {},

@@ -3,31 +3,38 @@ import { renderUsageDetails } from "../fields.js";
 
 /**
  * Responses keeps native aliases first and emits all three counts, including
- * absent zeros. The cache-read and reasoning breakdowns
- * (`input_tokens_details`, `output_tokens_details`) are emitted when the
- * fixture supplies them, as recorded, in the wire's order: each after its own
- * count. A fixture without them keeps its exact bytes.
+ * absent zeros. The cache and reasoning breakdowns (`input_tokens_details`,
+ * `output_tokens_details`) are always emitted, in the wire's order (each after
+ * its own count): OpenAI always sends them, and its own `ResponseUsage` type
+ * requires them, `input_tokens_details` with `cached_tokens` and
+ * `cache_write_tokens`, `output_tokens_details` with `reasoning_tokens`. A
+ * client that reads them (AG2 reads `input_tokens_details.cache_write_tokens`)
+ * fails on a usage without them.
+ *
+ * A fixture's own breakdowns are kept as recorded, with the wire's first
+ * member defaulted to 0 when absent; a fixture without them is given every
+ * required member at 0.
  */
 export function render(overrides?: ResponseOverrides): {
   input_tokens: number;
-  input_tokens_details?: Record<string, unknown>;
+  input_tokens_details: Record<string, unknown>;
   output_tokens: number;
-  output_tokens_details?: Record<string, unknown>;
+  output_tokens_details: Record<string, unknown>;
   total_tokens: number;
 } {
-  if (!overrides?.usage) return { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
-  const input = overrides.usage.input_tokens ?? overrides.usage.prompt_tokens ?? 0;
-  const output = overrides.usage.output_tokens ?? overrides.usage.completion_tokens ?? 0;
-  const inputDetails = renderUsageDetails(overrides.usage.input_tokens_details, "cached_tokens");
-  const outputDetails = renderUsageDetails(
-    overrides.usage.output_tokens_details,
-    "reasoning_tokens",
-  );
+  const usage = overrides?.usage;
+  const input = usage?.input_tokens ?? usage?.prompt_tokens ?? 0;
+  const output = usage?.output_tokens ?? usage?.completion_tokens ?? 0;
   return {
     input_tokens: input,
-    ...(inputDetails ? { input_tokens_details: inputDetails } : {}),
+    input_tokens_details: renderUsageDetails(usage?.input_tokens_details, "cached_tokens") ?? {
+      cached_tokens: 0,
+      cache_write_tokens: 0,
+    },
     output_tokens: output,
-    ...(outputDetails ? { output_tokens_details: outputDetails } : {}),
-    total_tokens: overrides.usage.total_tokens ?? input + output,
+    output_tokens_details: renderUsageDetails(usage?.output_tokens_details, "reasoning_tokens") ?? {
+      reasoning_tokens: 0,
+    },
+    total_tokens: usage?.total_tokens ?? input + output,
   };
 }

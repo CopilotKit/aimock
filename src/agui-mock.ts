@@ -10,6 +10,7 @@ import type {
   AGUIRunAgentInput,
 } from "./agui-types.js";
 import {
+  aguiSequenceKey,
   findFixture,
   buildTextResponse,
   buildToolCallResponse,
@@ -37,6 +38,8 @@ function generatedFixture(
 
 export class AGUIMock implements Mountable {
   private fixtures: AGUIFixture[] = [];
+  /** How many sequenced fixtures of each match group have answered. */
+  private sequenceCounts = new Map<string, number>();
   private server: http.Server | null = null;
   private journal: Journal | null = null;
   private registry: MetricsRegistry | null = null;
@@ -140,6 +143,7 @@ export class AGUIMock implements Mountable {
 
   reset(): this {
     this.fixtures = [];
+    this.sequenceCounts.clear();
     this.recordConfig = undefined;
     return this;
   }
@@ -192,9 +196,22 @@ export class AGUIMock implements Mountable {
       return true;
     }
 
-    const fixture = findFixture(input, this.fixtures);
+    const fixture = findFixture(input, this.fixtures, this.sequenceCounts);
 
     if (fixture) {
+      if (fixture.match.sequenceIndex !== undefined) {
+        const key = aguiSequenceKey(fixture.match);
+        this.sequenceCounts.set(key, (this.sequenceCounts.get(key) ?? 0) + 1);
+      }
+      if (fixture.error) {
+        // The agent's recorded HTTP error, as it sent it.
+        res.writeHead(fixture.error.status, {
+          "Content-Type": fixture.error.contentType ?? "application/json",
+        });
+        res.end(fixture.error.body);
+        this.journalRequest(req, pathname, fixture.error.status);
+        return true;
+      }
       const build = generatedEvents.get(fixture);
       const events = build
         ? build({ threadId: input.threadId, runId: input.runId, parentRunId: input.parentRunId })

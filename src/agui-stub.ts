@@ -54,6 +54,7 @@ export type {
   AGUITokenUsage,
   AGUIFixtureMatch,
   AGUIFixture,
+  AGUIFixtureError,
   AGUIMockOptions,
   AGUIRecordConfig,
 } from "./agui-types.js";

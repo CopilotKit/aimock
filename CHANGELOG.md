@@ -1,6 +1,6 @@
 # @copilotkit/aimock
 
-## [1.53.3] - 2026-12-12
+## [1.54.2] - 2026-12-12
 
 ### Fixed
 
@@ -8,7 +8,54 @@
 
 ### Changed
 
-- `aimock-pytest` 0.7.27 defaults to `@copilotkit/aimock` 1.53.3
+- `aimock-pytest` 0.7.29 defaults to `@copilotkit/aimock` 1.54.2
+
+## [1.54.1] - 2026-12-12
+
+### Fixed
+
+- `toolName` matches the tools a Messages request (and Bedrock InvokeModel, which takes the same body) offers the model where the conversation ends, as the API works them out: a tool declared `defer_loading: true` is offered only once a tool search surfaces it with a `tool_reference` (a client-side search's `tool_result`, or the API's own `tool_search_tool_result`), and a mid-conversation `role: "system"` message adds a tool with `tool_addition` (by reference or by value) or withdraws one with `tool_removal` from that point on. Before, every entry in `tools` counted as offered, deferred or not, and tools added in the conversation (as Claude Code adds a tool found mid-session) never did. The usage estimate counts the same tools, as a deferred definition is billed only once it loads
+
+### Changed
+
+- `aimock-pytest` 0.7.28 defaults to `@copilotkit/aimock` 1.54.1
+
+## [1.54.0] - 2026-12-12
+
+### Changed
+
+- **Replay is instant by default.** Recorded timings replay at once unless `replaySpeed` is set; `replaySpeed: 1` replays the provider's recorded pace, as before. (Live WebSocket captures keep their own `liveTiming` switch.) Polly.JS and the VCR family replay at once by default too
+- Recording relays a provider's real status, body and content type, errors and successes alike; only aimock's own failures (unreachable upstream, invalid upstream URL, body over the hard ceiling, missing credential) answer 502. fal and the video proxies (Veo, Grok, OpenRouter, BytePlus) relay every provider 4xx/5xx as sent
+- `aimock-pytest` 0.7.27 defaults to `@copilotkit/aimock` 1.54.0
+
+### Added
+
+- A recorded chat-wire error replays with the provider's exact status and body; a retry while recording reaches the provider and is recorded after it (`sequenceIndex`), and replay plays the errors once each, in order, then the answer
+- AG-UI recording relays and records an agent's error; `AGUIMock` replays `error` fixtures and honours `match.sequenceIndex`
+- Record mode records catalog GETs (OpenAI, Anthropic and Gemini model lists and details, OpenRouter models, key, credits and video models, Ollama tags) with the provider's real status, a wrong-key 401/400 included, per test id and without credentials, as `"endpoint": "catalog"` fixtures; replay serves them, and with no recording the synthesized catalog answers as before
+- Declarative `normalize` rules (`{ pattern, flags?, replacement? }`; option, CLI `--normalize`, config `llm.normalize`, aimock-pytest `normalize`) replace volatile values (a clock line, an id) in every message before matching and recording; the request goes upstream unchanged
+- `record.matchOn: "request"` (CLI `--record-match-on request`, config `llm.record.matchOn`) saves `match.requestHash`, so two conversations that end on the same words each replay their own answer without a context label. The default is unchanged
+- Tool tapes: `llm.tapeTool(name, fn)` (or the standalone `tapeTool`) records what an in-process tool answered beside the model fixtures of the same test id and replays it in call order without running the tool; a different call, or a tape that runs out, throws `ToolTapeMismatchError`
+- Gemini's OpenAI-compatible endpoint: with a Gemini upstream configured, chat completions, embeddings and image generations under `/v1beta/openai/` record against Gemini (Bearer auth), beside OpenAI's own `/v1/...` in the same aimock
+
+### Fixed
+
+- Recording forwards request bodies byte for byte (multipart and binary uploads such as image edits were corrupted) and relays answers byte for byte
+- Generated pictures (Gemini `inlineData`, Responses `image_generation_call`) are recorded into the fixture's `files`, streamed and not, and replay as the same parts
+- A recorded tool call's arguments replay byte for byte, spacing included, on Anthropic and Bedrock streams, Bedrock ConverseStream and Gemini Interactions, so a next turn that quotes the call matches its recording. A hand-written fixture's `arguments` string is streamed as written on these wires too, as on OpenAI and Cohere; it parses to the same value, but a test that compares the streamed text sees the fixture's own spacing instead of compact JSON
+- In record mode the OpenRouter video model listing follows the other catalog GETs: it is recorded, a provider error is relayed and recorded as sent, and an unreachable, hung or over-cap upstream answers aimock's 502 instead of the synthesized listing
+- Answers recorded within the same millisecond are saved to files that sort, and so load, in the order they were recorded, so a provider error and the retry's success replay in that order
+- A recorded catalog error (a model list's 503, say) and a video job that ended failed (Veo, Grok, OpenRouter, BytePlus) are sequenced like chat errors: a retry while recording reaches the provider, and replay answers the error once, then what the provider answered next, instead of the error for every repeat. Two different catalog GETs keep separate sequences
+
+## [1.53.2] - 2026-12-12
+
+### Fixed
+
+- Responses API usage always carries `input_tokens_details` (`cached_tokens`, `cache_write_tokens`) and `output_tokens_details` (`reasoning_tokens`), as OpenAI always sends them and its own `ResponseUsage` type requires them, streamed and not, over HTTP and WebSocket. A fixture without them, or without usage, is served them at 0; before, it got only the three counts, and a client that reads the breakdowns (AG2 reads `input_tokens_details.cache_write_tokens`) failed on every answer. A fixture's or recording's own breakdowns are still served as given
+
+### Changed
+
+- `aimock-pytest` 0.7.26 defaults to `@copilotkit/aimock` 1.53.2
 
 ## [1.53.1] - 2026-12-12
 

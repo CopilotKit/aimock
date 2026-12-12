@@ -146,7 +146,10 @@ describe("runFrameLoop ordering", () => {
         sink,
         ["start", "d1", "mid", "d2", "end"],
         codec,
-        { recordedTimings: { ttftMs: 3, interChunkDelaysMs: [7, 11], totalDurationMs: 0 } },
+        {
+          recordedTimings: { ttftMs: 3, interChunkDelaysMs: [7, 11], totalDurationMs: 0 },
+          replaySpeed: 1,
+        },
         { onChunkSent: () => ticks.push("t") },
       ),
     );

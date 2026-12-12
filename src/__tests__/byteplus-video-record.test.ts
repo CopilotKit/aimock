@@ -687,12 +687,14 @@ describe("BytePlus video record — upstream failure handling", () => {
     expect((await fetch(`${mock!.url}${SUBMIT}/${id}`)).status).toBe(502);
   });
 
-  test("an upstream 5xx on poll becomes a 502 (unlike a 4xx, which relays)", async () => {
+  test("an upstream 5xx on poll is relayed as sent, like a 4xx", async () => {
     const { id } = await bootWith((res) => {
       res.writeHead(503, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { message: "upstream down" } }));
     });
-    expect((await fetch(`${mock!.url}${SUBMIT}/${id}`)).status).toBe(502);
+    const poll = await fetch(`${mock!.url}${SUBMIT}/${id}`);
+    expect(poll.status).toBe(503);
+    expect(await poll.json()).toEqual({ error: { message: "upstream down" } });
   });
 
   test("a fixtures reset mid-flight discards the capture and persists nothing", async () => {

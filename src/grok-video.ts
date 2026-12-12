@@ -32,6 +32,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { handleVideoStatus, type VideoStateMap } from "./video.js";
 import { readEnvelopeText, testIdSuffix, upstreamTimeoutSignal } from "./video-proxy-shared.js";
 
@@ -802,7 +803,7 @@ async function proxyGrokVideoSubmit(args: {
     return proxyError(msg);
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     defaults.logger.warn(
       `Upstream rejected the video submit (${fetched.status}) — relaying the upstream status`,
     );
@@ -987,7 +988,7 @@ async function proxyGrokVideoRecordPoll(args: {
     return;
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     logger.warn(
       `Upstream rejected the status poll for job ${job.upstreamRequestId} (${fetched.status}) — relaying the upstream status`,
     );
@@ -1113,11 +1114,15 @@ async function proxyGrokVideoRecordPoll(args: {
       status: "failed",
       ...(error !== undefined ? { error } : {}),
     };
+    // A failed job is an error answer: a retry while recording reaches the
+    // provider, and replay serves the failure once before what followed it.
+    const fixture: Fixture = { match: { ...job.match }, response: { video } };
+    sequenceRecordedError(fixture, fixtures);
     const persistResult = persistFixture({
       record,
       providerKey: "grok",
       testId,
-      fixture: { match: job.match, response: { video } },
+      fixture,
       fixtures,
       logger,
     });

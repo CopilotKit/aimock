@@ -257,12 +257,10 @@ async function proxyFailure(): Promise<Capture> {
       `/fal/${model}`,
       post({ prompt: "a11 record failure" }, queueHeaders),
     );
-    expectError(
-      capture.wire,
-      502,
-      "Proxy to upstream failed: Submit 503: a11-controlled-submit-failure",
-      "proxy_error",
-    );
+    // The provider's own status, content type and bytes reach the client.
+    expect(capture.wire.status).toBe(503);
+    expect(capture.wire.body).toBe("a11-controlled-submit-failure");
+    expect(capture.wire.headers["content-type"]).toBe("text/plain");
     expect(capture.entries[0].response.source).toBe("proxy");
     expect(capture.entries[0].response.fixture).toBeNull();
     expect(upstream.requests).toHaveLength(1);

@@ -191,8 +191,9 @@ curl 'http://localhost:4010/v1/models/claude-test' \
           Missing or invalid messages return a native 400.
         </p>
         <p>
-          Catalog and count routes never proxy or record. Count POSTs create internal journal
-          entries. Catalog GETs do not. See
+          Count routes never proxy or record, and their POSTs create internal journal entries.
+          Catalog GETs are recorded in record mode and replayed from recorded fixtures; without a
+          recording they answer locally and create no journal entry. See
           <a href="/record-replay#catalog-and-count-routes">Record &amp; Replay</a>.
         </p>
 

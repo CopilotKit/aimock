@@ -459,6 +459,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
                 <a href="/record-replay#model-aware-recording">Model-Aware Recording</a>
               </td>
             </tr>
+            <tr>
+              <td><code>matchOn</code></td>
+              <td>string</td>
+              <td><code>"lastMessage"</code></td>
+              <td>
+                What a recorded chat fixture matches on: <code>"lastMessage"</code> or
+                <code>"request"</code> (also a hash of the whole request). See
+                <a href="/record-replay#whole-request-matching">Whole-Request Matching</a>
+              </td>
+            </tr>
           </tbody>
         </table>
 

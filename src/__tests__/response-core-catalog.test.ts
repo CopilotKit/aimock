@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,6 +303,18 @@ describe.each([
             method: "GET",
             headers: { authorization: "Bearer k", "x-aimock-strict": strict ? "false" : "true" },
           });
+          // The header flips strictness. A non-strict request in record mode
+          // goes to the provider, and the client gets the provider's answer as
+          // it is (here the stub's 502 text, which is not JSON, so nothing is
+          // saved). Every other mode keeps the synthesized catalog below.
+          if (record && strict) {
+            expect(exchange.status).toBe(502);
+            expect(exchange.body).toBe("unexpected catalog proxy");
+            expect(exchange.headers["x-aimock-record-error"]).toBeDefined();
+            expect(upstream.requests.at(-1)?.url).toBe(`${route}?limit=1&after_id=gpt-4o`);
+            expect(readdirSync(fixturePath)).toEqual([]);
+            continue;
+          }
           expect(exchange.status).toBe(200);
           expect(exchange.headers["content-type"]).toBe("application/json");
           expect(exchange.headers["access-control-allow-origin"]).toBe("*");
