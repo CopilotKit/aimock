@@ -1569,8 +1569,11 @@ describe("stream interruption", () => {
     },
   );
 
-  // A provider's connection dropped part way reads as ECONNRESET in the client (Node's and
-  // Python's alike): a reset, not a close. Read on the raw socket, where the two differ.
+  // A provider's connection dropped part way reads as ECONNRESET in the client (Python's recv
+  // raises it): a reset, not a close. Read on a raw socket. Node on Linux reports a reset that
+  // follows the data as the stream's end (libuv takes the peer's hang-up as EOF), so the end is
+  // told apart by writing after it: a reset connection refuses the write at once (EPIPE), a
+  // closed one takes it.
   it.each([
     { interruptWith: undefined, ending: "end" },
     { interruptWith: "close" as const, ending: "end" },
@@ -1595,18 +1598,28 @@ describe("stream interruption", () => {
       const { port } = new URL(instance.url);
       const read = await new Promise<{ text: string; ended: string }>((resolve) => {
         let text = "";
-        const socket = net.connect(Number(port), "127.0.0.1", () => {
-          socket.write(
-            `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n` +
-              `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
-              body,
-          );
-        });
+        let settled = false;
+        const socket = net.connect(
+          { port: Number(port), host: "127.0.0.1", allowHalfOpen: true },
+          () => {
+            socket.write(
+              `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n` +
+                `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
+                body,
+            );
+          },
+        );
+        const settle = (ended: string): void => {
+          if (settled) return;
+          settled = true;
+          socket.destroy();
+          resolve({ text, ended });
+        };
         socket.on("data", (chunk: Buffer) => (text += chunk.toString()));
         socket.on("error", (err: NodeJS.ErrnoException) =>
-          resolve({ text, ended: err.code ?? err.message }),
+          settle(err.code === "EPIPE" ? "ECONNRESET" : (err.code ?? err.message)),
         );
-        socket.on("end", () => resolve({ text, ended: "end" }));
+        socket.on("end", () => socket.write("x", (err) => settle(err ? "ECONNRESET" : "end")));
       });
 
       expect(read.text).toContain('"delta":{"content":"Hello, "}');
