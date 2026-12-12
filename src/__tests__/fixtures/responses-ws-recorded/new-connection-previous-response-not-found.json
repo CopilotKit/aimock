@@ -1,0 +1,10 @@
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "code": "previous_response_not_found",
+    "message": "Previous response with id 'resp_086130346ded5d20016b1c9315779c87d087a8aa53d48ac881' not found.",
+    "param": "previous_response_id"
+  },
+  "status": 400
+}
