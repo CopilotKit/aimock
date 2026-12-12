@@ -4,6 +4,21 @@
  * Accepts `{ type: "response.create", model: "...", input: [...] }` messages over
  * WebSocket and sends back the same Responses API SSE events as the HTTP
  * handler, but as individual WebSocket text frames.
+ *
+ * Continuation, as OpenAI's WebSocket mode does it
+ * (https://developers.openai.com/api/docs/guides/websocket-mode): each
+ * connection keeps, per lane, its latest completed response in memory. A
+ * `response.create` with `previous_response_id` naming one of them continues
+ * from it: its `input` holds only the new items, and the fixture is matched
+ * against the whole conversation (that response's context and output, then the
+ * new items), so a fixture written for the full request replays alike whether
+ * the client continued or sent everything. An id the connection doesn't hold
+ * (an older response on the lane, another connection's, a restarted server's)
+ * is answered with OpenAI's `previous_response_not_found` error (status 400),
+ * as `store: false` does on the real API; a failed turn evicts the id it
+ * continued from. A request on a named lane (`stream_id`) has every one of its
+ * events carry that `stream_id`, as the last key, errors included. Requests on
+ * one connection are answered one at a time, so lanes keep their order.
  */
 
 import type { Fixture, HandlerDefaults, JournalEntry, RecordedTimings } from "./types.js";
@@ -95,11 +110,41 @@ function buildErrorEvent(
   message: string,
   type = "invalid_request_error",
   code?: string,
+  /** The parameter at fault and the HTTP status, as OpenAI's WebSocket errors carry them. */
+  detail?: { param: string; status: number },
 ): ResponsesSSEEvent {
+  // Keys in the order the real API writes them: type, error, status (then stream_id).
   return {
     type: "error",
-    error: buildOpenAIError({ message, type, code }),
+    error: buildOpenAIError({
+      message,
+      type,
+      code,
+      ...(detail ? { param: detail.param, includeParam: true as const } : {}),
+    }),
+    ...(detail ? { status: detail.status } : {}),
   };
+}
+
+/** A lane's latest completed response: what `previous_response_id` continues from. */
+interface LaneState {
+  latest?: { id: string; context: ResponsesInputItem[] };
+}
+
+/** One connection's continuation state, by lane (`""` is the default lane). */
+interface ConnectionState {
+  lanes: Map<string, LaneState>;
+}
+
+/** OpenAI's lane name rule: 1 to 256 letters, digits, `_`, `-` or `.`. */
+const STREAM_ID_RE = /^[A-Za-z0-9_.-]{1,256}$/;
+
+/** An event as it goes out on a lane: with that lane's `stream_id` as its last key. */
+function onLane<T extends object>(event: T, streamId: string | undefined): T {
+  if (streamId === undefined) return event;
+  const rest = { ...event } as Record<string, unknown>;
+  delete rest.stream_id;
+  return { ...rest, stream_id: streamId } as T;
 }
 
 export function handleWebSocketResponses(
@@ -109,6 +154,7 @@ export function handleWebSocketResponses(
   defaults: ResponsesWebSocketDefaults,
 ): void {
   const { logger } = defaults;
+  const state: ConnectionState = { lanes: new Map() };
   watchWsClose(ws);
   // Serialize message processing to prevent event interleaving
   let pending = Promise.resolve();
@@ -116,7 +162,7 @@ export function handleWebSocketResponses(
     pending = pending.then(async () => {
       try {
         defaults.beforeProcessMessage?.();
-        await processMessage(raw, ws, fixtures, journal, defaults);
+        await processMessage(raw, ws, fixtures, journal, defaults, state);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Internal error";
         logger.error(`WebSocket responses error: ${msg}`);
@@ -139,6 +185,7 @@ async function processMessage(
   fixtures: Fixture[],
   journal: Journal,
   defaults: ResponsesWebSocketDefaults,
+  state: ConnectionState,
 ): Promise<void> {
   let parsed: unknown;
   try {
@@ -166,11 +213,95 @@ async function processMessage(
     return;
   }
 
+  // The lane this request runs on, and every frame it answers with carries.
+  const rawStreamId = parsed.stream_id;
+  if (
+    rawStreamId !== undefined &&
+    (typeof rawStreamId !== "string" || !STREAM_ID_RE.test(rawStreamId))
+  ) {
+    ws.send(
+      JSON.stringify(
+        buildErrorEvent(
+          "Invalid stream_id: 1 to 256 letters, digits, '_', '-' or '.'.",
+          "invalid_request_error",
+          "invalid_stream_id",
+          { param: "stream_id", status: 400 },
+        ),
+      ),
+    );
+    return;
+  }
+  const streamId = rawStreamId;
+  const send = (event: object) => ws.send(JSON.stringify(onLane(event, streamId)));
+  const laneKey = streamId ?? "";
+  const lane = state.lanes.get(laneKey) ?? {};
+  state.lanes.set(laneKey, lane);
+
+  // Continuation: the conversation so far is the referenced response's context
+  // and output, held by this connection; the request brings only what is new.
+  const previousId =
+    typeof parsed.previous_response_id === "string" ? parsed.previous_response_id : undefined;
+  let continuedFrom: LaneState | undefined;
+  if (previousId !== undefined) {
+    continuedFrom = [...state.lanes.values()].find((held) => held.latest?.id === previousId);
+    if (!continuedFrom) {
+      journal.add({
+        method: "WS",
+        path: "/v1/responses",
+        headers: flattenHeaders(defaults.upgradeHeaders ?? {}),
+        body: { previous_response_id: previousId, ...(streamId ? { stream_id: streamId } : {}) },
+        response: { status: 400, fixture: null },
+      });
+      send(
+        buildErrorEvent(
+          `Previous response with id '${previousId}' not found.`,
+          "invalid_request_error",
+          "previous_response_not_found",
+          { param: "previous_response_id", status: 400 },
+        ),
+      );
+      return;
+    }
+  }
+  // `input` as the request sent it (a string included) where it continues nothing.
+  const sent = (parsed.input ?? []) as ResponsesInputItem[];
+  const conversation: ResponsesInputItem[] = continuedFrom?.latest
+    ? [
+        ...continuedFrom.latest.context,
+        ...(typeof sent === "string"
+          ? [{ role: "user", content: sent } as ResponsesInputItem]
+          : Array.isArray(sent)
+            ? sent
+            : []),
+      ]
+    : sent;
+  // A failed turn evicts the response it continued from, as the real API does.
+  const evict = () => {
+    if (continuedFrom && previousId !== undefined && continuedFrom.latest?.id === previousId)
+      continuedFrom.latest = undefined;
+  };
+  // A completed turn is what this lane continues from next.
+  const keep = (events: ResponsesSSEEvent[]) => {
+    const completed = events.find((event) => event.type === "response.completed") as
+      | { response?: { id?: unknown; output?: unknown } }
+      | undefined;
+    const id = completed?.response?.id;
+    const output = completed?.response?.output;
+    const asItems: ResponsesInputItem[] =
+      typeof conversation === "string"
+        ? [{ role: "user", content: conversation } as ResponsesInputItem]
+        : Array.isArray(conversation)
+          ? conversation
+          : [];
+    if (typeof id === "string" && Array.isArray(output))
+      lane.latest = { id, context: [...asItems, ...(output as ResponsesInputItem[])] };
+  };
+
   const responsesReq = {
     model: parsed.model ?? defaults.model,
     // Same shapes as HTTP: namespace / custom tools, additional_tools items
     // and custom tool call items reach responsesToCompletionRequest unchanged.
-    input: (parsed.input ?? []) as ResponsesInputItem[],
+    input: conversation,
     instructions: parsed.instructions,
     tools: parsed.tools as ResponsesToolDef[] | undefined,
     tool_choice: parsed.tool_choice,
@@ -248,11 +379,8 @@ async function processMessage(
         ...strictOverrideField(defaults.strict, defaults.upgradeHeaders),
       },
     });
-    ws.send(
-      JSON.stringify(
-        buildErrorEvent("No fixture matched", "invalid_request_error", "no_fixture_match"),
-      ),
-    );
+    evict();
+    send(buildErrorEvent("No fixture matched", "invalid_request_error", "no_fixture_match"));
     return;
   }
 
@@ -298,11 +426,8 @@ async function processMessage(
         `[misbehavior] ${misbehavior.code}: ${misbehavior.message} (testId=${testId})`,
       );
     }
-    ws.send(
-      JSON.stringify(
-        buildErrorEvent(misbehavior.message, "invalid_request_error", misbehavior.code),
-      ),
-    );
+    evict();
+    send(buildErrorEvent(misbehavior.message, "invalid_request_error", misbehavior.code));
     return;
   }
   const latency = fixture.latency ?? defaults.latency;
@@ -346,6 +471,7 @@ async function processMessage(
         replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
       },
       testId,
+      { streamId, keep },
     );
     return;
   }
@@ -372,7 +498,8 @@ async function processMessage(
     entry.response.error = message;
     recordOutcome(entry);
     defaults.logger.error(`WebSocket responses error: ${RAW_MODE_UNAVAILABLE}: ${message}`);
-    ws.send(JSON.stringify(buildErrorEvent(message, "server_error", RAW_MODE_UNAVAILABLE)));
+    evict();
+    send(buildErrorEvent(message, "server_error", RAW_MODE_UNAVAILABLE));
     return;
   }
 
@@ -387,11 +514,8 @@ async function processMessage(
       response: { status, fixture },
     });
     recordOutcome(entry);
-    ws.send(
-      JSON.stringify(
-        buildErrorEvent(response.error.message, response.error.type, response.error.code),
-      ),
-    );
+    evict();
+    send(buildErrorEvent(response.error.message, response.error.type, response.error.code));
     return;
   }
 
@@ -444,6 +568,7 @@ async function processMessage(
         replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
       },
       testId,
+      { streamId, keep },
     );
     return;
   }
@@ -489,6 +614,7 @@ async function processMessage(
         replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
       },
       testId,
+      { streamId, keep },
     );
     return;
   }
@@ -540,6 +666,7 @@ async function processMessage(
         replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
       },
       testId,
+      { streamId, keep },
     );
     return;
   }
@@ -553,21 +680,30 @@ async function processMessage(
     response: { status: 500, fixture },
   });
   recordOutcome(entry);
-  ws.send(
-    JSON.stringify(
-      buildErrorEvent("Fixture response did not match any known type", "server_error"),
-    ),
-  );
+  evict();
+  send(buildErrorEvent("Fixture response did not match any known type", "server_error"));
 }
 
-/** WS Responses frames: one JSON text message per event, no head, no trailer. */
-const wsEventCodec: FrameCodec<ResponsesSSEEvent> = {
-  headers: {},
-  encode: (event) => JSON.stringify(event),
-  checkGoneBeforeDelay: true,
-  // Stream hold only: the terminal response event is the completion frame.
-  completes: (event) => event.type === "response.completed" || event.type === "response.incomplete",
-};
+/**
+ * WS Responses frames: one JSON text message per event, no head, no trailer;
+ * on a named lane, each carries the lane's `stream_id` as its last key.
+ */
+function wsEventCodec(streamId?: string): FrameCodec<ResponsesSSEEvent> {
+  return {
+    headers: {},
+    encode: (event) => JSON.stringify(onLane(event, streamId)),
+    checkGoneBeforeDelay: true,
+    // Stream hold only: the terminal response event is the completion frame.
+    completes: (event) =>
+      event.type === "response.completed" || event.type === "response.incomplete",
+  };
+}
+
+/** The lane a turn answers on, and what to keep of it once it completes. */
+interface TurnLane {
+  streamId?: string;
+  keep: (events: ResponsesSSEEvent[]) => void;
+}
 
 /**
  * Send one turn's events under a WS lifecycle. The lifecycle owns the fixture
@@ -583,7 +719,9 @@ async function deliverTurn(
   events: ResponsesSSEEvent[],
   timing: { latency: number; recordedTimings?: RecordedTimings; replaySpeed?: number },
   testId: string,
+  lane: TurnLane,
 ): Promise<void> {
+  const codec = wsEventCodec(lane.streamId);
   // Stream hold: one record per turn (an invalid programmatic `hold`, or a
   // hold with no registry bound, throws into the connection's error event).
   const holdRegistry = boundHoldRegistry(fixture.hold, holdRegistryForWs(ws));
@@ -598,18 +736,19 @@ async function deliverTurn(
         method: entry.method,
         path: entry.path,
         hold: fixture.hold,
-        ...countHoldFrames(wsEventCodec, events),
+        ...countHoldFrames(codec, events),
         hasCompletion: true,
         owner: holdRegistry,
         lifecycle,
         journalId: entry.id,
       });
     }
-    completed = await runFrameLoop(wsSink(ws), events, wsEventCodec, timing, {
+    completed = await runFrameLoop(wsSink(ws), events, codec, timing, {
       lifecycle,
       onChunkSent: lifecycle.tick,
       gate: record?.gate,
     });
+    if (completed) lane.keep(events);
     if (!completed) {
       markWsTurnStopped(entry, ws, lifecycle);
       ws.destroy();

@@ -329,6 +329,21 @@ send({ type: &quot;response.create&quot;, event_id: &quot;continue-1&quot; });</
 <span class="fn">expect</span>(<span class="op">types</span>).<span class="fn">toContain</span>(<span class="str">"response.completed"</span>);</code></pre>
         </div>
 
+        <h3>Continuation and lanes</h3>
+        <p>
+          As in OpenAI's WebSocket mode, each connection keeps the latest completed response of each
+          lane in memory. A <code>response.create</code> with
+          <code>previous_response_id</code> naming one of them sends only the new items in
+          <code>input</code>; the fixture is matched against the whole conversation (that response's
+          context and output, then the new items), so a fixture written for the full request replays
+          the same whether the client continued or sent everything. An id the connection doesn't
+          hold (an older response on the lane, another connection's) is answered with an
+          <code>error</code> event, code <code>previous_response_not_found</code>, status 400, as
+          the real API does with <code>store: false</code>; a failed turn drops the response it
+          continued from. A request with a <code>stream_id</code> runs on that named lane and every
+          event it answers with carries the same <code>stream_id</code>, errors included.
+        </p>
+
         <h2>OpenAI Realtime</h2>
         <p>
           The Realtime API uses a conversational protocol with session management. aimock implements
