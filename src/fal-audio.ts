@@ -32,7 +32,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
-import { walkFalQueue } from "./fal.js";
+import { relayFalUpstreamError, walkFalQueue } from "./fal.js";
 import type { Journal } from "./journal.js";
 import { applyChaosAsync } from "./chaos.js";
 
@@ -619,6 +619,8 @@ async function tryRecordAudioQueueWalk(args: {
     // disconnected during the multi-second walk gets neither a write nor a
     // journal entry.
     if (res.destroyed || res.writableEnded) return true;
+    // A provider error reaches the client as the provider sent it.
+    if (relayFalUpstreamError(err, req, res, journal, pathname, syntheticReq)) return true;
     journal.add({
       method: req.method ?? "POST",
       path: pathname,

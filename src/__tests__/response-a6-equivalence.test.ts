@@ -312,12 +312,9 @@ describe("A6 real HTTP policy preservation", () => {
         expect(upstream.requests).toHaveLength(strict === "true" ? 0 : 1);
       }
       expect(wires[0].status).toBe(503);
-      expect(wires[1].status).toBe(502);
-      expect(wires[1].body).toBe(
-        route.id === "fal-queue"
-          ? '{"error":{"message":"Proxy to upstream failed: Submit 418: {\\"a6\\":\\"upstream bytes\\"}","type":"proxy_error"}}'
-          : '{"a6":"upstream bytes"}',
-      );
+      // The provider's own status and bytes, on every route.
+      expect(wires[1].status).toBe(418);
+      expect(wires[1].body).toBe('{"a6":"upstream bytes"}');
       expect(wires[1].headers["content-type"]).toBe("application/json");
       expect(upstream.requests[0].headers["x-a6-control"]).toBe("forwarded");
       expect(upstream.requests[0].headers).not.toHaveProperty("x-aimock-strict");

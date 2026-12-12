@@ -12,7 +12,9 @@ export async function withClaudeFault(
 ) {
   const directory = await mkdtemp(join(tmpdir(), "aimock-stage3-"));
   const file = join(directory, "fixture.json");
-  const mock = new LLMock({ port: 0, chunkSize: 2, metrics: true });
+  // replaySpeed 1: a test that gives the fixture recordedTimings measures the
+  // recorded pace, which replays only when replaySpeed is set.
+  const mock = new LLMock({ port: 0, chunkSize: 2, metrics: true, replaySpeed: 1 });
   const raw: string[] = [];
   let started = false;
   try {

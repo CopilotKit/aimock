@@ -353,17 +353,32 @@ describe.each(STREAM_SITES)("raw stream features: $wire", (site) => {
     expect(frames(site.framing, got.bytes)).toHaveLength(5);
   });
 
-  it("recordedTimings gaps space the frames", async () => {
+  it("recordedTimings gaps space the frames when a replay speed is set", async () => {
     const server = await serve("f", raw(), {
       recordedTimings: {
         ttftMs: 0,
         interChunkDelaysMs: [150, 150, 150, 150],
         totalDurationMs: 600,
       },
+      replaySpeed: 1,
     });
     const got = await send(server.url, site.path, site.body("f"));
     expect(got.status).toBe(200);
     expect(got.ms).toBeGreaterThanOrEqual(500);
+    expect(frames(site.framing, got.bytes)).toHaveLength(5);
+  });
+
+  it("recordedTimings replay at once without a replay speed", async () => {
+    const server = await serve("f", raw(), {
+      recordedTimings: {
+        ttftMs: 300,
+        interChunkDelaysMs: [300, 300, 300, 300],
+        totalDurationMs: 1500,
+      },
+    });
+    const got = await send(server.url, site.path, site.body("f"));
+    expect(got.status).toBe(200);
+    expect(got.ms).toBeLessThan(500);
     expect(frames(site.framing, got.bytes)).toHaveLength(5);
   });
 
@@ -527,9 +542,19 @@ const CASES: Case[] = [
     name: "recordedTimings (no profile) with nonStreamingTimingAllProviders",
     opts: {
       recordedTimings: { ttftMs: TTFT, interChunkDelaysMs: [], totalDurationMs: TTFT },
+      replaySpeed: 1,
       nonStreamingTimingAllProviders: true,
     },
     waits: { chat: true, other: true },
+  },
+  {
+    // A recording replays at once unless a replay speed opts in to its pace.
+    name: "recordedTimings without a replay speed",
+    opts: {
+      recordedTimings: { ttftMs: TTFT, interChunkDelaysMs: [], totalDurationMs: TTFT },
+      nonStreamingTimingAllProviders: true,
+    },
+    waits: { chat: false, other: false },
   },
 ];
 

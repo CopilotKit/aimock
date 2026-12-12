@@ -428,6 +428,8 @@ Match counts are tracked per fixture group. Use `resetMatchCounts()` between tes
 
 ### Streaming physics (realistic timing)
 
+Recorded fixtures carry `recordedTimings`, but replay answers at once unless a replay speed is set (`--replay-speed 1` / `replaySpeed: 1` replays the recorded pace, `2` twice as fast). `streamingProfile` and `latency` apply either way.
+
 ```typescript
 mock.onMessage(
   "tell me a story",

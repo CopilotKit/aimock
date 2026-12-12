@@ -190,8 +190,11 @@ interface CatalogCase {
   override?: "true" | "false";
   warning?: string;
   response?: Partial<JournalEntry["response"]>;
+  /** The provider answered: its status and bytes are relayed and recorded as a catalog fixture. */
   proxy?: boolean;
 }
+
+const UPSTREAM_ERROR_BODY = '{"error":"stub: unavailable"}';
 
 const cases: CatalogCase[] = [
   { name: "empty-defaults", fixtures: [] },
@@ -248,13 +251,13 @@ const cases: CatalogCase[] = [
     response: { source: "proxy", strictOverride: false },
   },
   {
-    name: "upstream-error-fallback",
+    // The provider's own error answer is relayed and recorded as sent, as
+    // VCR-style recorders do; aimock does not swap in a synthesized listing.
+    name: "upstream-error-relayed",
     fixtures: mixedFixtures,
     record: "error",
-    golden: "openrouter-video-models-mixed-endpoints",
-    response: { source: "internal" },
-    warning:
-      'OpenRouter video models proxy failed (Models 503: {"error":"stub: unavailable"}) — falling back to the synthesized listing',
+    proxy: true,
+    response: { status: 503, source: "proxy" },
   },
 ];
 
@@ -266,7 +269,9 @@ async function captureCase(testCase: CatalogCase) {
   });
   const fixturePath = mkdtempSync(join(tmpdir(), "aimock-video-catalog-"));
   try {
-    const server = await startGoldenServer(testCase.fixtures, {
+    // A copy: record mode appends what it records to the server's fixture
+    // list, which must not leak into the next case's server.
+    const server = await startGoldenServer([...testCase.fixtures], {
       strict: testCase.strict,
       ...(testCase.record
         ? { record: { providers: { openrouter: upstream.url }, fixturePath } }
@@ -295,7 +300,10 @@ async function captureCase(testCase: CatalogCase) {
         journal,
         upstreamHits,
         warnings: warn.mock.calls,
-        recordedFiles: readdirSync(fixturePath),
+        recordedFixtures: readdirSync(fixturePath).map(
+          (file) =>
+            JSON.parse(readFileSync(join(fixturePath, file), "utf8")) as { fixtures: Fixture[] },
+        ),
       };
     } finally {
       warn.mockRestore();
@@ -313,10 +321,13 @@ async function captureCase(testCase: CatalogCase) {
 describe("real video catalog equivalence", () => {
   it.each(cases)("$name preserves HTTP bytes, diagnostics and journal", async (testCase) => {
     const got = await captureCase(testCase);
-    expect(got.exchange.status).toBe(200);
+    const upstreamFailed = testCase.record === "error";
+    const upstreamBody = upstreamFailed ? UPSTREAM_ERROR_BODY : PROXY_BODY;
+    expect(got.exchange.status).toBe(testCase.proxy && upstreamFailed ? 503 : 200);
+    // A proxied answer is the provider's bytes as sent.
     expect(got.exchange.body).toBe(
       testCase.proxy
-        ? PROXY_BODY
+        ? upstreamBody
         : goldenBody(testCase.golden ?? "openrouter-video-models-defaults-empty-fixtures"),
     );
     expect(got.exchange.headers["content-type"]).toBe(
@@ -330,14 +341,50 @@ describe("real video catalog equivalence", () => {
         response: { status: 200, fixture: null, ...testCase.response },
       },
     ]);
-    expect(got.warnings).toEqual(testCase.warning ? [[testCase.warning]] : []);
-    const hits = testCase.proxy || testCase.record === "error";
+    // The query reaches the provider as the client sent it.
     expect(got.upstreamHits).toEqual(
-      hits
-        ? [{ method: "GET", url: "/api/v1/videos/models", authorization: "Bearer k", body: "" }]
+      testCase.proxy
+        ? [
+            {
+              method: "GET",
+              url: "/api/v1/videos/models?limit=1",
+              authorization: "Bearer k",
+              body: "",
+            },
+          ]
         : [],
     );
-    expect(got.recordedFiles).toEqual([]);
-    retainEvidence(testCase.name, got);
+    if (testCase.proxy) {
+      // Record mode saves the provider's answer as a catalog fixture.
+      expect(got.recordedFixtures).toHaveLength(1);
+      expect(got.recordedFixtures[0].fixtures).toEqual([
+        {
+          match: {
+            endpoint: "catalog",
+            catalogRequest: {
+              provider: "openrouter",
+              method: "GET",
+              path: "/api/v1/videos/models",
+              query: "limit=1",
+            },
+            // An error answer is the first in its request's sequence.
+            ...(upstreamFailed && { sequenceIndex: 0 }),
+          },
+          response: { json: JSON.parse(upstreamBody), status: upstreamFailed ? 503 : 200 },
+        },
+      ]);
+      expect(got.warnings.map(([line]) => String(line))).toEqual([
+        expect.stringContaining("CATALOG GET — proxying to"),
+        expect.stringContaining("Response recorded →"),
+      ]);
+    } else {
+      expect(got.recordedFixtures).toEqual([]);
+      expect(got.warnings).toEqual(testCase.warning ? [[testCase.warning]] : []);
+    }
+    retainEvidence(testCase.name, {
+      ...got,
+      warnings: testCase.proxy ? got.warnings.length : got.warnings,
+      recordedFixtures: got.recordedFixtures.length,
+    });
   });
 });

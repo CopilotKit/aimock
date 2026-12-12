@@ -83,10 +83,20 @@ export type AGUIEventType = "RUN_STARTED" | "RUN_FINISHED" | "RUN_ERROR" | "STEP
 export interface AGUIFixture {
     // (undocumented)
     delayMs?: number;
+    error?: AGUIFixtureError;
     // (undocumented)
     events: AGUIEvent[];
     // (undocumented)
     match: AGUIFixtureMatch;
+}
+
+// @public
+export interface AGUIFixtureError {
+    // (undocumented)
+    body: string;
+    contentType?: string;
+    // (undocumented)
+    status: number;
 }
 
 // @public (undocumented)
@@ -95,6 +105,7 @@ export interface AGUIFixtureMatch {
     message?: string | RegExp;
     // (undocumented)
     predicate?: (input: AGUIRunAgentInput) => boolean;
+    sequenceIndex?: number;
     // (undocumented)
     stateKey?: string;
     // (undocumented)
@@ -784,6 +795,18 @@ export function buildToolCallChunk(delta: string, opts?: AGUIBuildOpts & {
 // @public
 export function buildToolCallResponse(toolName: string, args: string, opts?: AGUIBuildOpts): AGUIEvent[];
 
+// @public
+type CatalogProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+
+// @public
+interface CatalogRequestMatch {
+    method?: "GET";
+    path: string;
+    provider: CatalogProvider;
+    query?: string;
+    testId?: string;
+}
+
 // @public (undocumented)
 type ChaosAction = "drop" | "malformed" | "rateLimit" | "disconnect";
 
@@ -960,7 +983,7 @@ interface ErrorResponse {
 export function extractLastUserMessage(input: AGUIRunAgentInput): string;
 
 // @public
-export function findFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[]): AGUIFixture | null;
+export function findFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[], sequenceCounts?: ReadonlyMap<string, number>): AGUIFixture | null;
 
 // @public (undocumented)
 interface Fixture {
@@ -1041,6 +1064,7 @@ interface FixtureHold {
 
 // @public (undocumented)
 interface FixtureMatch {
+    catalogRequest?: CatalogRequestMatch;
     // (undocumented)
     context?: string;
     embeddingRequest?: {
@@ -1049,7 +1073,7 @@ interface FixtureMatch {
         dimensions?: unknown;
     };
     // (undocumented)
-    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
     hasToolResult?: boolean;
     // (undocumented)
     inputText?: string | RegExp;
@@ -1057,6 +1081,7 @@ interface FixtureMatch {
     model?: string | RegExp;
     // (undocumented)
     predicate?: (req: ChatCompletionRequest) => boolean;
+    requestHash?: string;
     // (undocumented)
     responseFormat?: string;
     sequenceIndex?: number;

@@ -45,8 +45,14 @@ class AIMockServer:
         api_key: str | None = None,
         enable_misbehavior: bool = False,
         responses_tools: str | None = None,
+        normalize: list[str] | None = None,
     ) -> None:
         self.node_manager = node_manager
+        # Regular expressions (``--normalize``, ``pattern`` or ``/pattern/flags``)
+        # removed from message text before matching and recording, so a value
+        # that changes between a recording and its replay (a date note) does
+        # not make the replay miss.
+        self.normalize = list(normalize or [])
         self.port = port
         self.fixtures_path = fixtures_path
         self.api_key = api_key
@@ -117,6 +123,8 @@ class AIMockServer:
             cmd.append("--misbehavior")
         if self.responses_tools is not None:
             cmd.extend(["--responses-tools", self.responses_tools])
+        for rule in self.normalize:
+            cmd.extend(["--normalize", rule])
 
         child_env = os.environ.copy()
         # The plugin option owns child auth. Do not inherit a developer's or
@@ -236,6 +244,7 @@ class AIMockServer:
             "systemMessage",
             "inputText",
             "embeddingRequest",
+            "catalogRequest",
             "toolCallId",
             "toolResultContains",
             "toolName",
@@ -246,6 +255,7 @@ class AIMockServer:
             "sequenceIndex",
             "turnIndex",
             "hasToolResult",
+            "requestHash",
             "context",
         }
     )

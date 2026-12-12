@@ -1,6 +1,6 @@
 {
   "exchange": {
-    "status": 200,
+    "status": 503,
     "headers": {
       "access-control-allow-headers": "*",
       "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -9,16 +9,16 @@
       "content-type": "application/json",
       "x-request-id": "req-<#0>"
     },
-    "body": "{\"data\":[{\"id\":\"acme/video-a\",\"name\":\"acme/video-a\",\"supported_durations\":[4,8],\"supported_resolutions\":[\"720p\",\"1080p\"],\"supported_aspect_ratios\":[\"16:9\",\"9:16\",\"1:1\"],\"supported_frame_images\":[],\"supported_sizes\":[],\"generate_audio\":false,\"seed\":true,\"pricing_skus\":[]}]}"
+    "body": "{\"error\":\"stub: unavailable\"}"
   },
   "journal": [
     {
       "method": "GET",
       "path": "/api/v1/videos/models",
       "response": {
-        "status": 200,
+        "status": 503,
         "fixture": null,
-        "source": "internal"
+        "source": "proxy"
       }
     }
   ],

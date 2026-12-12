@@ -235,9 +235,13 @@
           that specify a string <code>match.model</code>. When no video fixture contributes a string
           model, a built-in default set is served instead (with a warning if video fixtures are
           loaded but none has a string model). In record mode the listing is relayed verbatim from
-          the upstream instead (journaled <code>source: "proxy"</code>, never recorded as a
-          fixture), falling back to the synthesis if the upstream is unreachable. Strict mode
-          disables the proxy &mdash; a strict request is always served the synthesized listing.
+          the upstream instead, with the provider's own status (journaled
+          <code>source: "proxy"</code>), and recorded as a
+          <code>"endpoint": "catalog"</code> fixture like every catalog GET (see
+          <a href="/record-replay">Record &amp; Replay</a>); an unreachable, hung or over-cap
+          upstream answers aimock's own 502. A recorded catalog fixture answers in every mode.
+          Otherwise strict mode disables the proxy &mdash; a strict request is served the
+          synthesized listing.
         </p>
 
         <h2>Removed Models</h2>

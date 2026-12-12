@@ -345,7 +345,7 @@ describe("A3 real HTTP policy/error equivalence", () => {
             },
             body: JSON.stringify(request(wire, "proxy")),
           });
-          expect(got.status).toBe(header === "true" ? 503 : 502);
+          expect(got.status).toBe(header === "true" ? 503 : 429);
           evidence(`${wire}-proxy-${header}`, {
             exchange: got,
             journal: journal(server.instance.journal),

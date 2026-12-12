@@ -462,7 +462,9 @@ data: [DONE]</code></pre>
           <code>limit</code>/<code>limit_remaining</code> means unlimited) and
           <code>GET /api/v1/credits</code> returns
           <code>{ data: { total_credits, total_usage } }</code>. All three are read-only and require
-          no fixtures.
+          no fixtures. In record mode they go to OpenRouter and its real answers (including the 401
+          for a wrong key) are recorded and replayed per test; see
+          <a href="/record-replay#catalog-and-count-routes">Record &amp; Replay</a>.
         </p>
 
         <h2>Error Envelope</h2>

@@ -7,6 +7,7 @@ import type { Logger } from "./logger.js";
 import type { MetricsRegistry } from "./metrics.js";
 import type { McpFakeAddOrigin, McpFakeAddResult } from "./mcp-fakes.js";
 import type { StreamHoldRegistry } from "./response/hold.js";
+import type { NormalizeRule } from "./normalize.js";
 
 // aimock type definitions — shared across all provider adapters and the fixture router.
 
@@ -304,6 +305,14 @@ export interface FixtureMatch {
    * request has no user message, it falls back to scanning the whole conversation.
    */
   hasToolResult?: boolean;
+  /**
+   * Hash of the whole request ({@link RecordConfig.matchOn} `"request"`): every
+   * message (system prompt and tool results included), the tools, `tool_choice`,
+   * `response_format`, `temperature`, `max_tokens` and the model without its
+   * date suffix, taken after `requestTransform`. When set, a request matches
+   * only if it hashes the same. Written by the recorder; rarely hand-written.
+   */
+  requestHash?: string;
   endpoint?:
     | "chat"
     | "image"
@@ -326,8 +335,40 @@ export interface FixtureMatch {
     | "realtime"
     | "realtime-transcription"
     | "realtime-translation"
-    | "openai-live";
+    | "openai-live"
+    | "catalog";
+  /**
+   * The catalog GET a `catalog` fixture answers (`endpoint: "catalog"`
+   * required): a model listing, a model detail or a key check. The recorder
+   * writes it for every catalog GET it forwards; see {@link CatalogRequestMatch}.
+   */
+  catalogRequest?: CatalogRequestMatch;
   context?: string;
+}
+
+/**
+ * The providers whose catalog GETs aimock can record and replay.
+ */
+export type CatalogProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+
+/**
+ * One catalog GET, as a `catalog` fixture matches it. Credentials are never
+ * part of it: the `key` query parameter is dropped, and no header is kept.
+ */
+export interface CatalogRequestMatch {
+  /** The provider's dialect. On `/v1/models` Anthropic headers select `anthropic`. */
+  provider: CatalogProvider;
+  /** Only `"GET"`. Default `"GET"`. */
+  method?: "GET";
+  /** The request path without its query, e.g. `/v1/models` or `/v1beta/models/gemini-2.5-flash`. */
+  path: string;
+  /**
+   * The query without `key` and `testId`, compared in any order
+   * (`limit=1&after_id=x` equals `after_id=x&limit=1`). Absent means no query.
+   */
+  query?: string;
+  /** The request's `X-Test-Id`. Absent matches every test id. */
+  testId?: string;
 }
 
 // Fixture response types
@@ -1387,6 +1428,8 @@ export interface FixtureFileEntry {
      * `FixtureMatch.hasToolResult`.
      */
     hasToolResult?: boolean;
+    /** Mirrors the runtime FixtureMatch.requestHash. */
+    requestHash?: string;
     endpoint?:
       | "chat"
       | "image"
@@ -1409,7 +1452,10 @@ export interface FixtureFileEntry {
       | "realtime"
       | "realtime-transcription"
       | "realtime-translation"
-      | "openai-live";
+      | "openai-live"
+      | "catalog";
+    /** Mirrors the runtime FixtureMatch.catalogRequest. */
+    catalogRequest?: CatalogRequestMatch;
     context?: string;
     // predicate not supported in JSON files
   };
@@ -1734,6 +1780,9 @@ export type RecordProviderKey =
   | "byteplus"
   | "byteplus-speech";
 
+/** See {@link RecordConfig.matchOn}. */
+export type RecordMatchOn = "lastMessage" | "request";
+
 export interface RecordConfig {
   providers: Partial<Record<RecordProviderKey, string>>;
   /**
@@ -1758,6 +1807,16 @@ export interface RecordConfig {
    * canonical alias (e.g. "gpt-4o"). Default: false.
    */
   recordFullModelVersion?: boolean;
+  /**
+   * What a recorded chat fixture matches on. `"lastMessage"` (the default)
+   * keeps the match as before: the last user message, model, turnIndex,
+   * hasToolResult and context. `"request"` also saves `match.requestHash`, a
+   * hash of the whole request after `requestTransform` (every message, the
+   * system prompt, tools and sampling settings), so two conversations that end
+   * on the same words but differ earlier each record and replay their own
+   * answer. Fixtures recorded without it replay exactly as before.
+   */
+  matchOn?: RecordMatchOn;
   /**
    * fal-specific recording knobs for the queue-walk recorder. During recording
    * the queue handler POSTs submit, polls `status_url` until COMPLETED, then
@@ -1879,6 +1938,14 @@ export interface MockServerOptions {
   host?: string;
   latency?: number;
   chunkSize?: number;
+  /**
+   * Divides every replay delay (2 = twice as fast). Recorded answers replay
+   * at once unless this is set: a fixture's `recordedTimings` (captured by
+   * the recorder) pace a replay only when a replay speed is set here, on the
+   * CLI (`--replay-speed`), in the config file or on the fixture. `1` replays
+   * the recorded pace. Explicit `latency` and `streamingProfile` delays apply
+   * either way, scaled by this (default 1).
+   */
   replaySpeed?: number;
   /** Log verbosity. CLI default is "info"; programmatic default (when omitted) is "silent". */
   logLevel?: "silent" | "warn" | "info" | "debug";
@@ -2014,6 +2081,18 @@ export interface MockServerOptions {
    */
   requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
   /**
+   * Declarative normalisation: each rule's regular expression is replaced (by
+   * default removed) in the text of every message, before matching and before
+   * recording, so a value that changes between a recording and its replay (a
+   * date or time note, a generated id) does not make the replay miss. The
+   * request forwarded upstream while recording is left as sent. Runs before
+   * `requestTransform`, and like it switches `userMessage` / `inputText`
+   * matching to exact equality. Also set by the CLI's repeatable
+   * `--normalize` and the config file's `llm.normalize`. An invalid rule fails
+   * at startup.
+   */
+  normalize?: NormalizeRule[];
+  /**
    * Configure fal.ai queue polling progression. By default a job completes
    * on submit (preserves the legacy `COMPLETED`-on-submit shape). Opt into a
    * realistic `IN_QUEUE → IN_PROGRESS → COMPLETED` progression by setting
@@ -2101,7 +2180,11 @@ export interface HandlerDefaults {
   misbehaviorCounters?: MisbehaviorCounters;
   latency: number;
   chunkSize: number;
-  replaySpeed: number;
+  /**
+   * The replay speed the user set, if any. Undefined means recorded timings
+   * replay at once; explicit delays scale by 1.
+   */
+  replaySpeed?: number;
   logger: Logger;
   /**
    * Reads resolve to a `ChaosScope` on a real server (baseline + per-testId
