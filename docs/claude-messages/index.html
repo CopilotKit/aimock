@@ -186,9 +186,13 @@ curl 'http://localhost:4010/v1/models/claude-test' \
   --data '{"model":"claude-test","messages":[{"role":"user","content":"hello"}]}'</code></pre>
         </div>
         <p>
-          Counts ignore fixture usage. Messages responses use fixture counts and otherwise default
-          to zero. To make a response agree with an estimate, set its fixture usage explicitly.
-          Missing or invalid messages return a native 400.
+          Counts ignore fixture usage. Messages responses use the fixture's counts; a fixture with
+          no <code>usage</code> reports estimated counts, as the real API always reports what a
+          request cost: <code>input_tokens</code> from the whole request (system, messages, tool
+          calls and results, tool definitions) and <code>output_tokens</code> from the served
+          answer, about 1 token per 4 characters, with <code>cache_creation_input_tokens</code> and
+          <code>cache_read_input_tokens</code> at 0 (aimock models no prompt cache, so it never
+          reports a cache hit). Missing or invalid messages return a native 400.
         </p>
         <p>
           Count routes never proxy or record, and their POSTs create internal journal entries.
