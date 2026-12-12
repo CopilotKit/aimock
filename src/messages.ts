@@ -20,8 +20,16 @@ import type {
   FixtureBlock,
   ResponseOverrides,
   ToolCall,
+  ToolSearch,
 } from "./types.js";
 import { offeredClaudeTools } from "./claude-offered-tools.js";
+import {
+  resolveClaudeToolSearches,
+  serverToolResultViolation,
+  toolSearchContentBlocks,
+  toolSearchStreamEvents,
+  type ServedToolSearch,
+} from "./claude-tool-search.js";
 import {
   toolArgsForWire,
   servedToolArgs,
@@ -652,6 +660,7 @@ function buildClaudeToolCallStreamEvents(
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
   redactedThinking?: string[],
+  toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
   // A tool-only turn has no text for `citations` to point at.
   resolveCitations("", overrides?.citations);
@@ -721,6 +730,10 @@ function buildClaudeToolCallStreamEvents(
 
     blockIndex++;
   }
+
+  // Server-side tool searches, after the thinking and before the calls to the tools they found.
+  events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+  blockIndex += 2 * toolSearches.length;
 
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
@@ -844,6 +857,7 @@ function buildClaudeToolCallResponse(
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
   redactedThinking?: string[],
+  toolSearches: ServedToolSearch[] = [],
 ): object {
   // A tool-only turn has no text for `citations` to point at.
   resolveCitations("", overrides?.citations);
@@ -865,6 +879,9 @@ function buildClaudeToolCallResponse(
       signature: reasoningSignature ?? PLACEHOLDER_SIGNATURE,
     });
   }
+
+  // Server-side tool searches, after the thinking and before the calls to the tools they found.
+  contentBlocks.push(...toolSearches.flatMap(toolSearchContentBlocks));
 
   for (const tc of toolCalls) {
     const args = servedToolArgs(tc, "object", logger);
@@ -900,6 +917,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
   reasoningSignature?: string,
   redactedThinking?: string[],
   blocks?: FixtureBlock[],
+  toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
   const msgId = overrides?.id ?? generateMessageId();
   const effectiveModel = overrides?.model ?? model;
@@ -978,8 +996,14 @@ function buildClaudeContentWithToolCallsStreamEvents(
       overrides,
     );
     let textPos = 0;
+    // Server-side tool searches follow the turn's opening text block, or open the turn.
+    const pushSearches = (): void => {
+      events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+      blockIndex += 2 * toolSearches.length;
+    };
+    if (ordered[0]?.type !== "text") pushSearches();
 
-    for (const block of ordered) {
+    for (const [position, block] of ordered.entries()) {
       if (block.type === "text") {
         events.push({
           type: "content_block_start",
@@ -1006,6 +1030,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
         });
 
         blockIndex++;
+        if (position === 0) pushSearches();
       } else {
         const toolUseId = block.id || generateToolUseId();
 
@@ -1090,6 +1115,10 @@ function buildClaudeContentWithToolCallsStreamEvents(
 
   blockIndex++;
 
+  // Server-side tool searches, between the text and the calls to the tools they found.
+  events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+  blockIndex += 2 * toolSearches.length;
+
   // Tool use blocks
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
@@ -1151,8 +1180,10 @@ function buildClaudeContentWithToolCallsResponse(
   reasoningSignature?: string,
   redactedThinking?: string[],
   blocks?: FixtureBlock[],
+  toolSearches: ServedToolSearch[] = [],
 ): object {
   const contentBlocks: object[] = [];
+  const searchBlocks = toolSearches.flatMap(toolSearchContentBlocks);
 
   // Redacted-thinking blocks lead the content array (before thinking / text /
   // tool_use); see the helper for the ordering caveat.
@@ -1198,11 +1229,14 @@ function buildClaudeContentWithToolCallsResponse(
     );
     let textPos = 0;
     blockHasTools = outcome.hasToolCalls;
-    for (const block of ordered) {
+    // Server-side tool searches follow the turn's opening text block, or open the turn.
+    if (ordered[0]?.type !== "text") contentBlocks.push(...searchBlocks);
+    for (const [position, block] of ordered.entries()) {
       if (block.type === "text") {
         const citations = block.citations ?? textCitations[textPos];
         textPos++;
         contentBlocks.push(claudeTextBlock(block.text, citations ?? []));
+        if (position === 0) contentBlocks.push(...searchBlocks);
       } else {
         contentBlocks.push(
           toolUseBlock({ name: block.name, arguments: block.arguments, id: block.id }),
@@ -1214,6 +1248,8 @@ function buildClaudeContentWithToolCallsResponse(
     // that the text block now carries `citations` when the fixture has URL
     // citations.
     contentBlocks.push(claudeTextBlock(content, claudeCitations(content, overrides)));
+    // Server-side tool searches, between the text and the calls to the tools they found.
+    contentBlocks.push(...searchBlocks);
     for (const tc of toolCalls) {
       contentBlocks.push(toolUseBlock(tc));
     }
@@ -1262,6 +1298,8 @@ export function prepareClaudeMisbehavior(
     citations: boolean;
     /** Sign the served thinking block (Messages: bound to the request; see thinking-binding.ts). */
     sign?: (thinking: string, recorded?: string) => string;
+    /** Server-side tool searches the reply serves (Messages only; see claude-tool-search.ts). */
+    toolSearches?: ServedToolSearch[];
   },
 ): PreparedClaudeMisbehavior {
   const response = plan.response;
@@ -1471,6 +1509,7 @@ export function prepareClaudeMisbehavior(
           context.logger,
           ...args,
           preparedResponse.blocks,
+          context.toolSearches,
         )
       : isToolCallResponse(preparedResponse)
         ? buildClaudeToolCallStreamEvents(
@@ -1479,6 +1518,7 @@ export function prepareClaudeMisbehavior(
             Math.max(1, context.chunkSize),
             context.logger,
             ...args,
+            context.toolSearches,
           )
         : buildClaudeTextStreamEvents(content, model, Math.max(1, context.chunkSize), ...args);
     if (plan.summary.fault === "stop-length-mid-tool") {
@@ -1516,9 +1556,10 @@ export function prepareClaudeMisbehavior(
         context.logger,
         ...args,
         preparedResponse.blocks,
+        context.toolSearches,
       )
     : isToolCallResponse(preparedResponse)
-      ? buildClaudeToolCallResponse(toolCalls, model, context.logger, ...args)
+      ? buildClaudeToolCallResponse(toolCalls, model, context.logger, ...args, context.toolSearches)
       : buildClaudeTextResponse(content, model, ...args);
   return { reasoning, stream: false, body, plan: preparedPlan, usage };
 }
@@ -1719,6 +1760,34 @@ export async function handleMessages(
       }
       logger.warn(`THINKING: ${check.message} (strict off — replaying anyway)`);
     }
+  }
+
+  // A `tool_result` for a server tool's `srvtoolu_...` id: the API rejects the request (the
+  // server tool's result is the API's own block). Strict ON → that 400; strict OFF → warn + replay.
+  const serverToolResult = serverToolResultViolation(claudeReq.messages);
+  if (serverToolResult) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).strict) {
+      logger.error(`SERVER TOOL: ${serverToolResult}`);
+      journal.add({
+        method: req.method ?? "POST",
+        path: req.url ?? "/v1/messages",
+        headers: flattenHeaders(req.headers),
+        body: null,
+        response: {
+          status: 400,
+          fixture: null,
+          ...strictOverrideField(defaults.strict, req.headers),
+        },
+      });
+      // The "thinking" template is Anthropic's own 400 shape: `{ type: "error", error: {...} }`.
+      writeErrorResponse(
+        res,
+        400,
+        renderError("messages", "thinking", { message: serverToolResult }).body,
+      );
+      return;
+    }
+    logger.warn(`SERVER TOOL: ${serverToolResult} (strict off — replaying anyway)`);
   }
 
   // Mirror the converter's consumption gate: inert tools values remain tolerated.
@@ -1959,6 +2028,11 @@ export async function handleMessages(
       strict: resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       citations: true,
       sign: (thinking, recorded) => signThinking(claudeReq, thinking, recorded),
+      toolSearches: resolveClaudeToolSearches(
+        (misbehavior.response as { toolSearches?: ToolSearch[] }).toolSearches,
+        claudeReq.tools,
+        logger,
+      ),
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
     if (!prepared.stream) {
@@ -2073,6 +2147,7 @@ export async function handleMessages(
     // Generated `files` have no Anthropic Messages projection: reject before any byte is written.
     rejectGeneratedFiles(response, "Anthropic Messages");
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Anthropic Messages");
+    const toolSearches = resolveClaudeToolSearches(response.toolSearches, claudeReq.tools, logger);
     if (claudeReq.stream !== true) {
       await deliverJson(
         res,
@@ -2090,6 +2165,7 @@ export async function handleMessages(
               effReasoningSignature,
               effRedactedThinking,
               response.blocks,
+              toolSearches,
             ),
             inputTransformations,
           ),
@@ -2107,6 +2183,7 @@ export async function handleMessages(
         effReasoningSignature,
         effRedactedThinking,
         response.blocks,
+        toolSearches,
       );
       await deliverStream(
         res,
@@ -2258,6 +2335,7 @@ export async function handleMessages(
     // Generated `files` have no Anthropic Messages projection: reject before any byte is written.
     rejectGeneratedFiles(response, "Anthropic Messages");
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Anthropic Messages");
+    const toolSearches = resolveClaudeToolSearches(response.toolSearches, claudeReq.tools, logger);
     if (claudeReq.stream !== true) {
       await deliverJson(
         res,
@@ -2273,6 +2351,7 @@ export async function handleMessages(
               overrides,
               effReasoningSignature,
               effRedactedThinking,
+              toolSearches,
             ),
             inputTransformations,
           ),
@@ -2288,6 +2367,7 @@ export async function handleMessages(
         overrides,
         effReasoningSignature,
         effRedactedThinking,
+        toolSearches,
       );
       await deliverStream(
         res,
