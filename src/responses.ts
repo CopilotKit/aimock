@@ -2177,7 +2177,7 @@ export async function handleResponses(
   });
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
-  attachSentRequest(completionReq, req, responsesReq);
+  attachSentRequest(completionReq, req, responsesReq, raw);
 
   // Emit a synthetic `reasoning.encrypted_content` only when the request wants it
   // (opted in via `include`, or stateless `store: false` — mirrors real OpenAI).

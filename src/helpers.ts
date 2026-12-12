@@ -1270,12 +1270,13 @@ export function attachSentRequest(
   request: ChatCompletionRequest,
   req: http.IncomingMessage,
   body: unknown,
+  raw: string,
 ): void {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(req.headers)) {
     if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(", ") : value;
   }
-  sentRequests.set(request, { path: req.url ?? "/", headers, body });
+  sentRequests.set(request, { path: req.url ?? "/", headers, body, raw });
 }
 
 /** The request as the client sent it, where the handler recorded one. */

@@ -1330,7 +1330,7 @@ export async function handleGemini(
   const completionReq = geminiToCompletionRequest(geminiReq, model, streaming);
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
-  attachSentRequest(completionReq, req, sentBody);
+  attachSentRequest(completionReq, req, sentBody, raw);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(

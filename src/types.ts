@@ -1078,6 +1078,8 @@ export interface SentRequest {
   headers: Record<string, string>;
   /** The parsed request body, untouched by aimock. Read it; do not change it. */
   body: unknown;
+  /** The request body's text, byte for byte as it arrived. */
+  raw: string;
 }
 
 export type ResponseFactory = (

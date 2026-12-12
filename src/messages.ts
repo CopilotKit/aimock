@@ -1762,7 +1762,7 @@ export async function handleMessages(
   // Convert to ChatCompletionRequest for fixture matching
   const completionReq = claudeToCompletionRequest(claudeReq);
   completionReq._context = getContext(req);
-  attachSentRequest(completionReq, req, claudeReq);
+  attachSentRequest(completionReq, req, claudeReq, raw);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(

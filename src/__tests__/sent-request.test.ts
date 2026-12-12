@@ -107,6 +107,7 @@ describe("the request as the client sent it", () => {
       for (const sent of [seen.predicate, seen.factory]) {
         expect(sent?.path).toBe(wire.path);
         expect(sent?.body).toEqual(wire.body);
+        expect(sent?.raw).toBe(JSON.stringify(wire.body));
         // The factory sees the header as sent; only the journal's copy is redacted.
         expect(sent?.headers.authorization).toBe("Bearer sk-sent");
       }
