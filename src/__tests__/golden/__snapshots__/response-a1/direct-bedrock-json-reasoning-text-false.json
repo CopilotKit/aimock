@@ -4,7 +4,7 @@
     "headers": {
       "content-type": "application/json"
     },
-    "body": "{\"id\":\"msg_<#0>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Reason\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Answer\"}],\"model\":\"gpt-4\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}"
+    "body": "{\"id\":\"msg_<#0>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Reason\",\"signature\":\"signature\"},{\"type\":\"text\",\"text\":\"Answer\"}],\"model\":\"gpt-4\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}"
   },
   "journal": [
     {

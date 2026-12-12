@@ -1002,15 +1002,24 @@ export function strictNoMatchLogLine(
  *
  * Capability is decided from the REQUESTED model id (what the backend was wired
  * to), not any `overrides.model` echoed in the payload.
+ *
+ * A recorded Claude `reasoningSignature` with no plaintext is still a thinking
+ * block, with empty text: Claude's newer models default to
+ * `thinking.display: "omitted"`, sending an empty `thinking` and the whole
+ * thinking encrypted in `signature`, which the client must hand back unchanged
+ * (platform.claude.com/docs/en/build-with-claude/thinking). Callers that render
+ * Claude thinking pass it, and get `""` (a block to emit) rather than undefined.
  */
 export function resolveReasoningForModel(
   reasoning: string | undefined,
   model: string | undefined,
   strict: boolean,
   logger: Logger,
+  reasoningSignature?: string,
 ): string | undefined {
-  if (!reasoning) return undefined;
-  if (isReasoningModel(model)) return reasoning;
+  const shown = reasoning || (reasoningSignature ? "" : undefined);
+  if (shown === undefined) return undefined;
+  if (isReasoningModel(model)) return shown;
   if (strict) {
     logger.error(
       `Strict mode: fixture has a reasoning channel but model "${model}" is not reasoning-capable — suppressing reasoning emission`,
