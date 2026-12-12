@@ -12,9 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LLMock } from "./helpers/misbehavior-enabled.js";
 
 const SYSTEM = "You are a careful assistant who answers in full sentences. ".repeat(30);
-const TOOL_DESCRIPTION = "Look up the current weather for a city and return a report. ".repeat(
-  20,
-);
+const TOOL_DESCRIPTION = "Look up the current weather for a city and return a report. ".repeat(20);
 const TOOL_ARGS = JSON.stringify({ city: "Paris", detail: "hourly ".repeat(40) });
 const TOOL_RESULT = "Sunny, 21 degrees, light wind from the west. ".repeat(60);
 const USER = "What is the weather in Paris?";
@@ -86,7 +84,12 @@ const anthropicBody = ({ system, tools, toolTurn }: Parts) => ({
           {
             role: "assistant",
             content: [
-              { type: "tool_use", id: "toolu_1", name: "get_weather", input: JSON.parse(TOOL_ARGS) },
+              {
+                type: "tool_use",
+                id: "toolu_1",
+                name: "get_weather",
+                input: JSON.parse(TOOL_ARGS),
+              },
             ],
           },
           {
@@ -328,7 +331,8 @@ const STEPS: { parts: Parts; added: number }[] = [
   { parts: { system: true, tools: true, toolTurn: false }, added: TOOL_DESCRIPTION.length },
   {
     parts: { system: true, tools: true, toolTurn: true },
-    added: TOOL_RESULT.length + "get_weather".length,
+    // The call (its arguments) and its result are both billed input.
+    added: TOOL_ARGS.length + TOOL_RESULT.length,
   },
 ];
 
