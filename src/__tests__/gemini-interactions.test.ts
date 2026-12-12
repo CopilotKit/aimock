@@ -41,18 +41,13 @@ function post(
       },
       (res) => {
         const chunks: Buffer[] = [];
-        const done = () =>
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
           resolve({
             status: res.statusCode ?? 0,
             headers: res.headers,
             body: Buffer.concat(chunks).toString(),
           });
-        res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", done);
-        // A stream cut part way (truncateAfterChunks) never ends: what arrived is the body.
-        res.on("error", () => {});
-        res.on("close", () => {
-          if (!res.complete) done();
         });
       },
     );

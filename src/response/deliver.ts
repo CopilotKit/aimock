@@ -103,25 +103,6 @@ function journalUnwritable(
 }
 
 /**
- * Wait until what the response already wrote has left for the client. Node corks a response's
- * socket until the next tick, so a destroy in the tick that wrote the frames threw them away, and
- * the client saw the connection close before a single byte (`truncateAfterChunks: 4` read as a
- * request that never got an answer, not as a stream cut after its fourth frame). Bounded, so a
- * client that stops reading cannot hold the teardown.
- */
-async function flushWritten(res: http.ServerResponse): Promise<void> {
-  const socket = res.socket;
-  if (!socket || socket.destroyed || !socket.writable) return;
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 1_000);
-    socket.write("", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
-}
-
-/**
  * Deliver one streamed reply and journal how it ended. Builds the HTTP
  * lifecycle (client close + fixture interruption) and runs the frame loop on
  * it. When the loop stops early it destroys `res` (if it has not ended) and
@@ -176,9 +157,6 @@ export async function deliverStream<F>(
     if (!completed) {
       // Read before the destroy below, which makes any response look torn down.
       const answeredElsewhere = (headSentBefore || res.writableEnded) && !tornDown(res, lifecycle);
-      // A fixture's own interruption (`truncateAfterChunks`, `disconnectAfterMs`) delivers the
-      // frames it let through, and only then drops the connection.
-      if (lifecycle.cause() === "fixture") await flushWritten(res);
       if (!res.writableEnded) res.destroy();
       if (answeredElsewhere) journalAnsweredElsewhere(entry, res);
       else journalTeardown(entry, res, lifecycle);
