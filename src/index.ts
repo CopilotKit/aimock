@@ -542,6 +542,7 @@ export type {
   CustomToolCallMessage,
   ResponsesToolsMode,
   ToolCallResponse,
+  ToolSearch,
   ErrorResponse,
   EmbeddingResponse,
   FixtureResponse,

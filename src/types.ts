@@ -706,6 +706,27 @@ export type ResponsesFixtureBlock =
   | FixtureBlock
   | { type: "customToolCall"; name: string; input: string; id?: string; namespace?: string };
 
+/**
+ * One search by Anthropic's server-side tool search tool
+ * (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool), served on the
+ * Claude Messages wire as a `server_tool_use` block calling the request's tool search tool and the
+ * `tool_search_tool_result` block that answers it, after the turn's opening text block (if any)
+ * and before its tool calls. The search tool's name and input key come from the request: `query`
+ * for `tool_search_tool_bm25_*`, `pattern` for `tool_search_tool_regex_*`. A request without a
+ * tool search tool gets no search blocks (a warning is logged), and every other wire ignores
+ * the field with a warning.
+ */
+export interface ToolSearch {
+  /** The search's input: the BM25 `query`, or the regex `pattern`. */
+  query: string;
+  /** The tools the search found, as `tool_reference` blocks, in order. May be empty. */
+  found: string[];
+  /** The `srvtoolu_...` id; generated when omitted. */
+  id?: string;
+  /** The search's optional `limit` input (1 to 10,000). */
+  limit?: number;
+}
+
 export interface ToolCallResponse extends ResponseOverrides {
   toolCalls: ToolCall[];
   /**
@@ -729,6 +750,8 @@ export interface ToolCallResponse extends ResponseOverrides {
    */
   thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
+  /** Anthropic server-side tool searches; see {@link ToolSearch}. */
+  toolSearches?: ToolSearch[];
 }
 
 export interface ContentWithToolCallsResponse extends ResponseOverrides {
@@ -777,6 +800,8 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
    */
   thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
+  /** Anthropic server-side tool searches; see {@link ToolSearch}. */
+  toolSearches?: ToolSearch[];
 }
 
 export interface ErrorResponse {
@@ -1410,6 +1435,8 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
    */
   thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
+  /** See {@link ToolCallResponse.toolSearches}. */
+  toolSearches?: ToolSearch[];
 }
 
 export interface FixtureFileTextResponse extends ResponseOverrides {
@@ -1469,6 +1496,8 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
    */
   thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
+  /** See {@link ToolCallResponse.toolSearches}. */
+  toolSearches?: ToolSearch[];
 }
 
 export type FixtureFileResponse =

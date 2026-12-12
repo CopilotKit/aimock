@@ -681,6 +681,57 @@ function validateWebSearches(
 }
 
 /**
+ * `toolSearches` (Anthropic server-side tool search, see `ToolSearch` in types.ts): each entry a
+ * `{ query, found, id?, limit? }`, served before the tool calls they found. A text response
+ * has no tool calls to serve them with, so it ignores them (a warning).
+ */
+function validateToolSearches(
+  response: { toolSearches?: unknown },
+  fixtureIndex: number,
+  results: ValidationResult[],
+  servable: boolean,
+): void {
+  const searches = response.toolSearches;
+  if (searches === undefined) return;
+  const error = (message: string): void => {
+    results.push({ severity: "error", fixtureIndex, message });
+  };
+  if (!Array.isArray(searches)) {
+    error("toolSearches must be an array of { query, found } objects");
+    return;
+  }
+  if (!servable) {
+    results.push({
+      severity: "warning",
+      fixtureIndex,
+      message: "toolSearches on a text response are ignored — they are served with toolCalls",
+    });
+  }
+  for (const [j, search] of searches.entries()) {
+    if (typeof search !== "object" || search === null || Array.isArray(search)) {
+      error(`toolSearches[${j}] must be an object`);
+      continue;
+    }
+    const { query, found, id, limit } = search as Record<string, unknown>;
+    if (typeof query !== "string" || query === "") {
+      error(`toolSearches[${j}].query must be a non-empty string`);
+    }
+    if (!Array.isArray(found) || found.some((name) => typeof name !== "string" || name === "")) {
+      error(`toolSearches[${j}].found must be an array of tool names`);
+    }
+    if (id !== undefined && (typeof id !== "string" || !id.startsWith("srvtoolu_"))) {
+      error(`toolSearches[${j}].id must be a "srvtoolu_..." string`);
+    }
+    if (
+      limit !== undefined &&
+      (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 10_000)
+    ) {
+      error(`toolSearches[${j}].limit must be an integer from 1 to 10000`);
+    }
+  }
+}
+
+/**
  * Path (`customToolCalls[j]` or `responsesBlocks[j]`) of the first custom
  * tool call a static fixture response carries, or undefined. Factory
  * responses are skipped.
@@ -1395,6 +1446,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response as { toolSearches?: unknown }, i, results, false);
       }
 
       // ContentWithToolCalls response checks
@@ -1444,6 +1496,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Optional ordered `blocks` checks — validated whenever present on the
@@ -1492,6 +1545,7 @@ export function validateFixtures(
           }
         }
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Error response checks

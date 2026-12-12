@@ -1,11 +1,25 @@
 # @copilotkit/aimock
 
-## [1.56.0] - 2026-12-12
+## [1.57.0] - 2026-12-12
 
 ### Added
 
 - `toolCallChunks` lays a streamed Chat Completions reply's tool calls out as providers do: `"split"` (the default, OpenAI's: a call's id and name with empty arguments, then its arguments in slices), `"atomic"` (each call whole in one chunk), `"batched"` (every call whole in one chunk) or `"interleaved"` (every call's head first, then the arguments of all of them by turns). The calls, their ids and arguments are the same in every layout, so a client that rebuilds parallel calls from chunks can be tested on each
 - `interruptWith: "reset"` drops a stream that `truncateAfterChunks` or `disconnectAfterMs` interrupts with a TCP reset, after the chunks it let through, so the client reads `ECONNRESET`, as it does when a provider's connection, or a proxy's in front of it, drops part way. `"close"` stays the default
+
+### Changed
+
+- `aimock-pytest` 0.7.31 defaults to `@copilotkit/aimock` 1.57.0
+
+## [1.56.0] - 2026-12-12
+
+### Added
+
+- `toolSearches` replays Anthropic's server-side tool search on the Messages API: each `{ query, found, id?, limit? }` is served as a `server_tool_use` block calling the request's search tool (`query` for `tool_search_tool_bm25_*`, `pattern` for `tool_search_tool_regex_*`) and the `tool_search_tool_result` naming the tools it found, after the turn's opening text block and before its tool calls, streamed as the API streams them (the search's input in `input_json_delta`s, the result whole). A request without a tool search tool gets no search blocks, with a warning; every other wire ignores the field with a warning. Recording keeps a real search as `toolSearches`, streamed and not, so it replays
+
+### Fixed
+
+- Under strict mode a `tool_result` answering a server tool's `srvtoolu_...` id (tool search, web search, code execution) is refused with the API's 400; strict off warns and replays. A recorded stream's `server_tool_use` input no longer counts as dropped chunks
 
 ### Changed
 
