@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.56.0] - 2026-12-12
+
+### Added
+
+- The ChatGPT plan's Codex backend's Responses WebSocket, at `/backend-api/codex/responses` under any prefix (`wss://chatgpt.com/backend-api/codex/responses`): the same continuation as `/v1/responses` (`previous_response_id` with only the new items, `previous_response_not_found` on a miss), one response at a time per connection and no named lanes, as Codex's own client sends it (openai/codex `codex-rs/codex-api/src/endpoint/responses_websocket.rs`). A `stream_id` a request names is not echoed: every frame goes out on the connection's one lane, which is what a client that sent lanes to the real backend met. `/v1/responses` keeps OpenAI's lanes
+
+### Changed
+
+- `aimock-pytest` 0.7.30 defaults to `@copilotkit/aimock` 1.56.0
+
 ## [1.55.0] - 2026-12-12
 
 ### Added
