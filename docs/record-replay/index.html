@@ -885,8 +885,9 @@ try {
           <code>cache_write_tokens</code> and its nested <code>cache_write_tokens_details</code>)
           and <code>output_tokens_details</code> (<code>reasoning_tokens</code>); on Chat
           Completions <code>prompt_tokens_details</code> and <code>completion_tokens_details</code>.
-          A test can check how much of a recorded run's input the provider read from its cache. A
-          fixture without a breakdown replays without one.
+          A test can check how much of a recorded run's input the provider read from its cache. On
+          Chat Completions a fixture without a breakdown replays without one; the Responses API
+          always carries both, as OpenAI's does, with zeros when the fixture gives none.
         </p>
         <p>
           <strong>Record with usage enabled to get cost.</strong> If the recorded request did not

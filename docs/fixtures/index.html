@@ -961,11 +961,13 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 served as supplied: <code>input_tokens_details</code> and
                 <code>output_tokens_details</code> on the Responses API,
                 <code>prompt_tokens_details</code> and <code>completion_tokens_details</code> on
-                Chat Completions. Claude Messages and Bedrock Claude invoke also accept
-                <code>cache_read_input_tokens</code>, <code>cache_creation_input_tokens</code> and a
-                <code>cache_creation</code> object (see
-                <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token counts
-                are auto-computed from content length
+                Chat Completions. The Responses API always carries both breakdowns, as OpenAI's
+                does: a fixture without them is served <code>cached_tokens</code>,
+                <code>cache_write_tokens</code> and <code>reasoning_tokens</code> at 0. Claude
+                Messages and Bedrock Claude invoke also accept <code>cache_read_input_tokens</code>,
+                <code>cache_creation_input_tokens</code> and a <code>cache_creation</code> object
+                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token
+                counts are auto-computed from content length
               </td>
             </tr>
             <tr>

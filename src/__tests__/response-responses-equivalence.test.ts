@@ -275,22 +275,36 @@ async function capture(wire: Wire, id: string) {
   }
 }
 
+/**
+ * Responses usage as OpenAI sends it: both breakdowns always present (its `ResponseUsage` type
+ * requires them), each after its own count, zeros when the fixture gives none.
+ */
+const RESPONSES_USAGE_KEYS = [
+  "input_tokens",
+  "input_tokens_details",
+  "output_tokens",
+  "output_tokens_details",
+  "total_tokens",
+];
+
+function responsesUsage([input, output, total]: readonly number[]) {
+  return {
+    input_tokens: input,
+    input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+    output_tokens: output,
+    output_tokens_details: { reasoning_tokens: 0 },
+    total_tokens: total,
+  };
+}
+
 describe("actual Responses HTTP and WS equivalence", () => {
   for (const wire of wires) {
     for (const shape of Object.keys(shapes)) {
       for (const [usage, { expected }] of Object.entries(usages)) {
         it(`${wire}-${shape}-${usage}`, async () => {
           const response = await capture(wire, `${shape}-${usage}`);
-          expect(response.usage).toEqual({
-            input_tokens: expected[0],
-            output_tokens: expected[1],
-            total_tokens: expected[2],
-          });
-          expect(Object.keys(response.usage ?? {})).toEqual([
-            "input_tokens",
-            "output_tokens",
-            "total_tokens",
-          ]);
+          expect(response.usage).toEqual(responsesUsage(expected));
+          expect(Object.keys(response.usage ?? {})).toEqual(RESPONSES_USAGE_KEYS);
           expect(response.status).toBe("completed");
         });
       }
@@ -317,16 +331,8 @@ describe("actual Responses HTTP and WS equivalence", () => {
             ? "incomplete"
             : "completed",
         );
-        expect(Object.keys(response.usage ?? {})).toEqual([
-          "input_tokens",
-          "output_tokens",
-          "total_tokens",
-        ]);
-        expect(response.usage).toEqual({
-          input_tokens: faultUsage[fault][0],
-          output_tokens: faultUsage[fault][1],
-          total_tokens: faultUsage[fault][2],
-        });
+        expect(Object.keys(response.usage ?? {})).toEqual(RESPONSES_USAGE_KEYS);
+        expect(response.usage).toEqual(responsesUsage(faultUsage[fault]));
       });
     }
   }
