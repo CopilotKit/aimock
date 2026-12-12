@@ -325,10 +325,14 @@ describe("real usage loading and recording equivalence", () => {
       replay = await startGoldenServer(loaded);
       const replayed = await captureHttp(`${replay.url}/v1/chat/completions`, request);
       expect(replayed.status).toBe(200);
+      // The counts and OpenAI's own breakdowns, as recorded; OpenRouter-only
+      // fields (cost, is_byok, …) stay off a direct OpenAI reply.
       expect(responseJson(replayed.body)).toHaveProperty("usage", {
         prompt_tokens: 0,
         completion_tokens: 7,
         total_tokens: 7,
+        prompt_tokens_details: SANITIZED_USAGE.prompt_tokens_details,
+        completion_tokens_details: SANITIZED_USAGE.completion_tokens_details,
       });
       evidence("record-replay", replayed);
     } finally {

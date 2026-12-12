@@ -1522,7 +1522,8 @@ describe("W7 recording adoption", () => {
 
   it.each([
     ["recorder.ts", 11],
-    ["stream-collapse.ts", 10],
+    // + the Responses stream's terminal-event usage capture.
+    ["stream-collapse.ts", 11],
   ] as const)("%s retains every capture call", (file, count) => {
     expect(calls(source(`src/${file}`), capture())).toHaveLength(count);
   });
@@ -1551,7 +1552,8 @@ describe("W7 recording adoption", () => {
   });
 
   it.each([
-    ["collapseOpenAISSEWithResponsesTools", 2],
+    // Chat usage frames, transcript usage, and the Responses terminal event.
+    ["collapseOpenAISSEWithResponsesTools", 3],
     ["collapseAnthropicSSE", 1],
     ["collapseResponsesJSON", 1],
     ["collapseGeminiSSE", 1],

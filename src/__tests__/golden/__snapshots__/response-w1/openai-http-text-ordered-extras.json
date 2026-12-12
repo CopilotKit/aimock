@@ -8,5 +8,5 @@
     "content-type": "application/json",
     "x-request-id": "req-<#0>"
   },
-  "body": "{\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"hello world!\",\"refusal\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":3,\"total_tokens\":6}}"
+  "body": "{\"id\":\"chatcmpl-<#1>\",\"object\":\"chat.completion\",\"created\":\"<epoch>\",\"model\":\"openai/gpt-4o\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"hello world!\",\"refusal\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":3,\"total_tokens\":6,\"prompt_tokens_details\":{\"audio_tokens\":4,\"cached_tokens\":0,\"cache_write_tokens\":0,\"unknown\":null},\"completion_tokens_details\":{\"extra\":9,\"reasoning_tokens\":0}}}"
 }

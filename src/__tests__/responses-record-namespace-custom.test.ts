@@ -418,6 +418,19 @@ async function streamedItems(baseUrl: string, userMessage: string): Promise<unkn
   throw new Error(`no response.completed in stream for ${userMessage}`);
 }
 
+/**
+ * A recorded response without its usage. The recorder keeps the usage a
+ * Responses stream reports on `response.completed`; this upstream (aimock,
+ * fixtures without usage) reports zeros. The tool-call shape is what the
+ * tests below compare.
+ */
+function withoutStreamUsage(response: Fixture["response"]): Fixture["response"] {
+  const copy = { ...response } as Record<string, unknown>;
+  expect(copy.usage).toEqual({ input_tokens: 0, output_tokens: 0, total_tokens: 0 });
+  delete copy.usage;
+  return copy as Fixture["response"];
+}
+
 const upstreamFixtures: FixtureFileEntry[] = [
   {
     match: { userMessage: "custom only" },
@@ -505,7 +518,8 @@ describe("record -> replay round trip keeps Responses namespace and custom tool 
       const parsed = JSON.parse(readFileSync(join(dir, file), "utf8")) as {
         fixtures: { match: { userMessage: string }; response: Fixture["response"] }[];
       };
-      for (const fx of parsed.fixtures) recorded.set(fx.match.userMessage, fx.response);
+      for (const fx of parsed.fixtures)
+        recorded.set(fx.match.userMessage, withoutStreamUsage(fx.response));
     }
     expect(recorded.get("custom only")).toEqual({
       toolCalls: [],
@@ -595,7 +609,8 @@ describe("record without responsesTools extended writes what 1.44.0 wrote (#505 
       const parsed = JSON.parse(readFileSync(join(dir, file), "utf8")) as {
         fixtures: { match: { userMessage: string }; response: Fixture["response"] }[];
       };
-      for (const fx of parsed.fixtures) recorded.set(fx.match.userMessage, fx.response);
+      for (const fx of parsed.fixtures)
+        recorded.set(fx.match.userMessage, withoutStreamUsage(fx.response));
     }
     expect(recorded.get("custom only")).toEqual({ content: "" });
     expect(recorded.get("namespaced function")).toEqual({
