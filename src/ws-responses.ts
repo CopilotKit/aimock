@@ -33,12 +33,14 @@ import {
   contentWithToolCallsStreamEvents,
   prepareResponsesMisbehavior,
   buildResponsesMisbehavior,
+  type ResponsesRequest,
   type ResponsesSSEEvent,
   type ResponsesInputItem,
   type ResponsesToolDef,
   type ResponsesTextFormat,
   type ResponsesTextConfig,
 } from "./responses.js";
+import { compactionEvents, isCompactionRequest } from "./response/compaction.js";
 import {
   fixtureToolCallErrorCode,
   isFixtureToolCallError,
@@ -321,6 +323,21 @@ async function processMessage(
     include: (parsed as { include?: string[] }).include,
     store: (parsed as { store?: boolean }).store,
   };
+
+  // A compaction request: answered by the API itself with one compaction item,
+  // over WebSocket as over HTTP (responses.ts `compactionEvents`).
+  if (isCompactionRequest(responsesReq as ResponsesRequest)) {
+    journal.add({
+      method: "WS",
+      path: "/v1/responses",
+      headers: flattenHeaders(defaults.upgradeHeaders ?? {}),
+      body: responsesReq as ResponsesRequest,
+      response: { status: 200, fixture: null },
+    });
+    for (const event of compactionEvents(responsesReq as ResponsesRequest))
+      ws.send(JSON.stringify(event));
+    return;
+  }
 
   // Gate encrypted-reasoning emission identically to the HTTP transport so the
   // agent-framework#7233 stateless-replay path works over WebSocket too.

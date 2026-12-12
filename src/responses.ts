@@ -82,6 +82,7 @@ import { resolveRequestDecisions, strictOverrideField } from "./response/policy.
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { recordedReasoning } from "./response/recorded-reasoning.js";
+import { isCompactionRequest, writeCompactionResponse } from "./response/compaction.js";
 
 // ─── Responses API request types ────────────────────────────────────────────
 
@@ -118,7 +119,7 @@ export interface ResponsesTextConfig {
   [key: string]: unknown;
 }
 
-interface ResponsesRequest {
+export interface ResponsesRequest {
   model: string;
   input: string | ResponsesInputItem[];
   instructions?: string;
@@ -2174,6 +2175,20 @@ export async function handleResponses(
       return;
     }
     defaults.logger.warn(`REASONING: ${reasoningRefusal.message} (strict off — replaying anyway)`);
+  }
+
+  // A compaction request: the normal request with `{"type": "compaction_trigger"}` as its last input
+  // item. OpenAI answers it itself, with one opaque `compaction` item, whatever the fixtures say.
+  if (isCompactionRequest(responsesReq)) {
+    journal.add({
+      method: req.method ?? "POST",
+      path: req.url ?? "/v1/responses",
+      headers: flattenHeaders(req.headers),
+      body: responsesReq,
+      response: { status: 200, fixture: null },
+    });
+    writeCompactionResponse(res, responsesReq);
+    return;
   }
 
   // Convert to ChatCompletionRequest for fixture matching
