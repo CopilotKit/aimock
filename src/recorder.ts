@@ -2425,6 +2425,27 @@ function buildFixtureResponse(
               })
               .join("")
           : undefined;
+      // The reasoning block's signature (last-signature-wins) and each redacted
+      // block (`reasoningContent.redactedContent`, base64), as a real Converse
+      // answer carries them (xAI Grok returns both), so a replay hands back
+      // what the model would check.
+      const converseSignature = reasoningBlocks
+        .map((b) => {
+          const rt = (b.reasoningContent as Record<string, unknown>)?.reasoningText as
+            | Record<string, unknown>
+            | undefined;
+          return typeof rt?.signature === "string" ? rt.signature : undefined;
+        })
+        .filter((one): one is string => !!one)
+        .at(-1);
+      const converseRedacted = reasoningBlocks
+        .map((b) => (b.reasoningContent as Record<string, unknown>)?.redactedContent)
+        .filter((one): one is string => typeof one === "string" && one.length > 0);
+      const reasoningSpread = {
+        ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
+        ...(bedrockReasoning && converseSignature ? { reasoningSignature: converseSignature } : {}),
+        ...(converseRedacted.length > 0 ? { redactedThinking: converseRedacted } : {}),
+      };
 
       if (hasToolCalls) {
         const toolCalls: ToolCall[] = toolUseBlocks.map((b) => {
@@ -2440,27 +2461,27 @@ function buildFixtureResponse(
             ...usageSpread,
             content: joinedText,
             toolCalls,
-            ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
+            ...reasoningSpread,
           };
         }
         return {
           ...usageSpread,
           toolCalls,
-          ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
+          ...reasoningSpread,
         };
       }
       if (hasContent) {
         return {
           ...usageSpread,
           content: joinedText,
-          ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
+          ...reasoningSpread,
         };
       }
       // Recognized Bedrock Converse shape but empty content
       return {
         ...usageSpread,
         content: "",
-        ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
+        ...reasoningSpread,
       };
     }
   }

@@ -1,5 +1,16 @@
 # @copilotkit/aimock
 
+## [1.51.2] - 2026-12-12
+
+### Fixed
+
+- Bedrock ConverseStream recording saves the real answer: Bedrock names each event in `:event-type` and sends a bare payload, which recorded as empty content
+- Bedrock Converse records and replays a reasoning `signature` and `redactedContent` blocks (xAI Grok), streamed and not
+
+### Changed
+
+- `aimock-pytest` 0.7.15 defaults to `@copilotkit/aimock` 1.51.2
+
 ## [1.51.1] - 2026-12-12
 
 ### Fixed
