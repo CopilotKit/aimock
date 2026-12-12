@@ -61,6 +61,7 @@ import type { FrameCodec } from "./response/frame-loop.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing.js";
+import { withEstimatedUsage } from "./response/usage/default-usage.js";
 import type { Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
 import { applyChaosAsync } from "./chaos.js";
@@ -781,13 +782,18 @@ export async function handleBedrock(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.
@@ -875,13 +881,18 @@ export async function handleBedrock(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.
@@ -920,13 +931,18 @@ export async function handleBedrock(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.
@@ -1831,13 +1847,18 @@ export async function handleBedrockStream(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.
@@ -1880,13 +1901,18 @@ export async function handleBedrockStream(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.
@@ -1925,13 +1951,18 @@ export async function handleBedrockStream(
     if (response.webSearches?.length) {
       logger.warn("webSearches in fixture response are not supported for Bedrock API — ignoring");
     }
-    const overrides = extractOverrides(response);
     const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
       response.reasoningSignature,
+    );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      extractOverrides(response),
+      completionReq,
+      servedPayloadLength(response, effReasoning),
     );
     // The served thinking block's signature: the recorded one or one aimock issues, bound to this
     // request (thinking-binding.ts). The builders write an empty one.

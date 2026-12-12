@@ -59,6 +59,7 @@ import {
   attachSentRequest,
 } from "./helpers.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
+import { withEstimatedUsage } from "./response/usage/default-usage.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -2175,7 +2176,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2205,6 +2206,12 @@ export async function handleMessages(
         effReasoning,
         recordedSignature,
       );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2278,7 +2285,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2308,6 +2315,12 @@ export async function handleMessages(
         effReasoning,
         recordedSignature,
       );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2371,7 +2384,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2401,6 +2414,12 @@ export async function handleMessages(
         effReasoning,
         recordedSignature,
       );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
