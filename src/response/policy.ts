@@ -134,6 +134,8 @@ export function resolveRequestDecisions(
     upstream: !strict,
     reasoningSuppression: strict,
     thinkingRejection: strict,
+    // Sampling parameters a model refuses together (sampling-params.ts).
+    samplingRejection: strict,
     mcpRecordingStrict: strict,
     strictOverride: strict !== (serverDefault ?? false) ? strict : undefined,
   });

@@ -1,6 +1,6 @@
 # @copilotkit/aimock
 
-## [1.54.2] - 2026-12-12
+## [1.57.3] - 2026-12-12
 
 ### Fixed
 
@@ -8,7 +8,64 @@
 
 ### Changed
 
-- `aimock-pytest` 0.7.29 defaults to `@copilotkit/aimock` 1.54.2
+- `aimock-pytest` 0.7.34 defaults to `@copilotkit/aimock` 1.57.3
+
+## [1.57.2] - 2026-12-12
+
+### Fixed
+
+- Anthropic Messages and Bedrock InvokeModel replies report what the request cost when the fixture scripts no usage, as the real API always does: `input_tokens` estimated from the whole request (system, messages, tool calls and results, tool definitions), `output_tokens` from the served answer (about 1 token per 4 characters, as for Chat Completions), and `cache_creation_input_tokens` and `cache_read_input_tokens` at 0, in the body, in `message_start`, and again in `message_delta`; Bedrock streams also carry `amazon-bedrock-invocationMetrics`. They reported 0 before, so a client that budgets its context from the reported input saw an empty conversation. aimock models no prompt cache, so it never reports a cache hit; script `usage` to test one. A fixture's own `usage` always wins
+
+### Changed
+
+- `aimock-pytest` 0.7.33 defaults to `@copilotkit/aimock` 1.57.2
+
+## [1.57.1] - 2026-12-12
+
+### Changed
+
+- Messages API: a request that sets both `temperature` and `top_p` on Claude Opus 4.1 or any later Claude model (4.5, 4.6, 5 and on) is refused 400 `invalid_request_error` "`temperature` and `top_p` cannot both be specified for this model.", as the API refuses it (strict; strict off warns). Older models (Claude 3.x, Sonnet 4, Opus 4) take both, as before. Not checked in record mode, where the real API answers
+- `aimock-pytest` 0.7.32 defaults to `@copilotkit/aimock` 1.57.1
+
+## [1.57.0] - 2026-12-12
+
+### Added
+
+- `toolCallChunks` lays a streamed Chat Completions reply's tool calls out as providers do: `"split"` (the default, OpenAI's: a call's id and name with empty arguments, then its arguments in slices), `"atomic"` (each call whole in one chunk), `"batched"` (every call whole in one chunk) or `"interleaved"` (every call's head first, then the arguments of all of them by turns). The calls, their ids and arguments are the same in every layout, so a client that rebuilds parallel calls from chunks can be tested on each
+- `interruptWith: "reset"` drops a stream that `truncateAfterChunks` or `disconnectAfterMs` interrupts with a TCP reset, after the chunks it let through, so the client reads `ECONNRESET`, as it does when a provider's connection, or a proxy's in front of it, drops part way. `"close"` stays the default
+
+### Changed
+
+- `aimock-pytest` 0.7.31 defaults to `@copilotkit/aimock` 1.57.0
+
+## [1.56.0] - 2026-12-12
+
+### Added
+
+- `toolSearches` replays Anthropic's server-side tool search on the Messages API: each `{ query, found, id?, limit? }` is served as a `server_tool_use` block calling the request's search tool (`query` for `tool_search_tool_bm25_*`, `pattern` for `tool_search_tool_regex_*`) and the `tool_search_tool_result` naming the tools it found, after the turn's opening text block and before its tool calls, streamed as the API streams them (the search's input in `input_json_delta`s, the result whole). A request without a tool search tool gets no search blocks, with a warning; every other wire ignores the field with a warning. Recording keeps a real search as `toolSearches`, streamed and not, so it replays
+
+### Fixed
+
+- Under strict mode a `tool_result` answering a server tool's `srvtoolu_...` id (tool search, web search, code execution) is refused with the API's 400; strict off warns and replays. A recorded stream's `server_tool_use` input no longer counts as dropped chunks
+
+### Changed
+
+- `aimock-pytest` 0.7.30 defaults to `@copilotkit/aimock` 1.56.0
+
+## [1.55.0] - 2026-12-12
+
+### Added
+
+- A fixture's `predicate` and response factory get the request as the client sent it (`SentRequest`: path, headers, parsed body, raw text) on Chat Completions, Responses, Messages and Gemini, so a fixture can answer on a header such as `anthropic-beta`, a field only one provider has (`thinking`, `context_management`, `store`), or a gateway's path. Headers are as sent there; the journal's copy stays redacted
+- `thinkingBlocks` serves several signed thinking blocks in one Anthropic Messages reply (interleaved thinking; progress updates under `thinking.display: "updates"`), ahead of the reply's own `reasoning` block, each with its recorded signature or one aimock issues, bound to the block before it; sent back changed or out of order they are refused as the API refuses them
+
+### Fixed
+
+- A recorded Gemini thought signature a response factory served is accepted when the client sends it back; it was refused as corrupted, since only loaded fixtures counted as authentic
+
+### Changed
+
+- `aimock-pytest` 0.7.29 defaults to `@copilotkit/aimock` 1.55.0
 
 ## [1.54.1] - 2026-12-12
 

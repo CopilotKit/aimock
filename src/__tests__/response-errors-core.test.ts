@@ -12,6 +12,8 @@ import {
   type ErrorPurpose,
 } from "../response/errors.js";
 import type { ErrorWire } from "../response/profiles.js";
+import { claudeToCompletionRequest } from "../messages.js";
+import { estimateRequestPromptTokens } from "../response/usage/estimate.js";
 import type { ErrorResponse, Fixture } from "../types.js";
 import {
   captureHttp,
@@ -666,7 +668,20 @@ function malformedDiagnostic() {
   throw new Error("Malformed input unexpectedly parsed");
 }
 
-function expectedBody(wire: Wire, id: string) {
+/**
+ * The usage a reply with no fixture usage reports: the whole request in, the served output out,
+ * 4 characters a token, and no cache.
+ */
+function estimatedUsage(raw: string, output: string) {
+  return {
+    input_tokens: estimateRequestPromptTokens(claudeToCompletionRequest(JSON.parse(raw))),
+    output_tokens: Math.max(1, Math.ceil(output.length / 4)),
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+  };
+}
+
+function expectedBody(wire: Wire, id: string, raw: string) {
   const bedrock = wire.startsWith("bedrock");
   const validationMessages = {
     malformed: `Malformed JSON: ${malformedDiagnostic()}`,
@@ -747,14 +762,16 @@ function expectedBody(wire: Wire, id: string) {
         model: bedrock ? "anthropic.claude-3-5-sonnet-20241022-v2:0" : "claude-sonnet-4-5",
         stop_reason: "end_turn",
         stop_sequence: null,
-        usage: { input_tokens: 0, output_tokens: 0 },
+        usage: estimatedUsage(raw, "Reply"),
       });
     default:
       throw new Error(`Missing permanent body expectation for ${id}`);
   }
 }
 
-function expectedFrames(wire: Wire, tool: boolean) {
+function expectedFrames(wire: Wire, tool: boolean, raw: string) {
+  const usage = estimatedUsage(raw, tool ? "lookup{bad" : "Reply");
+  const { input_tokens: input, ...afterInput } = usage;
   const events = [
     {
       type: "message_start",
@@ -769,7 +786,7 @@ function expectedFrames(wire: Wire, tool: boolean) {
             : "anthropic.claude-3-5-sonnet-20241022-v2:0",
         stop_reason: null,
         stop_sequence: null,
-        usage: { input_tokens: 0, output_tokens: 0 },
+        usage,
       },
     },
     {
@@ -790,9 +807,20 @@ function expectedFrames(wire: Wire, tool: boolean) {
     {
       type: "message_delta",
       delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
-      usage: { output_tokens: 0 },
+      // The Messages API repeats input_tokens on message_delta; Bedrock's delta carries output.
+      usage: wire === "messages-stream" ? usage : afterInput,
     },
-    { type: "message_stop" },
+    wire === "messages-stream"
+      ? { type: "message_stop" }
+      : {
+          type: "message_stop",
+          "amazon-bedrock-invocationMetrics": {
+            inputTokenCount: input,
+            outputTokenCount: usage.output_tokens,
+            invocationLatency: 0,
+            firstByteLatency: 0,
+          },
+        },
   ];
   return wire === "messages-stream"
     ? events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}`)
@@ -854,11 +882,11 @@ async function capture(
   });
   expect(captured.status).toBe(status);
   expect(captured.headers).toEqual(expectedHeaders(wire, id, frames));
-  expect(captured.body).toBe(expectedBody(wire, id));
+  expect(captured.body).toBe(expectedBody(wire, id, raw));
   expect(captured.bodyBase64).toBeUndefined();
   expect(captured.tail).toBeUndefined();
   expect(JSON.stringify(captured.frames)).toBe(
-    frames ? JSON.stringify(expectedFrames(wire, id === "tool-arguments")) : undefined,
+    frames ? JSON.stringify(expectedFrames(wire, id === "tool-arguments", raw)) : undefined,
   );
   evidence(`${wire}-${id}`, captured);
   return captured;

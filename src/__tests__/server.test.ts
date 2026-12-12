@@ -1397,6 +1397,101 @@ describe("header forwarding in journal", () => {
   });
 });
 
+describe("Chat Completions tool-call chunk layouts (toolCallChunks)", () => {
+  const calls = [
+    { id: "call_a", name: "type_text", arguments: '{"value":"hello"}' },
+    { id: "call_b", name: "click", arguments: '{"value":"ok"}' },
+  ];
+  type Delta = { index: number; id?: string; function?: { name?: string; arguments?: string } };
+
+  /** Each chunk's tool-call deltas, in order, and the calls a client builds from them. */
+  async function streamed(response: Fixture["response"], layout?: Fixture["toolCallChunks"]) {
+    instance = await createServer([
+      {
+        match: { userMessage: "fill the form" },
+        response,
+        chunkSize: 6,
+        ...(layout && { toolCallChunks: layout }),
+      },
+    ]);
+    const res = await post(`${instance.url}/v1/chat/completions`, {
+      model: "gpt-4",
+      stream: true,
+      messages: [{ role: "user", content: "fill the form" }],
+    });
+    const deltas: Delta[][] = [];
+    let content = "";
+    for (const line of res.body.split("\n")) {
+      if (!line.startsWith("data: {")) continue;
+      const delta = JSON.parse(line.slice(6)).choices[0]?.delta ?? {};
+      if (delta.tool_calls) deltas.push(delta.tool_calls);
+      if (typeof delta.content === "string") content += delta.content;
+    }
+    const built: { id?: string; name?: string; arguments: string }[] = [];
+    for (const delta of deltas.flat()) {
+      const call = (built[delta.index] ??= { arguments: "" });
+      if (delta.id) call.id = delta.id;
+      if (delta.function?.name) call.name = delta.function.name;
+      call.arguments += delta.function?.arguments ?? "";
+    }
+    return { deltas, content, built };
+  }
+
+  const same = calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
+
+  it("split (default): each call's head, then its arguments in slices", async () => {
+    const { deltas, built } = await streamed({ toolCalls: calls });
+    expect(built).toEqual(same);
+    expect(deltas[0]).toEqual([
+      { index: 0, id: "call_a", type: "function", function: { name: "type_text", arguments: "" } },
+    ]);
+    expect(deltas.every((d) => d.length === 1)).toBe(true);
+    expect(deltas.map((d) => d[0].index)).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+  });
+
+  it("atomic: each call whole in one chunk", async () => {
+    const { deltas, built } = await streamed({ toolCalls: calls }, "atomic");
+    expect(built).toEqual(same);
+    expect(deltas).toEqual(
+      calls.map((c, index) => [
+        { index, id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } },
+      ]),
+    );
+  });
+
+  it("batched: every call whole in one chunk", async () => {
+    const { deltas, built } = await streamed({ toolCalls: calls }, "batched");
+    expect(built).toEqual(same);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0].map((d) => [d.index, d.function?.arguments])).toEqual([
+      [0, calls[0].arguments],
+      [1, calls[1].arguments],
+    ]);
+  });
+
+  it("interleaved: every head first, then argument slices by turns", async () => {
+    const { deltas, built } = await streamed(
+      { content: "Filling it in.", toolCalls: calls },
+      "interleaved",
+    );
+    expect(built).toEqual(same);
+    expect(deltas.slice(0, 2).map((d) => [d[0].index, d[0].function?.arguments])).toEqual([
+      [0, ""],
+      [1, ""],
+    ]);
+    expect(deltas.slice(2).map((d) => d[0].index)).toEqual([0, 1, 0, 1, 0, 1]);
+  });
+
+  it("keeps the words beside the calls", async () => {
+    const { content, built } = await streamed(
+      { content: "Filling it in.", toolCalls: calls },
+      "atomic",
+    );
+    expect(content).toBe("Filling it in.");
+    expect(built).toEqual(same);
+  });
+});
+
 describe("stream interruption", () => {
   it("truncateAfterChunks stops stream early and records interruption", async () => {
     // Use enough chunks that without truncation, we'd get many more events.
@@ -1471,6 +1566,65 @@ describe("stream interruption", () => {
       expect(res.aborted).toBe(true);
       expect(res.body).toContain(heard);
       expect(res.body).not.toContain(finish);
+    },
+  );
+
+  // A provider's connection dropped part way reads as ECONNRESET in the client (Python's recv
+  // raises it): a reset, not a close. Read on a raw socket. Node on Linux reports a reset that
+  // follows the data as the stream's end (libuv takes the peer's hang-up as EOF), so the end is
+  // told apart by writing after it: a reset connection refuses the write at once (EPIPE), a
+  // closed one takes it.
+  it.each([
+    { interruptWith: undefined, ending: "end" },
+    { interruptWith: "close" as const, ending: "end" },
+    { interruptWith: "reset" as const, ending: "ECONNRESET" },
+  ])(
+    "an interrupted stream drops with $ending when interruptWith is $interruptWith",
+    async ({ interruptWith, ending }) => {
+      instance = await createServer([
+        {
+          match: { userMessage: "cut after words" },
+          response: { content: "Hello, " },
+          chunkSize: 1000,
+          truncateAfterChunks: 2,
+          ...(interruptWith && { interruptWith }),
+        },
+      ]);
+      const body = JSON.stringify({
+        model: "gpt-4",
+        stream: true,
+        messages: [{ role: "user", content: "cut after words" }],
+      });
+      const { port } = new URL(instance.url);
+      const read = await new Promise<{ text: string; ended: string }>((resolve) => {
+        let text = "";
+        let settled = false;
+        const socket = net.connect(
+          { port: Number(port), host: "127.0.0.1", allowHalfOpen: true },
+          () => {
+            socket.write(
+              `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n` +
+                `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
+                body,
+            );
+          },
+        );
+        const settle = (ended: string): void => {
+          if (settled) return;
+          settled = true;
+          socket.destroy();
+          resolve({ text, ended });
+        };
+        socket.on("data", (chunk: Buffer) => (text += chunk.toString()));
+        socket.on("error", (err: NodeJS.ErrnoException) =>
+          settle(err.code === "EPIPE" ? "ECONNRESET" : (err.code ?? err.message)),
+        );
+        socket.on("end", () => socket.write("x", (err) => settle(err ? "ECONNRESET" : "end")));
+      });
+
+      expect(read.text).toContain('"delta":{"content":"Hello, "}');
+      expect(read.text).not.toContain("data: [DONE]");
+      expect(read.ended).toBe(ending);
     },
   );
 

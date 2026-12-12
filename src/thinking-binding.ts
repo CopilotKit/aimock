@@ -198,20 +198,39 @@ function lastSignature(req: Request): string | null {
  * this request, or a new one aimock issues.
  */
 export function signThinking(req: Request, thinking: string, recorded?: string): string {
+  return signThinkingBlocks(req, [{ thinking, recorded }])[0]!;
+}
+
+/**
+ * The signatures to serve on several thinking blocks of one reply to `req`, in order: each the
+ * recorded one or a new one, each bound to the block before it (the first to the last thinking
+ * block `req` sent), as the API binds the blocks of a message.
+ */
+export function signThinkingBlocks(
+  req: Request,
+  blocks: readonly { thinking: string; recorded?: string }[],
+): string[] {
   const hasher = prefixHasher(req);
   for (const message of messagesOf(req)) hasher.message(message);
-  const prev = lastSignature(req);
-  const binding: Binding = {
-    m: typeof req.model === "string" ? req.model : "",
-    p: hasher.at("assistant", []),
-    r: prev === null ? null : sha(prev),
-    t: sha(thinking),
-  };
-  if (recorded) {
-    remember(recorded, binding);
-    return recorded;
-  }
-  return mint(binding);
+  const p = hasher.at("assistant", []);
+  let prev = lastSignature(req);
+  return blocks.map(({ thinking, recorded }) => {
+    const binding: Binding = {
+      m: typeof req.model === "string" ? req.model : "",
+      p,
+      r: prev === null ? null : sha(prev),
+      t: sha(thinking),
+    };
+    let signature: string;
+    if (recorded) {
+      remember(recorded, binding);
+      signature = recorded;
+    } else {
+      signature = mint(binding);
+    }
+    prev = signature;
+    return signature;
+  });
 }
 
 // ─── Checking what comes back ───────────────────────────────────────────────
@@ -298,9 +317,9 @@ export function checkThinkingBlocks(
 
 /**
  * Recorded real thinking signatures: authentic by construction. Every signature a loaded fixture
- * carries, structured (`reasoningSignature`) or recorded raw (a `thinking` block, a
- * `signature_delta`, a Converse `reasoningContent`), and every one aimock served from a response
- * made at request time.
+ * carries, structured (`reasoningSignature`, each of `thinkingBlocks`' `signature`) or recorded raw
+ * (a `thinking` block, a `signature_delta`, a Converse `reasoningContent`), and every one aimock
+ * served from a response made at request time.
  */
 export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): KnownValues {
   return recordedReasoning(fixtures);

@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadFixtureFile } from "../fixture-loader.js";
+import { claudeToCompletionRequest } from "../messages.js";
+import { estimateRequestPromptTokens } from "../response/usage/estimate.js";
 import {
   resolve as resolveUsage,
   render as renderUsage,
@@ -281,6 +283,26 @@ async function capture(wire: Wire, id: string) {
   );
 }
 
+/** The input a request with no fixture usage reports: the whole request, 4 characters a token. */
+function estimatedInput(id: string): number {
+  return estimateRequestPromptTokens(
+    claudeToCompletionRequest({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 128,
+      messages: [{ role: "user", content: id }],
+      tools: [{ name: "lookup", input_schema: { type: "object" } }],
+    } as Parameters<typeof claudeToCompletionRequest>[0]),
+  );
+}
+
+/** The output it reports: the served text and calls, 4 characters a token. */
+const estimatedOutput = {
+  text: Math.ceil("A reply.".length / 4),
+  tool: Math.ceil('lookup{"city":"Paris"}'.length / 4),
+  combined: Math.ceil("Beforelookup{}".length / 4),
+  blocks: Math.ceil("BeforeAfterlookup{}".length / 4),
+} as const;
+
 describe("actual Anthropic usage and finish equivalence", () => {
   for (const wire of wires) {
     for (const shape of Object.keys(responseShapes)) {
@@ -289,28 +311,38 @@ describe("actual Anthropic usage and finish equivalence", () => {
           const got = await capture(wire, `${shape}-${usage}`);
           expect(got.status).toBe(200);
           expect(got.tail).toBeUndefined();
-          const input = usage === "conflicts" ? 6 : usage === "null-members" ? 4 : 0;
-          const output = usage === "conflicts" ? 9 : usage === "null-members" ? 8 : 0;
-          // Supplied usage always reports both cache counts (0 unless set);
-          // absent or null usage keeps the input/output-only shape.
-          const supplied = usage !== "absent" && usage !== "null";
+          // Supplied usage is served as given; absent or null usage is estimated from the whole
+          // request and the served output, as the real API always reports what a request cost.
+          // Either way both cache counts are reported (0 unless the fixture set them).
+          const input =
+            usage === "conflicts"
+              ? 6
+              : usage === "null-members"
+                ? 4
+                : usage === "zero"
+                  ? 0
+                  : estimatedInput(`${shape}-${usage}`);
+          const output =
+            usage === "conflicts"
+              ? 9
+              : usage === "null-members"
+                ? 8
+                : usage === "zero"
+                  ? 0
+                  : estimatedOutput[shape as keyof typeof estimatedOutput];
           const [creation, read] = usage === "conflicts" ? [2, 3] : [0, 0];
-          const cache = supplied
-            ? `,\\"cache_creation_input_tokens\\":${creation},\\"cache_read_input_tokens\\":${read}`
-            : "";
+          const cache = `,\\"cache_creation_input_tokens\\":${creation},\\"cache_read_input_tokens\\":${read}`;
           const bytes = serializeGolden(got);
           expect(bytes).toContain(
             `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}${cache}}`,
           );
-          if (!supplied) expect(bytes).not.toContain("cache_read_input_tokens");
           expect(bytes).not.toContain('\\"cache_creation\\":');
           if (wire === "messages-stream")
             expect(messageDeltaUsage(got)).toEqual({
-              ...(supplied ? { input_tokens: input } : {}),
+              input_tokens: input,
               output_tokens: output,
-              ...(supplied
-                ? { cache_creation_input_tokens: creation, cache_read_input_tokens: read }
-                : {}),
+              cache_creation_input_tokens: creation,
+              cache_read_input_tokens: read,
             });
           if (wire === "bedrock-stream")
             expect(bytes).toContain(`\\"usage\\":{\\"output_tokens\\":${output}${cache}}`);

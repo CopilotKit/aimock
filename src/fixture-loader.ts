@@ -190,6 +190,8 @@ export function entryToFixture(
       truncateAfterChunks: entry.truncateAfterChunks,
     }),
     ...(entry.disconnectAfterMs !== undefined && { disconnectAfterMs: entry.disconnectAfterMs }),
+    ...(entry.interruptWith !== undefined && { interruptWith: entry.interruptWith }),
+    ...(entry.toolCallChunks !== undefined && { toolCallChunks: entry.toolCallChunks }),
     ...(entry.streamingProfile !== undefined && { streamingProfile: entry.streamingProfile }),
     ...(entry.recordedTimings !== undefined && { recordedTimings: entry.recordedTimings }),
     ...(entry.replaySpeed != null && { replaySpeed: entry.replaySpeed }),
@@ -674,6 +676,57 @@ function validateWebSearches(
           });
         }
       }
+    }
+  }
+}
+
+/**
+ * `toolSearches` (Anthropic server-side tool search, see `ToolSearch` in types.ts): each entry a
+ * `{ query, found, id?, limit? }`, served before the tool calls they found. A text response
+ * has no tool calls to serve them with, so it ignores them (a warning).
+ */
+function validateToolSearches(
+  response: { toolSearches?: unknown },
+  fixtureIndex: number,
+  results: ValidationResult[],
+  servable: boolean,
+): void {
+  const searches = response.toolSearches;
+  if (searches === undefined) return;
+  const error = (message: string): void => {
+    results.push({ severity: "error", fixtureIndex, message });
+  };
+  if (!Array.isArray(searches)) {
+    error("toolSearches must be an array of { query, found } objects");
+    return;
+  }
+  if (!servable) {
+    results.push({
+      severity: "warning",
+      fixtureIndex,
+      message: "toolSearches on a text response are ignored — they are served with toolCalls",
+    });
+  }
+  for (const [j, search] of searches.entries()) {
+    if (typeof search !== "object" || search === null || Array.isArray(search)) {
+      error(`toolSearches[${j}] must be an object`);
+      continue;
+    }
+    const { query, found, id, limit } = search as Record<string, unknown>;
+    if (typeof query !== "string" || query === "") {
+      error(`toolSearches[${j}].query must be a non-empty string`);
+    }
+    if (!Array.isArray(found) || found.some((name) => typeof name !== "string" || name === "")) {
+      error(`toolSearches[${j}].found must be an array of tool names`);
+    }
+    if (id !== undefined && (typeof id !== "string" || !id.startsWith("srvtoolu_"))) {
+      error(`toolSearches[${j}].id must be a "srvtoolu_..." string`);
+    }
+    if (
+      limit !== undefined &&
+      (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 10_000)
+    ) {
+      error(`toolSearches[${j}].limit must be an integer from 1 to 10000`);
     }
   }
 }
@@ -1393,6 +1446,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response as { toolSearches?: unknown }, i, results, false);
       }
 
       // ContentWithToolCalls response checks
@@ -1442,6 +1496,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Optional ordered `blocks` checks — validated whenever present on the
@@ -1490,6 +1545,7 @@ export function validateFixtures(
           }
         }
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Error response checks
@@ -1742,6 +1798,27 @@ export function validateFixtures(
         severity: "error",
         fixtureIndex: i,
         message: "disconnectAfterMs must be >= 0",
+      });
+    }
+    if (
+      f.interruptWith !== undefined &&
+      f.interruptWith !== "close" &&
+      f.interruptWith !== "reset"
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `interruptWith must be "close" or "reset"`,
+      });
+    }
+    if (
+      f.toolCallChunks !== undefined &&
+      !["split", "atomic", "batched", "interleaved"].includes(f.toolCallChunks)
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `toolCallChunks must be "split", "atomic", "batched" or "interleaved"`,
       });
     }
     // Stream hold: the shared validator, then the truncation interaction (5.3).

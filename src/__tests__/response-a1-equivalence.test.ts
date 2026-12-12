@@ -52,11 +52,25 @@ function boundCalls(file: ts.SourceFile, checker: ts.TypeChecker, owner: string,
 }
 
 describe("A1 source ownership", () => {
-  for (const [relative, expectedDecisions, expectedErrors] of [
+  for (const [relative, expectedDecisions, expectedErrors, expectedJournals] of [
     // thinkingRejection: the leading-block invariants and, since 1.52.0, the signed-thinking check
-    // (thinking-binding.ts), whose strict refusal is journalled like the others.
-    ["messages.ts", { thinkingRejection: 2, fixtureMiss: 1, reasoningSuppression: 4 }, 12],
-    ["bedrock.ts", { thinkingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 }, 17],
+    // (thinking-binding.ts), whose strict refusal is journalled like the others. strict: since
+    // 1.56.0, the refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts),
+    // journalled and rendered like the others. samplingRejection: `temperature` with `top_p`
+    // (sampling-params.ts), refused and journalled the same way.
+    [
+      "messages.ts",
+      {
+        thinkingRejection: 2,
+        samplingRejection: 1,
+        fixtureMiss: 1,
+        reasoningSuppression: 4,
+        strict: 1,
+      },
+      14,
+      7,
+    ],
+    ["bedrock.ts", { thinkingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 }, 17, 5],
   ] as const) {
     it(`${relative} uses bound policy and error owners at every adopted read`, () => {
       const path = join(sourceRoot, relative);
@@ -85,7 +99,7 @@ describe("A1 source ownership", () => {
       for (const [property, count] of Object.entries(expectedDecisions))
         expect(properties.filter((value) => value === property)).toHaveLength(count);
       expect(boundCalls(file, checker, "response/policy.ts", "strictOverrideField")).toHaveLength(
-        5,
+        expectedJournals,
       );
       expect(boundCalls(file, checker, "response/errors.ts", "renderError")).toHaveLength(
         expectedErrors,

@@ -20,8 +20,16 @@ import type {
   FixtureBlock,
   ResponseOverrides,
   ToolCall,
+  ToolSearch,
 } from "./types.js";
 import { offeredClaudeTools } from "./claude-offered-tools.js";
+import {
+  resolveClaudeToolSearches,
+  serverToolResultViolation,
+  toolSearchContentBlocks,
+  toolSearchStreamEvents,
+  type ServedToolSearch,
+} from "./claude-tool-search.js";
 import {
   toolArgsForWire,
   servedToolArgs,
@@ -48,8 +56,10 @@ import {
   getContext,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  attachSentRequest,
 } from "./helpers.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
+import { withEstimatedUsage } from "./response/usage/default-usage.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -63,8 +73,43 @@ import {
   fixtureThinkingSignatures,
   hasThinkingBindingBeta,
   signThinking,
+  signThinkingBlocks,
   withInputTransformations,
 } from "./thinking-binding.js";
+import { samplingParamsViolation } from "./sampling-params.js";
+
+/**
+ * The blocks a reply serves ahead of its own thinking block (recorded `redacted_thinking`, then
+ * `thinkingBlocks`), and that block's signature. Every thinking block of the reply is signed in
+ * order, each bound to the one before it, so sending them back is checked as the API checks it.
+ */
+function servedThinking(
+  claudeReq: { model?: unknown; system?: unknown; tools?: unknown; messages?: unknown },
+  thinkingBlocks: readonly { thinking: string; signature?: string }[] | undefined,
+  redacted: string[] | undefined,
+  reasoning: string | undefined,
+  recordedSignature: string | undefined,
+): { leading: LeadingThinking[] | undefined; reasoningSignature: string | undefined } {
+  const blocks = [
+    ...(thinkingBlocks ?? []).map((block) => ({
+      thinking: block.thinking,
+      recorded: block.signature,
+    })),
+    ...(reasoning !== undefined ? [{ thinking: reasoning, recorded: recordedSignature }] : []),
+  ];
+  const signatures = blocks.length > 0 ? signThinkingBlocks(claudeReq, blocks) : [];
+  const leading: LeadingThinking[] = [
+    ...(redacted ?? []),
+    ...(thinkingBlocks ?? []).map((block, i) => ({
+      thinking: block.thinking,
+      signature: signatures[i]!,
+    })),
+  ];
+  return {
+    leading: leading.length > 0 ? leading : undefined,
+    reasoningSignature: reasoning !== undefined ? signatures.at(-1) : recordedSignature,
+  };
+}
 import { proxyAndRecord } from "./recorder.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
@@ -430,6 +475,12 @@ interface ClaudeSSEEvent {
 }
 
 /**
+ * A block served ahead of the answer's own thinking block: a recorded `redacted_thinking` block's
+ * opaque data, or a thinking block of `thinkingBlocks` with the signature it is served with.
+ */
+type LeadingThinking = string | { thinking: string; signature: string };
+
+/**
  * Emit faithful Anthropic `redacted_thinking` content-block events at the head
  * of a streamed turn — one `content_block_start` (carrying the opaque `data`)
  * and `content_block_stop` per recorded block, with NO deltas (real Anthropic
@@ -447,14 +498,38 @@ interface ClaudeSSEEvent {
 function pushRedactedThinkingStreamEvents(
   events: ClaudeSSEEvent[],
   startIndex: number,
-  redactedThinking: string[] | undefined,
+  redactedThinking: LeadingThinking[] | undefined,
 ): number {
   let blockIndex = startIndex;
-  for (const data of redactedThinking ?? []) {
+  for (const block of redactedThinking ?? []) {
+    if (typeof block !== "string") {
+      // A leading thinking block (`thinkingBlocks`), streamed as Anthropic streams one: opened
+      // empty, its text, then its signature.
+      events.push({
+        type: "content_block_start",
+        index: blockIndex,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      });
+      if (block.thinking) {
+        events.push({
+          type: "content_block_delta",
+          index: blockIndex,
+          delta: { type: "thinking_delta", thinking: block.thinking },
+        });
+      }
+      events.push({
+        type: "content_block_delta",
+        index: blockIndex,
+        delta: { type: "signature_delta", signature: block.signature },
+      });
+      events.push({ type: "content_block_stop", index: blockIndex });
+      blockIndex++;
+      continue;
+    }
     events.push({
       type: "content_block_start",
       index: blockIndex,
-      content_block: { type: "redacted_thinking", data },
+      content_block: { type: "redacted_thinking", data: block },
     });
     events.push({
       type: "content_block_stop",
@@ -537,7 +612,7 @@ function buildClaudeTextStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
 ): ClaudeSSEEvent[] {
   const msgId = overrides?.id ?? generateMessageId();
   const effectiveModel = overrides?.model ?? model;
@@ -651,7 +726,8 @@ function buildClaudeToolCallStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
+  toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
   // A tool-only turn has no text for `citations` to point at.
   resolveCitations("", overrides?.citations);
@@ -721,6 +797,10 @@ function buildClaudeToolCallStreamEvents(
 
     blockIndex++;
   }
+
+  // Server-side tool searches, after the thinking and before the calls to the tools they found.
+  events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+  blockIndex += 2 * toolSearches.length;
 
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
@@ -792,10 +872,14 @@ function buildClaudeToolCallStreamEvents(
  */
 function pushRedactedThinkingBlocks(
   contentBlocks: object[],
-  redactedThinking: string[] | undefined,
+  redactedThinking: LeadingThinking[] | undefined,
 ): void {
-  for (const data of redactedThinking ?? []) {
-    contentBlocks.push({ type: "redacted_thinking", data });
+  for (const block of redactedThinking ?? []) {
+    contentBlocks.push(
+      typeof block === "string"
+        ? { type: "redacted_thinking", data: block }
+        : { type: "thinking", thinking: block.thinking, signature: block.signature },
+    );
   }
 }
 
@@ -805,7 +889,7 @@ function buildClaudeTextResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
 ): object {
   const contentBlocks: object[] = [];
 
@@ -843,7 +927,8 @@ function buildClaudeToolCallResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
+  toolSearches: ServedToolSearch[] = [],
 ): object {
   // A tool-only turn has no text for `citations` to point at.
   resolveCitations("", overrides?.citations);
@@ -865,6 +950,9 @@ function buildClaudeToolCallResponse(
       signature: reasoningSignature ?? PLACEHOLDER_SIGNATURE,
     });
   }
+
+  // Server-side tool searches, after the thinking and before the calls to the tools they found.
+  contentBlocks.push(...toolSearches.flatMap(toolSearchContentBlocks));
 
   for (const tc of toolCalls) {
     const args = servedToolArgs(tc, "object", logger);
@@ -898,8 +986,9 @@ function buildClaudeContentWithToolCallsStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   blocks?: FixtureBlock[],
+  toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
   const msgId = overrides?.id ?? generateMessageId();
   const effectiveModel = overrides?.model ?? model;
@@ -978,8 +1067,14 @@ function buildClaudeContentWithToolCallsStreamEvents(
       overrides,
     );
     let textPos = 0;
+    // Server-side tool searches follow the turn's opening text block, or open the turn.
+    const pushSearches = (): void => {
+      events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+      blockIndex += 2 * toolSearches.length;
+    };
+    if (ordered[0]?.type !== "text") pushSearches();
 
-    for (const block of ordered) {
+    for (const [position, block] of ordered.entries()) {
       if (block.type === "text") {
         events.push({
           type: "content_block_start",
@@ -1006,6 +1101,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
         });
 
         blockIndex++;
+        if (position === 0) pushSearches();
       } else {
         const toolUseId = block.id || generateToolUseId();
 
@@ -1090,6 +1186,10 @@ function buildClaudeContentWithToolCallsStreamEvents(
 
   blockIndex++;
 
+  // Server-side tool searches, between the text and the calls to the tools they found.
+  events.push(...toolSearchStreamEvents(toolSearches, blockIndex, chunkSize));
+  blockIndex += 2 * toolSearches.length;
+
   // Tool use blocks
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
@@ -1149,10 +1249,12 @@ function buildClaudeContentWithToolCallsResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   blocks?: FixtureBlock[],
+  toolSearches: ServedToolSearch[] = [],
 ): object {
   const contentBlocks: object[] = [];
+  const searchBlocks = toolSearches.flatMap(toolSearchContentBlocks);
 
   // Redacted-thinking blocks lead the content array (before thinking / text /
   // tool_use); see the helper for the ordering caveat.
@@ -1198,11 +1300,14 @@ function buildClaudeContentWithToolCallsResponse(
     );
     let textPos = 0;
     blockHasTools = outcome.hasToolCalls;
-    for (const block of ordered) {
+    // Server-side tool searches follow the turn's opening text block, or open the turn.
+    if (ordered[0]?.type !== "text") contentBlocks.push(...searchBlocks);
+    for (const [position, block] of ordered.entries()) {
       if (block.type === "text") {
         const citations = block.citations ?? textCitations[textPos];
         textPos++;
         contentBlocks.push(claudeTextBlock(block.text, citations ?? []));
+        if (position === 0) contentBlocks.push(...searchBlocks);
       } else {
         contentBlocks.push(
           toolUseBlock({ name: block.name, arguments: block.arguments, id: block.id }),
@@ -1214,6 +1319,8 @@ function buildClaudeContentWithToolCallsResponse(
     // that the text block now carries `citations` when the fixture has URL
     // citations.
     contentBlocks.push(claudeTextBlock(content, claudeCitations(content, overrides)));
+    // Server-side tool searches, between the text and the calls to the tools they found.
+    contentBlocks.push(...searchBlocks);
     for (const tc of toolCalls) {
       contentBlocks.push(toolUseBlock(tc));
     }
@@ -1262,6 +1369,8 @@ export function prepareClaudeMisbehavior(
     citations: boolean;
     /** Sign the served thinking block (Messages: bound to the request; see thinking-binding.ts). */
     sign?: (thinking: string, recorded?: string) => string;
+    /** Server-side tool searches the reply serves (Messages only; see claude-tool-search.ts). */
+    toolSearches?: ServedToolSearch[];
   },
 ): PreparedClaudeMisbehavior {
   const response = plan.response;
@@ -1471,6 +1580,7 @@ export function prepareClaudeMisbehavior(
           context.logger,
           ...args,
           preparedResponse.blocks,
+          context.toolSearches,
         )
       : isToolCallResponse(preparedResponse)
         ? buildClaudeToolCallStreamEvents(
@@ -1479,6 +1589,7 @@ export function prepareClaudeMisbehavior(
             Math.max(1, context.chunkSize),
             context.logger,
             ...args,
+            context.toolSearches,
           )
         : buildClaudeTextStreamEvents(content, model, Math.max(1, context.chunkSize), ...args);
     if (plan.summary.fault === "stop-length-mid-tool") {
@@ -1516,9 +1627,10 @@ export function prepareClaudeMisbehavior(
         context.logger,
         ...args,
         preparedResponse.blocks,
+        context.toolSearches,
       )
     : isToolCallResponse(preparedResponse)
-      ? buildClaudeToolCallResponse(toolCalls, model, context.logger, ...args)
+      ? buildClaudeToolCallResponse(toolCalls, model, context.logger, ...args, context.toolSearches)
       : buildClaudeTextResponse(content, model, ...args);
   return { reasoning, stream: false, body, plan: preparedPlan, usage };
 }
@@ -1648,6 +1760,34 @@ export async function handleMessages(
     return;
   }
 
+  // `temperature` and `top_p` together, on a model that takes only one (sampling-params.ts):
+  // strict ON → 400 as the API answers, strict OFF → warn + replay. In record mode the real API is
+  // the judge.
+  const samplingViolation = defaults.record ? null : samplingParamsViolation(claudeReq);
+  if (samplingViolation) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).samplingRejection) {
+      logger.error(`SAMPLING: ${samplingViolation}`);
+      journal.add({
+        method: req.method ?? "POST",
+        path: req.url ?? "/v1/messages",
+        headers: flattenHeaders(req.headers),
+        body: null,
+        response: {
+          status: 400,
+          fixture: null,
+          ...strictOverrideField(defaults.strict, req.headers),
+        },
+      });
+      writeErrorResponse(
+        res,
+        400,
+        renderError("messages", "thinking", { message: samplingViolation }).body,
+      );
+      return;
+    }
+    logger.warn(`SAMPLING: ${samplingViolation} (strict off — replaying anyway)`);
+  }
+
   // Extended-thinking invariant validation. The validator runs whenever
   // thinking is enabled (it self-short-circuits to null otherwise). On a
   // detected violation: strict ON → 400, strict OFF → warn + replay. Mirrors
@@ -1721,6 +1861,34 @@ export async function handleMessages(
     }
   }
 
+  // A `tool_result` for a server tool's `srvtoolu_...` id: the API rejects the request (the
+  // server tool's result is the API's own block). Strict ON → that 400; strict OFF → warn + replay.
+  const serverToolResult = serverToolResultViolation(claudeReq.messages);
+  if (serverToolResult) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).strict) {
+      logger.error(`SERVER TOOL: ${serverToolResult}`);
+      journal.add({
+        method: req.method ?? "POST",
+        path: req.url ?? "/v1/messages",
+        headers: flattenHeaders(req.headers),
+        body: null,
+        response: {
+          status: 400,
+          fixture: null,
+          ...strictOverrideField(defaults.strict, req.headers),
+        },
+      });
+      // The "thinking" template is Anthropic's own 400 shape: `{ type: "error", error: {...} }`.
+      writeErrorResponse(
+        res,
+        400,
+        renderError("messages", "thinking", { message: serverToolResult }).body,
+      );
+      return;
+    }
+    logger.warn(`SERVER TOOL: ${serverToolResult} (strict off — replaying anyway)`);
+  }
+
   // Mirror the converter's consumption gate: inert tools values remain tolerated.
   // Reject only shapes that would throw while mapping native tool definitions.
   if (claudeReq.tools && claudeReq.tools.length > 0) {
@@ -1752,6 +1920,7 @@ export async function handleMessages(
   // Convert to ChatCompletionRequest for fixture matching
   const completionReq = claudeToCompletionRequest(claudeReq);
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, claudeReq, raw);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(
@@ -1959,6 +2128,11 @@ export async function handleMessages(
       strict: resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       citations: true,
       sign: (thinking, recorded) => signThinking(claudeReq, thinking, recorded),
+      toolSearches: resolveClaudeToolSearches(
+        (misbehavior.response as { toolSearches?: ToolSearch[] }).toolSearches,
+        claudeReq.tools,
+        logger,
+      ),
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
     if (!prepared.stream) {
@@ -2031,7 +2205,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2043,7 +2217,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2051,12 +2225,22 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2073,6 +2257,7 @@ export async function handleMessages(
     // Generated `files` have no Anthropic Messages projection: reject before any byte is written.
     rejectGeneratedFiles(response, "Anthropic Messages");
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Anthropic Messages");
+    const toolSearches = resolveClaudeToolSearches(response.toolSearches, claudeReq.tools, logger);
     if (claudeReq.stream !== true) {
       await deliverJson(
         res,
@@ -2090,6 +2275,7 @@ export async function handleMessages(
               effReasoningSignature,
               effRedactedThinking,
               response.blocks,
+              toolSearches,
             ),
             inputTransformations,
           ),
@@ -2107,6 +2293,7 @@ export async function handleMessages(
         effReasoningSignature,
         effRedactedThinking,
         response.blocks,
+        toolSearches,
       );
       await deliverStream(
         res,
@@ -2127,7 +2314,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2139,7 +2326,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2147,12 +2334,22 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2216,7 +2413,7 @@ export async function handleMessages(
         "webSearches in fixture response are not supported for Claude Messages API — ignoring",
       );
     }
-    const overrides = extractOverrides(response);
+    const fixtureOverrides = extractOverrides(response);
     const effectiveStrict = resolveRequestDecisions(
       defaults.strict,
       req.headers,
@@ -2228,7 +2425,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2236,12 +2433,22 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
+    // The real API always reports what the request cost: estimate it when the fixture scripts none.
+    const overrides = withEstimatedUsage(
+      fixtureOverrides,
+      completionReq,
+      servedPayloadLength(response, effReasoning),
+    );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2258,6 +2465,7 @@ export async function handleMessages(
     // Generated `files` have no Anthropic Messages projection: reject before any byte is written.
     rejectGeneratedFiles(response, "Anthropic Messages");
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Anthropic Messages");
+    const toolSearches = resolveClaudeToolSearches(response.toolSearches, claudeReq.tools, logger);
     if (claudeReq.stream !== true) {
       await deliverJson(
         res,
@@ -2273,6 +2481,7 @@ export async function handleMessages(
               overrides,
               effReasoningSignature,
               effRedactedThinking,
+              toolSearches,
             ),
             inputTransformations,
           ),
@@ -2288,6 +2497,7 @@ export async function handleMessages(
         overrides,
         effReasoningSignature,
         effRedactedThinking,
+        toolSearches,
       );
       await deliverStream(
         res,

@@ -135,6 +135,16 @@ async function flushBeforeDrop(res: http.ServerResponse): Promise<void> {
 }
 
 /**
+ * Drop an interrupted stream's connection with a TCP reset (`interruptWith: "reset"`): the client
+ * reads `ECONNRESET`, as it does when a provider's connection, or a proxy's in front of it, drops
+ * part way. The destroy that follows finds the socket already gone.
+ */
+function resetConnection(res: http.ServerResponse): void {
+  const socket = res.socket;
+  if (socket && !socket.destroyed) socket.resetAndDestroy();
+}
+
+/**
  * Deliver one streamed reply and journal how it ended. Builds the HTTP
  * lifecycle (client close + fixture interruption) and runs the frame loop on
  * it. When the loop stops early it destroys `res` (if it has not ended) and
@@ -190,7 +200,10 @@ export async function deliverStream<F>(
       // Read before the destroy below, which makes any response look torn down.
       const answeredElsewhere = (headSentBefore || res.writableEnded) && !tornDown(res, lifecycle);
       // A fixture's own interruption drops the connection after what it let through.
-      if (lifecycle.cause() === "fixture") await flushBeforeDrop(res);
+      if (lifecycle.cause() === "fixture") {
+        await flushBeforeDrop(res);
+        if (fixture.interruptWith === "reset") resetConnection(res);
+      }
       if (!res.writableEnded) res.destroy();
       if (answeredElsewhere) journalAnsweredElsewhere(entry, res);
       else journalTeardown(entry, res, lifecycle);

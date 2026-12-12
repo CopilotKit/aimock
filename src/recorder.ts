@@ -51,6 +51,7 @@ import {
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { holdRecordedError, nextErrorSequenceIndex } from "./recorded-errors.js";
 import { captureUsage } from "./response/usage/recording.js";
+import { recordedToolSearches } from "./claude-tool-search.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
 
@@ -980,6 +981,10 @@ export async function proxyAndRecord(
         };
       } else if (collapsed.toolCalls && collapsed.toolCalls.length > 0) {
         const sanitizedToolCalls = collapsed.toolCalls.map(sanitizeRecordedToolCall);
+        // Anthropic server-side tool searches, served before the calls to the tools they found.
+        const toolSearchesSpread = collapsed.toolSearches?.length
+          ? { toolSearches: collapsed.toolSearches }
+          : {};
         if (collapsed.content) {
           // Both content and toolCalls present — save as ContentWithToolCallsResponse.
           //
@@ -1000,6 +1005,7 @@ export async function proxyAndRecord(
             ...reasoningSignatureSpread,
             ...redactedThinkingSpread,
             ...webSearchesSpread,
+            ...toolSearchesSpread,
             ...usageSpread,
           };
         } else {
@@ -1009,6 +1015,7 @@ export async function proxyAndRecord(
             ...reasoningSignatureSpread,
             ...redactedThinkingSpread,
             ...webSearchesSpread,
+            ...toolSearchesSpread,
             ...usageSpread,
           };
         }
@@ -2306,6 +2313,9 @@ function buildFixtureResponse(
 
     if (hasToolCalls) {
       const toolCalls: ToolCall[] = toolUseBlocks.map(toToolCall);
+      // Anthropic server-side tool searches, served before the calls to the tools they found.
+      const toolSearches = recordedToolSearches(blocks);
+      const toolSearchesSpread = toolSearches.length > 0 ? { toolSearches } : {};
       if (hasContent) {
         return {
           ...usageSpread,
@@ -2314,6 +2324,7 @@ function buildFixtureResponse(
           ...(anthropicReasoning ? { reasoning: anthropicReasoning } : {}),
           ...reasoningSignatureSpread,
           ...redactedThinkingSpread,
+          ...toolSearchesSpread,
           ...citedSpread,
         };
       }
@@ -2323,6 +2334,7 @@ function buildFixtureResponse(
         ...(anthropicReasoning ? { reasoning: anthropicReasoning } : {}),
         ...reasoningSignatureSpread,
         ...redactedThinkingSpread,
+        ...toolSearchesSpread,
         ...citedSpread,
       };
     }

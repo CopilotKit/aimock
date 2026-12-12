@@ -1707,6 +1707,7 @@ export interface CollapseResult {
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     transcription?: {
         text: string;
@@ -1748,7 +1749,12 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2200,6 +2206,7 @@ export interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2223,6 +2230,7 @@ export interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -2287,7 +2295,12 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: FixtureFileResponsesBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2313,6 +2326,7 @@ export interface FixtureFileEntry {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2354,6 +2368,7 @@ export interface FixtureFileEntry {
     response: FixtureFileResponse;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -2377,6 +2392,10 @@ export interface FixtureFileTextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2399,8 +2418,13 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2484,8 +2508,7 @@ export interface FixtureMatch {
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
     requestHash?: string;
     // (undocumented)
     responseFormat?: string;
@@ -3084,6 +3107,9 @@ export interface InterruptionControl {
     // (undocumented)
     tick(): void;
 }
+
+// @public
+type InterruptWith = "close" | "reset";
 
 // @public
 export class InvalidFixtureOutputError extends Error {
@@ -4968,7 +4994,7 @@ export function resolveResponsesBlocks(blocks: readonly (FixtureFileResponsesBlo
 export function resolveUpstreamUrl(base: string, pathname: string): URL;
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+export type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 export interface ResponseOverrides {
@@ -5083,6 +5109,14 @@ export interface SearchResult {
     title: string;
     // (undocumented)
     url: string;
+}
+
+// @public
+export interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
 }
 
 // @public (undocumented)
@@ -5410,6 +5444,10 @@ export interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5425,6 +5463,9 @@ export interface ToolCall {
     namespace?: string;
     thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 export interface ToolCallMessage {
@@ -5447,8 +5488,13 @@ export interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5464,6 +5510,14 @@ export interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+export interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
 }
 
 // @public

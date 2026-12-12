@@ -702,10 +702,23 @@ describe("A8 complete strict adoption", () => {
       // 1.53.0's Gemini thought-signature check (gemini-thought-signatures.ts) reads the same
       // decision and journals a strict refusal, on the native API and on Chat Completions.
       const addedThoughtSignatures = { gemini: 2, server: 2 }[file as string] ?? 0;
+      // 1.56.0's refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts)
+      // reads the strict decision once and journals a strict refusal, on Messages.
+      const addedServerToolResult = file === "messages" ? 2 : 0;
+      // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
+      // strict refusal, on Messages.
+      const addedSamplingRejection = file === "messages" ? 2 : 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
-      ).toBe(expected + addedRequiredHeaderJournal + addedThinkingBinding + addedThoughtSignatures);
+      ).toBe(
+        expected +
+          addedRequiredHeaderJournal +
+          addedThinkingBinding +
+          addedThoughtSignatures +
+          addedServerToolResult +
+          addedSamplingRejection,
+      );
       for (const statement of node.statements) {
         if (
           !ts.isImportDeclaration(statement) ||

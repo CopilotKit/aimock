@@ -31,6 +31,7 @@ import type {
   FixtureMatch,
   FixtureResponse,
   ResponseFactory,
+  SentRequest,
   TextResponse,
   ToolCallResponse,
   ContentWithToolCallsResponse,
@@ -43,6 +44,8 @@ import type {
   RawJSONResponse,
   RawResponse,
   SSEChunk,
+  SSEToolCallDelta,
+  ToolCallChunks,
   ToolCall,
   FixtureToolCall,
   CustomToolCall,
@@ -1262,6 +1265,31 @@ export function markExtendedResponsesToolsRequest(request: ChatCompletionRequest
   extendedResponsesToolsRequests.add(request);
 }
 
+/** Each normalised request's {@link SentRequest}: the request as the client sent it. */
+const sentRequests = new WeakMap<object, SentRequest>();
+
+/**
+ * Record what the client sent beside the normalised `request`, so a fixture's `predicate` and
+ * response factory see it. `body` is the parsed body before aimock changed anything.
+ */
+export function attachSentRequest(
+  request: ChatCompletionRequest,
+  req: http.IncomingMessage,
+  body: unknown,
+  raw: string,
+): void {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  sentRequests.set(request, { path: req.url ?? "/", headers, body, raw });
+}
+
+/** The request as the client sent it, where the handler recorded one. */
+export function sentRequestOf(request: object): SentRequest | undefined {
+  return sentRequests.get(request);
+}
+
 /**
  * Drop `customToolCalls` and `responsesBlocks`, for responses served without
  * `responsesTools: "extended"`. Earlier releases ignored both keys, so a
@@ -1304,7 +1332,7 @@ export async function resolveResponse(
   if (typeof fixture.response === "function") {
     let normalized: FixtureResponse;
     try {
-      const raw = await fixture.response(request);
+      const raw = await fixture.response(request, sentRequestOf(request));
       normalized = normalizeFactoryResponse(raw);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -2488,6 +2516,71 @@ export function buildOpenAIRefusalCompletion(
       message: { role: "assistant", content: null, refusal },
     })),
   };
+}
+
+/**
+ * Lay a streamed Chat Completions reply's tool calls out as `layout` says (`Fixture.toolCallChunks`),
+ * in place. The builders write `"split"`: a call's id and name with empty arguments, then its
+ * arguments in slices, call after call. Providers differ: some send each call whole in one chunk
+ * (`"atomic"`), some every call in one chunk (`"batched"`), some every call's head first and then
+ * the arguments of all of them by turns (`"interleaved"`). The calls, their ids and their
+ * arguments are the same in every layout; only the chunks differ. The new chunks take the place
+ * of the first tool-call chunk, and copy its envelope.
+ */
+export function layoutToolCallChunks(
+  chunks: SSEChunk[],
+  layout: ToolCallChunks | undefined,
+  chunkSize: number,
+): void {
+  if (layout === undefined || layout === "split") return;
+  const onlyCalls = (chunk: SSEChunk): boolean => {
+    const delta = chunk.choices[0]?.delta;
+    if (!delta?.tool_calls?.length) return false;
+    return Object.keys(delta).every((key) => key === "tool_calls");
+  };
+  const first = chunks.findIndex(onlyCalls);
+  if (first === -1) return;
+  const envelope = chunks[first];
+  const calls = new Map<number, { id?: string; name?: string; args: string }>();
+  for (const chunk of chunks.filter(onlyCalls)) {
+    for (const call of chunk.choices[0].delta.tool_calls ?? []) {
+      const entry = calls.get(call.index) ?? { args: "" };
+      if (call.id !== undefined) entry.id = call.id;
+      if (call.function?.name !== undefined) entry.name = call.function.name;
+      entry.args += call.function?.arguments ?? "";
+      calls.set(call.index, entry);
+    }
+  }
+  const ordered = [...calls.entries()].sort(([a], [b]) => a - b);
+  const head = (index: number, entry: { id?: string; name?: string }, args: string) => ({
+    index,
+    ...(entry.id !== undefined && { id: entry.id }),
+    type: "function" as const,
+    function: { ...(entry.name !== undefined && { name: entry.name }), arguments: args },
+  });
+  const chunk = (toolCalls: SSEToolCallDelta[]): SSEChunk => ({
+    ...envelope,
+    choices: [{ ...envelope.choices[0], delta: { tool_calls: toolCalls } }],
+  });
+  let laid: SSEChunk[];
+  if (layout === "batched") {
+    laid = [chunk(ordered.map(([index, entry]) => head(index, entry, entry.args)))];
+  } else if (layout === "atomic") {
+    laid = ordered.map(([index, entry]) => chunk([head(index, entry, entry.args)]));
+  } else {
+    laid = ordered.map(([index, entry]) => chunk([head(index, entry, "")]));
+    const size = Math.max(1, chunkSize);
+    const longest = Math.max(0, ...ordered.map(([, entry]) => entry.args.length));
+    for (let at = 0; at < longest; at += size) {
+      for (const [index, entry] of ordered) {
+        const slice = entry.args.slice(at, at + size);
+        if (slice) laid.push(chunk([{ index, function: { arguments: slice } }]));
+      }
+    }
+  }
+  const rest = chunks.filter((c, i) => i < first || !onlyCalls(c));
+  rest.splice(first, 0, ...laid);
+  chunks.splice(0, chunks.length, ...rest);
 }
 
 export function buildToolCallChunks(

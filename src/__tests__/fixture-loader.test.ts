@@ -807,6 +807,20 @@ describe("validateFixtures", () => {
 
   // --- Error checks ---
 
+  it("toolCallChunks: one of the layouts", () => {
+    expect(validateFixtures([makeFixture({ toolCallChunks: "interleaved" })])).toEqual([]);
+    const results = validateFixtures([makeFixture({ toolCallChunks: "parallel" as never })]);
+    expect(results.map((r) => r.message)).toEqual([
+      `toolCallChunks must be "split", "atomic", "batched" or "interleaved"`,
+    ]);
+  });
+
+  it("interruptWith: close or reset", () => {
+    expect(validateFixtures([makeFixture({ interruptWith: "reset" })])).toEqual([]);
+    const results = validateFixtures([makeFixture({ interruptWith: "fin" as never })]);
+    expect(results.map((r) => r.message)).toEqual([`interruptWith must be "close" or "reset"`]);
+  });
+
   it("error: unrecognized response type", () => {
     const fixtures = [makeFixture({ response: { foo: "bar" } as never })];
     const results = validateFixtures(fixtures);

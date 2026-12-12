@@ -29,6 +29,7 @@ import {
   isErrorResponse,
   isExtendedResponsesToolsList,
   markExtendedResponsesToolsRequest,
+  sentRequestOf,
 } from "./helpers.js";
 
 export function getLastMessageByRole(messages: ChatMessage[], role: string): ChatMessage | null {
@@ -385,9 +386,10 @@ export function matchFixtureDiagnostic(
       continue;
     }
 
-    // predicate — if present, must return true (receives original request)
+    // predicate — if present, must return true (receives original request, and the request as
+    // the client sent it where the handler recorded one)
     if (match.predicate !== undefined) {
-      if (!match.predicate(req)) continue;
+      if (!match.predicate(req, sentRequestOf(req))) continue;
     }
 
     // endpoint — bidirectional filtering:

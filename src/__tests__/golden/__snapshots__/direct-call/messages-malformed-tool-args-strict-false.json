@@ -3,5 +3,5 @@
   "headers": {
     "content-type": "application/json"
   },
-  "body": "{\"id\":\"msg_<#0>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_<#1>\",\"name\":\"get_weather\",\"input\":{}}],\"model\":\"claude-3-5-sonnet-20241022\",\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}"
+  "body": "{\"id\":\"msg_<#0>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_<#1>\",\"name\":\"get_weather\",\"input\":{}}],\"model\":\"claude-3-5-sonnet-20241022\",\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":2,\"output_tokens\":5,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}"
 }
