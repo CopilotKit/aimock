@@ -2204,6 +2204,7 @@ export interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2227,6 +2228,7 @@ export interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -2321,6 +2323,7 @@ export interface FixtureFileEntry {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2362,6 +2365,7 @@ export interface FixtureFileEntry {
     response: FixtureFileResponse;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -3099,6 +3103,9 @@ export interface InterruptionControl {
     // (undocumented)
     tick(): void;
 }
+
+// @public
+type InterruptWith = "close" | "reset";
 
 // @public
 export class InvalidFixtureOutputError extends Error {
@@ -5452,6 +5459,9 @@ export interface ToolCall {
     namespace?: string;
     thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 export interface ToolCallMessage {
