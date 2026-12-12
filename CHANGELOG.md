@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.57.2] - 2026-12-12
+
+### Fixed
+
+- Anthropic Messages and Bedrock InvokeModel replies report what the request cost when the fixture scripts no usage, as the real API always does: `input_tokens` estimated from the whole request (system, messages, tool calls and results, tool definitions), `output_tokens` from the served answer (about 1 token per 4 characters, as for Chat Completions), and `cache_creation_input_tokens` and `cache_read_input_tokens` at 0, in the body, in `message_start`, and again in `message_delta`; Bedrock streams also carry `amazon-bedrock-invocationMetrics`. They reported 0 before, so a client that budgets its context from the reported input saw an empty conversation. aimock models no prompt cache, so it never reports a cache hit; script `usage` to test one. A fixture's own `usage` always wins
+
+### Changed
+
+- `aimock-pytest` 0.7.33 defaults to `@copilotkit/aimock` 1.57.2
+
 ## [1.57.1] - 2026-12-12
 
 ### Changed
