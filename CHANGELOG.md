@@ -6,7 +6,7 @@
 
 - **Replay is instant by default.** Recorded timings replay at once unless `replaySpeed` is set; `replaySpeed: 1` replays the provider's recorded pace, as before. (Live WebSocket captures keep their own `liveTiming` switch.) Polly.JS and the VCR family replay at once by default too
 - Recording relays a provider's real status, body and content type, errors and successes alike; only aimock's own failures (unreachable upstream, invalid upstream URL, body over the hard ceiling, missing credential) answer 502. fal and the video proxies (Veo, Grok, OpenRouter, BytePlus) relay every provider 4xx/5xx as sent
-- `aimock-pytest` 0.7.25 defaults to `@copilotkit/aimock` 1.54.0
+- `aimock-pytest` 0.7.26 defaults to `@copilotkit/aimock` 1.54.0
 
 ### Added
 
@@ -26,6 +26,16 @@
 - In record mode the OpenRouter video model listing follows the other catalog GETs: it is recorded, a provider error is relayed and recorded as sent, and an unreachable, hung or over-cap upstream answers aimock's 502 instead of the synthesized listing
 - Answers recorded within the same millisecond are saved to files that sort, and so load, in the order they were recorded, so a provider error and the retry's success replay in that order
 - A recorded catalog error (a model list's 503, say) and a video job that ended failed (Veo, Grok, OpenRouter, BytePlus) are sequenced like chat errors: a retry while recording reaches the provider, and replay answers the error once, then what the provider answered next, instead of the error for every repeat. Two different catalog GETs keep separate sequences
+
+## [1.53.1] - 2026-12-12
+
+### Fixed
+
+- A stream a fixture interrupts (`truncateAfterChunks`, `disconnectAfterMs`) delivers the chunks it let through before the connection drops, as a real dropped connection does. The drop landed in the same tick as the last write, which discarded that tick's frames: with no latency the client got no response at all ("Server disconnected without sending a response"), so a client's recovery after the words it had already heard could not be tested
+
+### Changed
+
+- `aimock-pytest` 0.7.25 defaults to `@copilotkit/aimock` 1.53.1
 
 ## [1.53.0] - 2026-12-12
 

@@ -32,6 +32,8 @@ function post(
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
+        // A connection dropped part way through the body ("aborted", ECONNRESET).
+        res.on("error", reject);
         res.on("end", () => {
           resolve({
             status: res.statusCode ?? 0,
