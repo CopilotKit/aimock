@@ -1262,6 +1262,12 @@ export interface MisbehaviorScope {
   byTestId: Map<string, MisbehaviorConfig>;
 }
 
+/** How an interrupted stream drops: see {@link Fixture.interruptWith}. */
+export type InterruptWith = "close" | "reset";
+
+/** How streamed Chat Completions tool calls are chunked: see {@link Fixture.toolCallChunks}. */
+export type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
+
 export interface Fixture {
   match: FixtureMatch;
   response: FixtureResponse | ResponseFactory;
@@ -1269,6 +1275,21 @@ export interface Fixture {
   chunkSize?: number;
   truncateAfterChunks?: number;
   disconnectAfterMs?: number;
+  /**
+   * How a stream that `truncateAfterChunks` or `disconnectAfterMs` interrupts drops, after the
+   * chunks it let through: `"close"` (default) closes the connection, which a client reads as a
+   * body that ended early; `"reset"` resets it (a TCP RST), which a client reads as `ECONNRESET`,
+   * as a connection a provider or a proxy in front of it dropped part way usually reads.
+   */
+  interruptWith?: InterruptWith;
+  /**
+   * OpenAI Chat Completions streams only: how a reply's tool calls are laid out in chunks, which
+   * providers do differently. `"split"` (default): a call's id and name with empty arguments,
+   * then its arguments in `chunkSize` slices, call after call. `"atomic"`: each call whole in one
+   * chunk. `"batched"`: every call whole in one chunk. `"interleaved"`: every call's id and name
+   * first, then argument slices alternating between the calls by index.
+   */
+  toolCallChunks?: ToolCallChunks;
   streamingProfile?: StreamingProfile;
   recordedTimings?: RecordedTimings;
   replaySpeed?: number;
@@ -1566,6 +1587,10 @@ export interface FixtureFileEntry {
   chunkSize?: number;
   truncateAfterChunks?: number;
   disconnectAfterMs?: number;
+  /** See {@link Fixture.interruptWith}. */
+  interruptWith?: InterruptWith;
+  /** See {@link Fixture.toolCallChunks}. */
+  toolCallChunks?: ToolCallChunks;
   streamingProfile?: StreamingProfile;
   recordedTimings?: RecordedTimings;
   replaySpeed?: number;

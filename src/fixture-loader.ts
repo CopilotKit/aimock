@@ -190,6 +190,8 @@ export function entryToFixture(
       truncateAfterChunks: entry.truncateAfterChunks,
     }),
     ...(entry.disconnectAfterMs !== undefined && { disconnectAfterMs: entry.disconnectAfterMs }),
+    ...(entry.interruptWith !== undefined && { interruptWith: entry.interruptWith }),
+    ...(entry.toolCallChunks !== undefined && { toolCallChunks: entry.toolCallChunks }),
     ...(entry.streamingProfile !== undefined && { streamingProfile: entry.streamingProfile }),
     ...(entry.recordedTimings !== undefined && { recordedTimings: entry.recordedTimings }),
     ...(entry.replaySpeed != null && { replaySpeed: entry.replaySpeed }),
@@ -1796,6 +1798,27 @@ export function validateFixtures(
         severity: "error",
         fixtureIndex: i,
         message: "disconnectAfterMs must be >= 0",
+      });
+    }
+    if (
+      f.interruptWith !== undefined &&
+      f.interruptWith !== "close" &&
+      f.interruptWith !== "reset"
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `interruptWith must be "close" or "reset"`,
+      });
+    }
+    if (
+      f.toolCallChunks !== undefined &&
+      !["split", "atomic", "batched", "interleaved"].includes(f.toolCallChunks)
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `toolCallChunks must be "split", "atomic", "batched" or "interleaved"`,
       });
     }
     // Stream hold: the shared validator, then the truncation interaction (5.3).

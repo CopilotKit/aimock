@@ -999,6 +999,7 @@ interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -1022,6 +1023,7 @@ interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -1178,6 +1180,9 @@ interface ImageResponse {
 
 // @public
 type InterruptCause = "client" | "fixture" | "server" | "hold";
+
+// @public
+type InterruptWith = "close" | "reset";
 
 // @public (undocumented)
 class Journal implements MisbehaviorCounters {
@@ -1876,6 +1881,9 @@ interface ToolCall {
     namespace?: string;
     thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 interface ToolCallMessage {

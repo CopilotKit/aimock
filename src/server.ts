@@ -75,6 +75,7 @@ import {
   buildOpenAIReasoningCompletion,
   buildTextChunks,
   buildToolCallChunks,
+  layoutToolCallChunks,
   buildTextCompletion,
   buildToolCallCompletion,
   buildContentWithToolCallsChunks,
@@ -2875,6 +2876,7 @@ async function handleCompletions(
         overrides,
         blockOutcome?.ordered,
       );
+      layoutToolCallChunks(chunks, fixture.toolCallChunks, chunkSize);
       // Estimate usage from the same authoritative payload sent to the client.
       const usageChunk = emitStreamingUsage
         ? buildUsageChunk(
@@ -3024,6 +3026,7 @@ async function handleCompletions(
         effReasoning,
         overrides,
       );
+      layoutToolCallChunks(chunks, fixture.toolCallChunks, chunkSize);
       const completionText = toolCalls.map((tc) => tc.name + tc.arguments).join("");
       const usageChunk = emitStreamingUsage
         ? buildUsageChunk(
