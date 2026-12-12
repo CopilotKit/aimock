@@ -16,10 +16,12 @@ import type {
   RecordProviderKey,
   ResponsesFixtureBlock,
   ToolCall,
+  ToolSearch,
 } from "./types.js";
 import type { Logger } from "./logger.js";
 import { isHarmonyContent, parseHarmonyContent } from "./harmony.js";
 import { CitationRecording, isResponsesMessage } from "./citation-recording.js";
+import { recordedToolSearches } from "./claude-tool-search.js";
 
 // ---------------------------------------------------------------------------
 // Accumulated-string cap (RangeError: Invalid string length guard)
@@ -131,6 +133,8 @@ export interface CollapseResult {
    */
   redactedThinking?: string[];
   webSearches?: string[];
+  /** Anthropic server-side tool searches in a tool-calling turn (see `ToolSearch`). */
+  toolSearches?: ToolSearch[];
   /**
    * Provider-reported usage captured with each wire's merge rule. OpenAI and
    * OpenRouter preserve the last nonempty usage object, including cost fields.
@@ -1232,6 +1236,11 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
   let lastSyntheticIndex: number | undefined;
   // Cross-channel order atoms (#274), in stream arrival order.
   const orderAtoms: OrderAtom[] = [];
+  // Server tool blocks (`server_tool_use`, whose input streams in `input_json_delta`s like a
+  // tool_use's, and the `tool_search_tool_result` that answers it, which arrives whole), in
+  // arrival order, so a recorded tool search replays as the fixture's `toolSearches`.
+  const serverBlocks: Record<string, unknown>[] = [];
+  const serverToolInputs = new Map<number, { block: Record<string, unknown>; json: string }>();
 
   for (const block of blocks) {
     const lines = splitSSELines(block);
@@ -1252,6 +1261,31 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
         firstDroppedSample = `parse failed (${msg}): ${surrogateSafeSlice(payload, 200)}`;
       }
       continue;
+    }
+
+    const isObjectFrame = typeof parsed === "object" && parsed !== null;
+    if (
+      isObjectFrame &&
+      eventType === "content_block_start" &&
+      typeof parsed.content_block === "object" &&
+      parsed.content_block !== null
+    ) {
+      const started = parsed.content_block as Record<string, unknown>;
+      if (started.type === "server_tool_use" && typeof parsed.index === "number") {
+        const serverBlock = { ...started };
+        serverBlocks.push(serverBlock);
+        serverToolInputs.set(parsed.index, { block: serverBlock, json: "" });
+      } else if (started.type === "tool_search_tool_result") {
+        serverBlocks.push(started);
+      }
+    }
+    if (isObjectFrame && eventType === "content_block_delta" && typeof parsed.index === "number") {
+      const serverInput = serverToolInputs.get(parsed.index);
+      const delta = parsed.delta as Record<string, unknown> | undefined;
+      if (serverInput && delta?.type === "input_json_delta") {
+        if (typeof delta.partial_json === "string") serverInput.json += delta.partial_json;
+        continue;
+      }
     }
 
     usage = captureUsage({
@@ -1353,6 +1387,19 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
     }
   }
 
+  for (const { block, json } of serverToolInputs.values()) {
+    if (json === "") continue;
+    try {
+      block.input = JSON.parse(json) as unknown;
+    } catch {
+      droppedChunks++;
+      if (droppedChunks === 1) {
+        firstDroppedSample = `server_tool_use input is not JSON: ${surrogateSafeSlice(json, 200)}`;
+      }
+    }
+  }
+  const toolSearches = recordedToolSearches(serverBlocks);
+
   if (toolCallMap.size > 0) {
     const orderedBlocks = buildOrderedBlocks(orderAtoms);
     // When interleaved (`blocks` present) the flat `toolCalls` MUST match the
@@ -1385,6 +1432,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
       ...(reasoning ? { reasoning } : {}),
       ...(reasoningSignature ? { reasoningSignature } : {}),
       ...(redactedThinking.length > 0 ? { redactedThinking } : {}),
+      ...(toolSearches.length > 0 ? { toolSearches } : {}),
       ...(droppedChunks > 0 ? { droppedChunks } : {}),
       ...(firstDroppedSample ? { firstDroppedSample } : {}),
       ...(inputTruncated ? { truncated: true } : {}),

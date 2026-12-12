@@ -1707,6 +1707,7 @@ export interface CollapseResult {
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     transcription?: {
         text: string;
@@ -1753,6 +1754,7 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
         signature?: string;
     }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2296,6 +2298,7 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
         signature?: string;
     }[];
     toolCalls?: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2417,6 +2420,7 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
     }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5480,6 +5484,7 @@ export interface ToolCallResponse extends ResponseOverrides {
     }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5495,6 +5500,14 @@ export interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+export interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
 }
 
 // @public

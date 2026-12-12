@@ -166,6 +166,7 @@ interface ContentWithToolCallsResponse extends ResponseOverrides {
         signature?: string;
     }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -380,6 +381,7 @@ interface FixtureFileContentWithToolCallsResponse extends ResponseOverrides {
         signature?: string;
     }[];
     toolCalls?: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -501,6 +503,7 @@ interface FixtureFileToolCallResponse extends ResponseOverrides {
     }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1674,6 +1677,7 @@ interface ToolCallResponse extends ResponseOverrides {
     }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1689,6 +1693,14 @@ interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
 }
 
 // @public
