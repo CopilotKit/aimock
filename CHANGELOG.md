@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.53.1] - 2026-12-12
+
+### Fixed
+
+- A stream a fixture interrupts (`truncateAfterChunks`, `disconnectAfterMs`) delivers the chunks it let through before the connection drops, as a real dropped connection does. The drop landed in the same tick as the last write, which discarded that tick's frames: with no latency the client got no response at all ("Server disconnected without sending a response"), so a client's recovery after the words it had already heard could not be tested
+
+### Changed
+
+- `aimock-pytest` 0.7.25 defaults to `@copilotkit/aimock` 1.53.1
+
 ## [1.53.0] - 2026-12-12
 
 ### Added
