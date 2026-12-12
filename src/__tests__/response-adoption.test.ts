@@ -685,10 +685,14 @@ describe("A8 complete strict adoption", () => {
       // A1's accepted composed inventory adds F5B's required-header journal
       // site to Messages; the historical201-call allocation remains unchanged.
       const addedRequiredHeaderJournal = file === "messages" ? 1 : 0;
+      // 1.52.0's signed-thinking and sent-back-reasoning checks (thinking-binding.ts) each read
+      // the thinking-rejection decision once per entry point, and journal a strict refusal.
+      const addedThinkingBinding =
+        { messages: 2, bedrock: 2, "bedrock-converse": 1, responses: 1 }[file as string] ?? 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
-      ).toBe(expected + addedRequiredHeaderJournal);
+      ).toBe(expected + addedRequiredHeaderJournal + addedThinkingBinding);
       for (const statement of node.statements) {
         if (
           !ts.isImportDeclaration(statement) ||

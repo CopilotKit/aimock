@@ -14,7 +14,7 @@
     "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}",
     "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me reason about \"}}",
     "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"this step by step.\"}}",
-    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"aimock-placeholder-signature\"}}",
+    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"eyJkIjoie1wia1wiOlwiYWltb2NrLXRoaW5raW5nLXYxXCIsXCJtXCI6XCJjbGF1ZGUtc29ubmV0LTQtNVwiLFwicFwiOlwiLWtaWUZOR1B3ZVFUSkN4dGpfZ1FJY3kwWFVzQjlwWU5cIixcInJcIjpudWxsLFwidFwiOlwiWlZJZnpmWFhWdFZvNHF6QnowTjh4cUtpanpCNU96NjNcIn0iLCJzIjoiVHB6U0hlN2hmSXFJbkhZdlFCWHFNU2pUS3BwcThFOTkifQ==\"}}",
     "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}",
     "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
     "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer after thinkin\"}}",

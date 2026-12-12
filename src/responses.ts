@@ -911,7 +911,7 @@ const ENCRYPTED_REASONING_MARK = "aimock-encrypted-reasoning:";
  */
 function refuseSentReasoning(
   req: ResponsesRequest,
-): { status: number; error: Record<string, unknown> } | null {
+): { status: number; message: string; param: string | null; code: string | null } | null {
   if (!Array.isArray(req.input)) return null;
   for (const item of req.input as unknown[]) {
     if (!isJsonObject(item) || item.type !== "reasoning") continue;
@@ -922,12 +922,9 @@ function refuseSentReasoning(
       if (!decoded.startsWith(ENCRYPTED_REASONING_MARK)) {
         return {
           status: 400,
-          error: {
-            message: `The encrypted content for item ${id} could not be verified. Reason: Encrypted content could not be decrypted or parsed.`,
-            type: "invalid_request_error",
-            param: null,
-            code: "invalid_encrypted_content",
-          },
+          message: `The encrypted content for item ${id} could not be verified. Reason: Encrypted content could not be decrypted or parsed.`,
+          param: null,
+          code: "invalid_encrypted_content",
         };
       }
       continue;
@@ -935,12 +932,9 @@ function refuseSentReasoning(
     if (req.store === false) {
       return {
         status: 404,
-        error: {
-          message: `Item with id '${id}' not found. Items are not persisted when \`store\` is set to false. Try again with \`store\` set to true, or remove this item from your input.`,
-          type: "invalid_request_error",
-          param: "input",
-          code: null,
-        },
+        message: `Item with id '${id}' not found. Items are not persisted when \`store\` is set to false. Try again with \`store\` set to true, or remove this item from your input.`,
+        param: "input",
+        code: null,
       };
     }
   }
@@ -2150,7 +2144,7 @@ export async function handleResponses(
   const reasoningRefusal = defaults.record ? null : refuseSentReasoning(responsesReq);
   if (reasoningRefusal) {
     if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
-      defaults.logger.error(`REASONING: ${reasoningRefusal.error.message}`);
+      defaults.logger.error(`REASONING: ${reasoningRefusal.message}`);
       journal.add({
         method: req.method ?? "POST",
         path: req.url ?? "/v1/responses",
@@ -2161,13 +2155,17 @@ export async function handleResponses(
       writeErrorResponse(
         res,
         reasoningRefusal.status,
-        JSON.stringify({ error: reasoningRefusal.error }),
+        renderError("openai", "validation", {
+          message: reasoningRefusal.message,
+          type: "invalid_request_error",
+          param: reasoningRefusal.param,
+          includeParam: true,
+          code: reasoningRefusal.code,
+        }).body,
       );
       return;
     }
-    defaults.logger.warn(
-      `REASONING: ${reasoningRefusal.error.message} (strict off — replaying anyway)`,
-    );
+    defaults.logger.warn(`REASONING: ${reasoningRefusal.message} (strict off — replaying anyway)`);
   }
 
   // Convert to ChatCompletionRequest for fixture matching

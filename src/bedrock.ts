@@ -71,7 +71,6 @@ import {
   withInvokeReasoningArtifacts,
   withInvokeReasoningArtifactsBody,
 } from "./bedrock-reasoning.js";
-} from "./bedrock-reasoning.js";
 import {
   checkThinkingBlocks,
   fixtureThinkingSignatures,
@@ -446,8 +445,9 @@ function refuseUnboundThinking(
     body: null,
     response: { status: 400, fixture: null, ...strictOverrideField(defaults.strict, req.headers) },
   });
-  res.setHeader("x-amzn-ErrorType", "ValidationException");
-  writeErrorResponse(res, 400, JSON.stringify({ message: check.message }));
+  const refusal = renderError("bedrock", "thinking", { message: check.message });
+  for (const [name, value] of Object.entries(refusal.headers ?? {})) res.setHeader(name, value);
+  writeErrorResponse(res, 400, refusal.body);
   return true;
 }
 
@@ -806,7 +806,9 @@ export async function handleBedrock(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -898,7 +900,9 @@ export async function handleBedrock(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -941,7 +945,9 @@ export async function handleBedrock(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1850,7 +1856,9 @@ export async function handleBedrockStream(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1873,14 +1881,7 @@ export async function handleBedrockStream(
       effReasoning,
       signedResponse,
     );
-    await deliverStream(
-      res,
-      journalEntry,
-      fixture,
-      bedrockInvokeCodec,
-      events,
-      streamTiming,
-    );
+    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
   }
 
@@ -1904,7 +1905,9 @@ export async function handleBedrockStream(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1923,14 +1926,7 @@ export async function handleBedrockStream(
       effReasoning,
       signedResponse,
     );
-    await deliverStream(
-      res,
-      journalEntry,
-      fixture,
-      bedrockInvokeCodec,
-      events,
-      streamTiming,
-    );
+    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
   }
 
@@ -1954,7 +1950,9 @@ export async function handleBedrockStream(
         ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
         : undefined;
     const signedResponse =
-      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
+      servedSignature !== undefined
+        ? { ...response, reasoningSignature: servedSignature }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1975,14 +1973,7 @@ export async function handleBedrockStream(
       effReasoning,
       signedResponse,
     );
-    await deliverStream(
-      res,
-      journalEntry,
-      fixture,
-      bedrockInvokeCodec,
-      events,
-      streamTiming,
-    );
+    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
   }
 

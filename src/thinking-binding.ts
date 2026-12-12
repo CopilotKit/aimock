@@ -77,6 +77,11 @@ function parse(signature: string): Binding | undefined {
   }
 }
 
+/** Whether `signature` is one aimock issued (and nobody changed). */
+export function isIssuedThinkingSignature(signature: unknown): boolean {
+  return typeof signature === "string" && parse(signature) !== undefined;
+}
+
 /** Recorded signatures aimock served, with each request they were served for. */
 const served = new Map<string, Binding[]>();
 const SERVED_CAP = 20_000;

@@ -1534,20 +1534,6 @@ export function prepareClaudeMisbehavior(
 
 // ─── Request handler ────────────────────────────────────────────────────────
 
-/**
- * The thinking text to serve: the fixture's, or, for a recorded block whose text was omitted (the
- * default display on recent Claude models: an empty `thinking` and a signature), an empty one, so
- * the signed block still goes out and comes back as the API gave it.
- */
-function thinkingToServe(
-  resolved: string | undefined,
-  raw: unknown,
-  recordedSignature: string | undefined,
-): string | undefined {
-  if (resolved !== undefined) return resolved;
-  return raw === "" && recordedSignature !== undefined ? "" : undefined;
-}
-
 export async function handleMessages(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -2059,7 +2045,7 @@ export async function handleMessages(
       defaults.strict,
       req.headers,
     ).reasoningSuppression;
-    const fixtureReasoning = resolveReasoningForModel(
+    const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       effectiveStrict,
@@ -2076,7 +2062,6 @@ export async function handleMessages(
       );
     // The served thinking block's signature: issued by aimock (or the recorded one), bound to
     // this request, so sending it back is checked as the API checks it.
-    const effReasoning = thinkingToServe(fixtureReasoning, response.reasoning, recordedSignature);
     const effReasoningSignature =
       effReasoning !== undefined
         ? signThinking(claudeReq, effReasoning, recordedSignature)
@@ -2156,7 +2141,7 @@ export async function handleMessages(
       defaults.strict,
       req.headers,
     ).reasoningSuppression;
-    const fixtureReasoning = resolveReasoningForModel(
+    const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       effectiveStrict,
@@ -2173,7 +2158,6 @@ export async function handleMessages(
       );
     // The served thinking block's signature: issued by aimock (or the recorded one), bound to
     // this request, so sending it back is checked as the API checks it.
-    const effReasoning = thinkingToServe(fixtureReasoning, response.reasoning, recordedSignature);
     const effReasoningSignature =
       effReasoning !== undefined
         ? signThinking(claudeReq, effReasoning, recordedSignature)
@@ -2246,7 +2230,7 @@ export async function handleMessages(
       defaults.strict,
       req.headers,
     ).reasoningSuppression;
-    const fixtureReasoning = resolveReasoningForModel(
+    const effReasoning = resolveReasoningForModel(
       response.reasoning,
       completionReq.model,
       effectiveStrict,
@@ -2263,7 +2247,6 @@ export async function handleMessages(
       );
     // The served thinking block's signature: issued by aimock (or the recorded one), bound to
     // this request, so sending it back is checked as the API checks it.
-    const effReasoning = thinkingToServe(fixtureReasoning, response.reasoning, recordedSignature);
     const effReasoningSignature =
       effReasoning !== undefined
         ? signThinking(claudeReq, effReasoning, recordedSignature)

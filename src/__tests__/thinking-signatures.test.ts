@@ -245,6 +245,18 @@ describe("signed thinking sent back (strict)", () => {
     expect(sent[0]).toEqual((thread[1].content as Block[])[0]);
   });
 
+  it("serves the Messages API behind a gateway's path prefix", async () => {
+    server = await createServer(fixtures, { port: 0, strict: true });
+    const res = await fetch(`${server.url}/api/model-provider/anthropic/v1/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request(PRESERVED, [asked])),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { content: Block[] };
+    expect(body.content.map((b) => b.type)).toEqual(["thinking", "tool_use"]);
+  });
+
   it("only warns when strict is off", async () => {
     server = await createServer(fixtures, { port: 0 });
     const thread = await firstStep(PRESERVED);

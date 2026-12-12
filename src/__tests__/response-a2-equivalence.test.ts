@@ -49,7 +49,8 @@ function boundCalls(file: ts.SourceFile, checker: ts.TypeChecker, owner: string,
 
 describe("A2 source ownership", () => {
   for (const [relative, decisions, errors] of [
-    ["responses.ts", 4, 7],
+    // 1.52.0: + the sent-back reasoning check's decision and its refusal (refuseSentReasoning).
+    ["responses.ts", 5, 8],
     ["ws-responses.ts", 2, 1],
     ["ws-realtime.ts", 2, 4],
   ] as const) {
@@ -74,7 +75,7 @@ describe("A2 source ownership", () => {
         calls.map((call) => ts.findAncestor(call, ts.isFunctionDeclaration)?.name?.text),
       ).toEqual(
         relative === "responses.ts"
-          ? Array(7).fill("handleResponses")
+          ? Array(8).fill("handleResponses")
           : relative === "ws-responses.ts"
             ? ["buildErrorEvent"]
             : ["buildErrorRealtimeEvent", "processMessage", "processMessage", "processMessage"],

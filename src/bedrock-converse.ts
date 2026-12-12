@@ -197,8 +197,9 @@ function refuseUnboundReasoning(
     body: null,
     response: { status: 400, fixture: null },
   });
-  res.setHeader("x-amzn-ErrorType", "ValidationException");
-  writeErrorResponse(res, 400, JSON.stringify({ message: check.message }));
+  const refusal = renderError("bedrock-converse", "thinking", { message: check.message });
+  for (const [name, value] of Object.entries(refusal.headers ?? {})) res.setHeader(name, value);
+  writeErrorResponse(res, 400, refusal.body);
   return true;
 }
 
@@ -1398,16 +1399,17 @@ export async function handleConverse(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1455,16 +1457,17 @@ export async function handleConverse(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1504,16 +1507,17 @@ export async function handleConverse(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1885,16 +1889,17 @@ export async function handleConverseStream(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1937,16 +1942,17 @@ export async function handleConverseStream(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1980,16 +1986,17 @@ export async function handleConverseStream(
     );
     // The served reasoning block's signature: the recorded one or one aimock issues, bound to
     // this request (thinking-binding.ts).
-    const signedResponse = effReasoning !== undefined
-      ? {
-          ...response,
-          reasoningSignature: signThinking(
-            converseAsClaude(converseReq, modelId),
-            effReasoning,
-            response.reasoningSignature,
-          ),
-        }
-      : response;
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,

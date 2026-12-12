@@ -58,7 +58,8 @@ describe("A4 compiler-bound source ownership", () => {
       expect(calls("./helpers.js", old), old).toHaveLength(0);
     const decisions = calls("./response/policy.js", "resolveRequestDecisions");
     expect(decisions).toHaveLength(
-      name === "bedrock-converse.ts" ? 9 : name === "cohere.ts" ? 6 : 8,
+      // Converse: + the signed-thinking check's decision (1.52.0, thinking-binding.ts).
+      name === "bedrock-converse.ts" ? 10 : name === "cohere.ts" ? 6 : 8,
     );
     expect(calls("./response/policy.js", "strictOverrideField")).toHaveLength(
       name === "bedrock-converse.ts" ? 4 : name === "cohere.ts" ? 3 : 5,
@@ -66,13 +67,16 @@ describe("A4 compiler-bound source ownership", () => {
     for (const call of decisions) {
       expect(ts.isPropertyAccessExpression(call.parent)).toBe(true);
       if (ts.isPropertyAccessExpression(call.parent))
-        expect(["fixtureMiss", "reasoningSuppression", "strictOverride"]).toContain(
-          call.parent.name.text,
-        );
+        expect([
+          "fixtureMiss",
+          "reasoningSuppression",
+          "strictOverride",
+          "thinkingRejection",
+        ]).toContain(call.parent.name.text);
     }
     expect(calls("./response/errors.js", "renderError")).toHaveLength(
       // Ollama adds a current-endpoint dimensions error through the shared owner.
-      name === "bedrock-converse.ts" ? 16 : name === "cohere.ts" ? 18 : 26,
+      name === "bedrock-converse.ts" ? 17 : name === "cohere.ts" ? 18 : 26,
     );
     const writes = nodes
       .filter(ts.isCallExpression)
