@@ -25,6 +25,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { readEnvelopeText, upstreamTimeoutSignal } from "./video-proxy-shared.js";
 
 /**
@@ -1066,7 +1067,7 @@ async function proxyBytePlusVideoSubmit(args: {
     return proxyError(err instanceof Error ? err.message : "Unknown proxy error");
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     defaults.logger.warn(
       `Upstream rejected the video submit (${fetched.status}) — relaying the upstream status`,
     );
@@ -1155,11 +1156,12 @@ async function proxyBytePlusVideoSubmit(args: {
 /**
  * Proxy a status poll 1:1 and relay the result with the mock id substituted.
  *
- * An upstream 4xx is RELAYED VERBATIM rather than converted to 502 — a 404 in
- * particular, because the client has a deliberate 404 branch that keeps Ark's
- * own code/message on purpose, and converting it would make record mode behave
- * differently from live Ark for exactly the case that branch exists to serve.
- * 5xx and transport failures become 502.
+ * An upstream error (4xx or 5xx) is RELAYED VERBATIM rather than converted to
+ * 502 — a 404 in particular, because the client has a deliberate 404 branch
+ * that keeps Ark's own code/message on purpose, and converting it would make
+ * record mode behave differently from live Ark for exactly the case that
+ * branch exists to serve. Only aimock's own failures (transport, no
+ * credential, an unreadable success body) become 502.
  *
  * On ANY terminal status the rewritten body is relayed immediately and the
  * envelope is captured. All four terminal states are captured identically:
@@ -1240,9 +1242,10 @@ async function proxyBytePlusVideoRecordPoll(args: {
     return;
   }
 
-  // Relay EVERY 4xx verbatim (see the doc-comment): the client's 404 branch is
-  // deliberate, and a 401/403 is a credential fact the operator must see.
-  if (fetched.status >= 400 && fetched.status < 500) {
+  // Relay EVERY provider error verbatim (see the doc-comment): the client's 404
+  // branch is deliberate, a 401/403 is a credential fact the operator must
+  // see, and a 429/5xx is the provider's own answer, not aimock's.
+  if (fetched.status >= 400) {
     logger.warn(
       `Upstream returned ${fetched.status} for video task ${job.upstreamTaskId} — relaying it verbatim`,
     );
@@ -1394,11 +1397,16 @@ function captureBytePlusVideoRecordFixture(args: {
     const { id: _discardedUpstreamId, ...envelope } = upstreamBody;
     void _discardedUpstreamId;
 
+    const fixture: Fixture = { match: { ...job.match }, response: { json: envelope } };
+    // A task that ended in anything but success (failed, expired, cancelled)
+    // is an error answer: a retry while recording reaches the provider, and
+    // replay serves it once before what followed it.
+    if (envelope.status !== "succeeded") sequenceRecordedError(fixture, fixtures);
     const persistResult = persistFixture({
       record,
       providerKey: "byteplus",
       testId,
-      fixture: { match: job.match, response: { json: envelope } },
+      fixture,
       fixtures,
       logger,
     });

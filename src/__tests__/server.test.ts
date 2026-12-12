@@ -649,7 +649,8 @@ describe("POST /v1/chat/completions (non-streaming)", () => {
       recordedTimings: { ttftMs: 60, interChunkDelaysMs: [], totalDurationMs: 60 },
       nonStreamingTiming: true,
     };
-    instance = await createServer([fixture]);
+    // Recorded timings replay only when replaySpeed is set.
+    instance = await createServer([fixture], { replaySpeed: 1 });
 
     const started = Date.now();
     const res = await post(`${instance.url}/v1/chat/completions`, {
@@ -1429,6 +1430,49 @@ describe("stream interruption", () => {
     expect(entry!.response.interrupted).toBe(true);
     expect(entry!.response.interruptReason).toBe("truncateAfterChunks");
   });
+
+  // A real connection that drops part way has delivered what was sent before the drop. With no
+  // latency, the destroy used to land in the tick of the last write and discard the whole reply
+  // ("Server disconnected without sending a response"), so a client's recovery after the words it
+  // heard (carry on without saying them twice) could not be tested.
+  it.each([
+    {
+      wire: "chat completions",
+      path: "/v1/chat/completions",
+      body: { model: "gpt-4", stream: true },
+      chunks: 2,
+      heard: '"delta":{"content":"Hello, "}',
+      finish: "data: [DONE]",
+    },
+    {
+      wire: "messages",
+      path: "/v1/messages",
+      body: { model: "claude-sonnet-4-5", max_tokens: 10, stream: true },
+      chunks: 3,
+      heard: '"delta":{"type":"text_delta","text":"Hello, "}',
+      finish: "message_stop",
+    },
+  ])(
+    "truncateAfterChunks delivers the chunks it lets through on $wire",
+    async ({ path, body, chunks, heard, finish }) => {
+      instance = await createServer([
+        {
+          match: { userMessage: "cut after words" },
+          response: { content: "Hello, " },
+          chunkSize: 1000,
+          truncateAfterChunks: chunks,
+        },
+      ]);
+      const res = await postPartial(`${instance.url}${path}`, {
+        ...body,
+        messages: [{ role: "user", content: "cut after words" }],
+      });
+
+      expect(res.aborted).toBe(true);
+      expect(res.body).toContain(heard);
+      expect(res.body).not.toContain(finish);
+    },
+  );
 
   it("truncateAfterChunks is ignored for non-streaming requests", async () => {
     const fixture: Fixture = {

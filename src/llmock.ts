@@ -58,7 +58,9 @@ import { ensureFakeMount, isAutoMount, planFileFakes } from "./mcp-fakes-mount.j
 import { MCPMock } from "./mcp-mock.js";
 import { build, msg, quote } from "./message-text.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
+import { releaseRecordedErrors } from "./recorded-errors.js";
 import { Journal } from "./journal.js";
+import { assertRecordMatchOn } from "./recorder.js";
 import type { SearchFixture, SearchResult } from "./search.js";
 import type { RerankFixture, RerankResult } from "./rerank.js";
 import type { ModerationFixture, ModerationResult } from "./moderation.js";
@@ -67,6 +69,7 @@ import { voiceDesignToJson } from "./elevenlabs-voice.js";
 import { Logger } from "./logger.js";
 import { parsePolicy } from "./response/policy.js";
 import { hostHoldRegistry, StreamHoldControls, type StreamHoldRegistry } from "./response/hold.js";
+import { ToolTapeRuns, wrapToolWithTape, type ToolTapeOptions } from "./tool-tape.js";
 
 import {
   getFixtureMisbehaviorPosition,
@@ -98,6 +101,8 @@ export class LLMock {
   /** The stream hold registry of the last server started (kept after `stop()`). */
   private streamHoldRegistry: StreamHoldRegistry | undefined;
   private readonly holdControls = new StreamHoldControls(() => this.streamHoldRegistry);
+  /** The tool tape runs of `tapeTool`, rewound with the match counts. */
+  private readonly toolTapeRuns = new ToolTapeRuns();
 
   constructor(options?: MockServerOptions, resolvedInboundAuth?: ResolvedInboundAuth) {
     // Only this LLMock's server reads its array, so fixtures it makes may be marked in place.
@@ -623,7 +628,7 @@ export class LLMock {
       // B11/R12: only aimock's own MCPMock takes the replay speed; a custom
       // Mountable is never called (1.44.0 had no such hook).
       if (handler instanceof MCPMock) {
-        handler.setReplaySpeed(this.serverInstance.defaults.replaySpeed);
+        handler.setReplaySpeed(this.serverInstance.defaults.replaySpeed ?? 1);
       }
       if (shadowedBy) {
         logger.warn(
@@ -656,14 +661,16 @@ export class LLMock {
   }
 
   /**
-   * Reset fixture match counts, and the MCP fakes consumption state of every
-   * mount (R6), for `testId` or for all test ids. Fakes stay loaded.
+   * Reset fixture match counts, the MCP fakes consumption state of every
+   * mount (R6), and the tool tapes of `tapeTool` (back to their first call),
+   * for `testId` or for all test ids. Fakes stay loaded.
    */
   resetMatchCounts(testId?: string): this {
     if (this.serverInstance) {
       this.serverInstance.journal.clearMatchCounts(testId);
     }
     for (const { handler } of this.mounts) handler.resetScenarioState?.(testId);
+    this.toolTapeRuns.reset(testId);
     return this;
   }
 
@@ -732,13 +739,40 @@ export class LLMock {
   // ---- Recording ----
 
   enableRecording(config: RecordConfig): this {
+    assertRecordMatchOn(config);
     this.options.record = config;
     return this;
   }
 
   disableRecording(): this {
     delete this.options.record;
+    // Provider errors recorded so far now replay from memory, in order.
+    releaseRecordedErrors(this.fixtures);
     return this;
+  }
+
+  /**
+   * Wrap an in-process tool (a shell, the file system, an SDK call) so its
+   * answers are recorded beside this LLMock's model fixtures and replayed in
+   * call order: see `tapeTool`. While recording is enabled (and not
+   * proxy-only) the real tool runs and its answers are saved to
+   * `<fixturePath>/<test-id-slug>/tool-tape.json`; otherwise the tool never
+   * runs and its recorded answers are returned, failing loudly on a different
+   * call. `fixturePath` defaults to the recording's `fixturePath`; pass it
+   * when replaying. `resetMatchCounts` and `reset` rewind the tapes.
+   */
+  tapeTool<A extends unknown[], R>(
+    name: string,
+    fn: (...args: A) => R | Promise<R>,
+    opts: ToolTapeOptions<A[0]> = {},
+  ): (...args: A) => Promise<Awaited<R>> {
+    return wrapToolWithTape(this.toolTapeRuns, name, fn, opts, () => {
+      const record = this.options.record;
+      return {
+        mode: record && !record.proxyOnly ? "record" : "replay",
+        fixturePath: record?.fixturePath,
+      };
+    });
   }
 
   // ---- Reset ----
@@ -773,6 +807,7 @@ export class LLMock {
     this.moderationFixtures.length = 0;
     // `ServerInstance` carries no mounts, so the fakes are unloaded here (R4).
     this.unloadMcpFakes();
+    this.toolTapeRuns.reset();
     performFullReset(this.fixtures, this.serverInstance);
     return this;
   }

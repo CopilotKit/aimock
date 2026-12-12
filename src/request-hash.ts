@@ -117,6 +117,51 @@ export function computeRequestHash(
   }
 }
 
+/**
+ * 8-char hash of the request's system prompt (every `system` message's text,
+ * joined), or undefined when it has none. Recorded as `metadata.systemHash`.
+ */
+export function systemPromptHash(request: ChatCompletionRequest): string | undefined {
+  const text = (request.messages ?? [])
+    .filter((m) => m.role === "system")
+    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+    .join("\n");
+  return text ? crypto.createHash("sha256").update(text).digest("hex").slice(0, 8) : undefined;
+}
+
+/**
+ * 8-char hash of the request's tool definitions, or undefined when it has
+ * none. Recorded as `metadata.toolsHash`.
+ */
+export function toolDefinitionsHash(request: ChatCompletionRequest): string | undefined {
+  if (!request.tools || request.tools.length === 0) return undefined;
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(request.tools))
+    .digest("hex")
+    .slice(0, 8);
+}
+
+/**
+ * Which part of a request differs from the one a `match.requestHash` fixture
+ * was recorded on, for the miss warning: the system prompt and the tools are
+ * told apart through the fixture's recorded `metadata.systemHash` /
+ * `metadata.toolsHash` (both taken on the request before `requestTransform`,
+ * so `req` is the request as sent). Anything else is reported as the
+ * messages or settings.
+ */
+export function describeRequestHashDifference(
+  fixture: Fixture,
+  req: ChatCompletionRequest,
+): string {
+  const parts: string[] = [];
+  if (fixture.metadata?.systemHash !== systemPromptHash(req)) parts.push("system prompt");
+  if (fixture.metadata?.toolsHash !== toolDefinitionsHash(req)) parts.push("tools");
+  return parts.length > 0
+    ? parts.join(", ")
+    : "messages or settings (model, temperature, max_tokens, tool_choice, response_format)";
+}
+
 /** A served fixture whose recorded request hash differs from the request's. */
 export interface StaleFixtureMark {
   fixture: Fixture;

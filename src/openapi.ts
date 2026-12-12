@@ -384,9 +384,29 @@ const COMPONENTS: Record<string, unknown> = {
       },
       usage: {
         type: "object",
+        required: [
+          "input_tokens",
+          "input_tokens_details",
+          "output_tokens",
+          "output_tokens_details",
+          "total_tokens",
+        ],
         properties: {
           input_tokens: { type: "integer" },
+          input_tokens_details: {
+            type: "object",
+            required: ["cached_tokens", "cache_write_tokens"],
+            properties: {
+              cached_tokens: { type: "integer" },
+              cache_write_tokens: { type: "integer" },
+            },
+          },
           output_tokens: { type: "integer" },
+          output_tokens_details: {
+            type: "object",
+            required: ["reasoning_tokens"],
+            properties: { reasoning_tokens: { type: "integer" } },
+          },
           total_tokens: { type: "integer" },
         },
       },

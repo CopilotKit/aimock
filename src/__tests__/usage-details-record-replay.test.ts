@@ -245,21 +245,48 @@ describe("OpenAI Responses usage breakdowns survive record and replay", () => {
     expect(usage.output_tokens_details).toEqual({ reasoning_tokens: 0 });
   });
 
-  it("a fixture without breakdowns keeps its exact usage", async () => {
+  // OpenAI always sends both breakdowns, and its own `ResponseUsage` type requires them
+  // (`input_tokens_details.cached_tokens` and `.cache_write_tokens`,
+  // `output_tokens_details.reasoning_tokens`). A client that reads them, as AG2 does, failed on
+  // aimock's usage without them: `'NoneType' object has no attribute 'cache_write_tokens_details'`.
+  it("a fixture without breakdowns, or without usage, is given OpenAI's required ones at 0", async () => {
     const replay = await serve(
       [
         {
-          match: { userMessage: "hi" },
+          match: { userMessage: "counted" },
           response: { content: "ok", usage: { input_tokens: 5, output_tokens: 3 } },
+        },
+        { match: { userMessage: "uncounted" }, response: { content: "ok" } },
+        {
+          match: { userMessage: "call" },
+          response: { toolCalls: [{ name: "look_up", arguments: "{}" }] },
         },
       ],
       { port: 0 },
     );
-    expect(await replayResponsesUsage(replay.url, "hi", false)).toEqual({
-      input_tokens: 5,
-      output_tokens: 3,
-      total_tokens: 8,
-    });
+    for (const stream of [false, true]) {
+      const counted = await replayResponsesUsage(replay.url, "counted", stream);
+      expect(counted).toEqual({
+        input_tokens: 5,
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+        output_tokens: 3,
+        output_tokens_details: { reasoning_tokens: 0 },
+        total_tokens: 8,
+      });
+      // The wire's own key order: each breakdown after its count.
+      expect(Object.keys(counted)).toEqual([
+        "input_tokens",
+        "input_tokens_details",
+        "output_tokens",
+        "output_tokens_details",
+        "total_tokens",
+      ]);
+      for (const say of ["uncounted", "call"]) {
+        const usage = await replayResponsesUsage(replay.url, say, stream);
+        expect(usage.input_tokens_details).toEqual({ cached_tokens: 0, cache_write_tokens: 0 });
+        expect(usage.output_tokens_details).toEqual({ reasoning_tokens: 0 });
+      }
+    }
   });
 });
 

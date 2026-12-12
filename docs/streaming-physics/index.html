@@ -163,6 +163,15 @@
 }</code></pre>
         </div>
 
+        <h2 id="recorded-timings">Recorded Timings</h2>
+        <p>
+          Record mode saves each streamed answer's timing as <code>recordedTimings</code>. A replay
+          ignores it and answers at once unless a replay speed is set:
+          <code>--replay-speed 1</code> (or <code>replaySpeed</code> on the server, in the config
+          file or on the fixture) replays the recorded pace, <code>2</code> twice as fast. A
+          <code>streamingProfile</code> or <code>latency</code> you set applies either way.
+        </p>
+
         <h2 id="non-streaming">Non-Streaming Responses</h2>
         <p>
           By default, <code>streamingProfile</code> and <code>recordedTimings</code> delay only

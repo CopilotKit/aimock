@@ -405,7 +405,8 @@ describe("recordedTimings with a missing optional field, over HTTP", () => {
 
   it.each(rows.map((r) => [key(r), r] as const))("%s answers as base did", async (_, row) => {
     const timings = row.timings === "noGaps" ? noGaps : noTtft;
-    const mock = new LLMock({ port: 0, logLevel: "silent" });
+    // Replay speed set: these rows pin how recorded timings pace a replay.
+    const mock = new LLMock({ port: 0, logLevel: "silent", replaySpeed: 1 });
     mock.addFixture({
       match: { userMessage: key(row) },
       response: row.duplicate

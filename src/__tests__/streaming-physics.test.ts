@@ -375,8 +375,11 @@ describe("calculateTotalDelay", () => {
       interChunkDelaysMs: [15, 25],
       totalDurationMs: 120,
     };
-    // 30 chars at chunkSize 10 -> 3 chunks: ttft (80) + recorded gaps (15, 25)
-    expect(calculateTotalDelay(30, 10, undefined, recordedTimings)).toBe(120);
+    // 30 chars at chunkSize 10 -> 3 chunks: ttft (80) + recorded gaps (15, 25),
+    // once a replay speed opts in to the recorded pace.
+    expect(calculateTotalDelay(30, 10, undefined, recordedTimings, 1)).toBe(120);
+    // Without one, a recorded answer replays at once.
+    expect(calculateTotalDelay(30, 10, undefined, recordedTimings)).toBe(0);
   });
 
   it("divides by replaySpeed, same as calculateDelay", () => {

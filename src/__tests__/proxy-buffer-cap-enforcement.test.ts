@@ -164,8 +164,8 @@ function createCompleteBinaryFrameUpstream(frameCount: number, frameLen: number)
 
 /**
  * Non-streamed (plain JSON) upstream returning a body of `totalBytes` with a
- * caller-chosen status code. Used to prove the over-cap relay normalizes the
- * upstream status (success→200 / error→502) like every other relay path.
+ * caller-chosen status code. Used to prove the over-cap relay hands the client
+ * the provider's real status like every other relay path.
  */
 function createLargeJsonUpstreamWithStatus(totalBytes: number, status: number): Promise<string> {
   return new Promise((resolve) => {
@@ -499,13 +499,11 @@ describe("proxy buffer cap enforcement", () => {
     expect(noFixtureWritten(tmpDir)).toBe(true);
   });
 
-  // R2-C — over-cap (under-ceiling) relay must NORMALIZE the upstream status
-  // (success→200 / error→502) like every other relay path, not leak the raw
-  // upstream code. Upstream returns a 503 body large enough to trip the soft
-  // cap but small enough to stay under the hard ceiling.
-  //   RED: client receives 503 verbatim.
-  //   GREEN: client receives a normalized 502.
-  it("R2-C: normalizes upstream status on the over-cap relay (503 -> 502)", async () => {
+  // R2-C — over-cap (under-ceiling) relay hands the client the provider's real
+  // status, like every other relay path: a mock answers as the provider did.
+  // Upstream returns a 503 body large enough to trip the soft cap but small
+  // enough to stay under the hard ceiling.
+  it("R2-C: relays the provider's real status on the over-cap relay (503 stays 503)", async () => {
     const TOTAL = 2 * 1024 * 1024; // 2 MB — over the soft cap, under the ceiling
     const BYTE_CAP = 256 * 1024;
 
@@ -528,8 +526,7 @@ describe("proxy buffer cap enforcement", () => {
     console.log(
       `[R2-C] upstream=503 relayedStatus=${resp.status} bytesReceived=${resp.bytesReceived}`,
     );
-    // RED: 503 leaked verbatim. GREEN: normalized to 502.
-    expect(resp.status).toBe(502);
+    expect(resp.status).toBe(503);
     // Body is still relayed (full real upstream body, under the ceiling).
     expect(resp.bytesReceived).toBeGreaterThan(TOTAL - 1024);
 
