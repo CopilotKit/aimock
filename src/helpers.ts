@@ -2193,7 +2193,7 @@ export function resolveUsage(
   overrides: ResponseOverrides | undefined,
   promptText: string,
   completionText: string,
-): { prompt_tokens: number; completion_tokens: number; total_tokens: number } {
+): ReturnType<typeof renderOpenAIUsage> {
   return renderOpenAIUsage(resolveOpenAIUsage(overrides, { promptText, completionText }));
 }
 /**

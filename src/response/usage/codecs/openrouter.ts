@@ -67,10 +67,17 @@ export function resolve(overrides: ResponseOverrides | undefined): OpenRouterUsa
   return usageExtras;
 }
 
-/** Wrap the rendered OpenAI usage without dropping fields on compatibility callers. */
+/**
+ * Wrap the rendered OpenAI usage without dropping fields on compatibility
+ * callers. The breakdowns are OpenRouter's to place (after cost, as its wire
+ * orders them), so the base usage's copies are dropped before the extras merge.
+ */
 export function render<T extends object>(
   usage: T,
   extras: OpenRouterUsageExtras,
 ): T & OpenRouterUsageExtras {
-  return { ...usage, ...extras };
+  const base: Record<string, unknown> = { ...usage };
+  delete base.prompt_tokens_details;
+  delete base.completion_tokens_details;
+  return { ...base, ...extras } as T & OpenRouterUsageExtras;
 }
