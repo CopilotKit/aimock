@@ -545,6 +545,8 @@ export type {
   ErrorResponse,
   EmbeddingResponse,
   FixtureResponse,
+  ResponseFactory,
+  SentRequest,
   Fixture,
   FixtureFile,
   FixtureFileEntry,

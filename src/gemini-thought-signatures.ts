@@ -99,6 +99,26 @@ export function fixtureThoughtSignatures(fixtures: readonly { response: unknown 
   return known;
 }
 
+/**
+ * Recorded signatures aimock served, so one a response factory returned (which no loaded fixture
+ * carries) is accepted when it comes back, as a static fixture's is. Bounded.
+ */
+const servedRecorded = new Set<string>();
+const SERVED_CAP = 20_000;
+
+/** The recorded `signature` aimock is serving, remembered as authentic. */
+function rememberServed(signature: string | undefined): string | undefined {
+  if (signature) {
+    servedRecorded.delete(signature);
+    servedRecorded.add(signature);
+    if (servedRecorded.size > SERVED_CAP) {
+      const oldest = servedRecorded.values().next().value;
+      if (oldest !== undefined) servedRecorded.delete(oldest);
+    }
+  }
+  return signature;
+}
+
 /** The signature a fixture sets on the first call it serves, if any. */
 export function fixtureFirstCallSignature(response: unknown): string | undefined {
   if (!isObject(response)) return undefined;
@@ -147,7 +167,13 @@ function checkCall(
   if (typeof signature !== "string" || signature === "") {
     return { message: missingMessage(service, name, position) };
   }
-  if (GEMINI_PLACEHOLDER_SIGNATURES.includes(signature) || known.has(signature)) return undefined;
+  if (
+    GEMINI_PLACEHOLDER_SIGNATURES.includes(signature) ||
+    known.has(signature) ||
+    servedRecorded.has(signature)
+  ) {
+    return undefined;
+  }
   return issuedFor(signature) === name ? undefined : { message: corruptedMessage(service) };
 }
 
@@ -221,7 +247,8 @@ export function stampGeminiParts<T>(served: T, recorded: string | undefined): T 
       for (const part of parts) {
         const call = callOf(part);
         if (call && isObject(part)) {
-          part.thoughtSignature = recorded ?? issueThoughtSignature(String(call.name ?? ""));
+          part.thoughtSignature =
+            rememberServed(recorded) ?? issueThoughtSignature(String(call.name ?? ""));
           return served;
         }
       }
@@ -324,7 +351,9 @@ export function stampChatCompletion<T>(completion: T, recorded: string | undefin
   if (isObject(first)) {
     const fn = isObject(first.function) ? first.function : {};
     first.extra_content = {
-      google: { thought_signature: recorded ?? issueThoughtSignature(String(fn.name ?? "")) },
+      google: {
+        thought_signature: rememberServed(recorded) ?? issueThoughtSignature(String(fn.name ?? "")),
+      },
     };
   }
   return completion;

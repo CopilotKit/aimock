@@ -48,6 +48,7 @@ import {
   fixtureFiles,
   type ResolvedCitation,
   surrogateSafeChunks,
+  attachSentRequest,
 } from "./helpers.js";
 import { requestPromptText } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -1302,7 +1303,8 @@ export async function handleGemini(
   // From here on, each journal entry keeps the body as the client sent it (`body` is the request
   // as fixtures match it, which leaves out what a client test must see, such as thought
   // signatures on the function calls it sends back).
-  journal = journal.withEntryFields({ requestBody: geminiReq });
+  const sentBody = geminiReq;
+  journal = journal.withEntryFields({ requestBody: sentBody });
 
   // Read snake_case request keys as their camelCase names, so validation
   // and conversion see one spelling. The raw body is still what is proxied.
@@ -1372,6 +1374,7 @@ export async function handleGemini(
   const completionReq = geminiToCompletionRequest(geminiReq, model, streaming);
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, sentBody, raw);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(

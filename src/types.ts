@@ -292,7 +292,12 @@ export interface FixtureMatch {
   toolNamespace?: string;
   model?: string | RegExp;
   responseFormat?: string;
-  predicate?: (req: ChatCompletionRequest) => boolean;
+  /**
+   * Matches when it returns true. `sent` is the request as the client sent it (path, headers,
+   * body), on the wires that record it (see {@link SentRequest}); `req` is the request as
+   * fixtures match it.
+   */
+  predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
   /** Which occurrence of this match to respond to (0-indexed). Undefined means match any. */
   sequenceIndex?: number;
   turnIndex?: number;
@@ -603,6 +608,14 @@ export interface TextResponse extends ResponseOverrides {
    * preserved (see the CHANGELOG fidelity caveat).
    */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -707,6 +720,14 @@ export interface ToolCallResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -747,6 +768,14 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1117,8 +1146,28 @@ export type ChaosAction = "drop" | "malformed" | "rateLimit" | "disconnect";
 
 // Response factory — allows dynamic fixture responses based on the incoming request
 
+/**
+ * A request as the client sent it, beside the normalised `ChatCompletionRequest` fixtures match:
+ * what a fixture needs when it answers on something the normalised request leaves out, such as a
+ * header (`anthropic-beta`), a field only one provider has (`thinking`, `context_management`,
+ * `store`, `include`), or the path a gateway put in front. Given to a `predicate` and a response
+ * factory on OpenAI Chat Completions, OpenAI Responses (HTTP), Anthropic Messages and Gemini
+ * `generateContent` / `streamGenerateContent`; `undefined` on every other surface.
+ */
+export interface SentRequest {
+  /** The request path, query included, as it arrived. */
+  path: string;
+  /** The request headers, as sent: never redacted (the journal redacts its copy). */
+  headers: Record<string, string>;
+  /** The parsed request body, untouched by aimock. Read it; do not change it. */
+  body: unknown;
+  /** The request body's text, byte for byte as it arrived. */
+  raw: string;
+}
+
 export type ResponseFactory = (
   req: ChatCompletionRequest,
+  sent?: SentRequest,
 ) => FixtureResponse | Promise<FixtureResponse>;
 
 // Fixture
@@ -1331,6 +1380,14 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1342,6 +1399,14 @@ export interface FixtureFileTextResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1374,6 +1439,14 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1532,7 +1605,8 @@ export interface JournalEntry {
    *
    * Capped like `body`: a request whose JSON is over 64 KB is kept as the truncation marker
    * `{ __aimock_truncated: true, originalByteSize, note }`, so a long session does not hold every
-   * conversation it answered.
+   * conversation it answered. A fixture's `predicate` and response factory get the whole request
+   * as sent ({@link SentRequest}), uncapped.
    */
   requestBody?: unknown;
   /**
