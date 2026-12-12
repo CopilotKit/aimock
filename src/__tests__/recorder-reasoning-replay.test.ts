@@ -7,6 +7,7 @@ import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { loadFixtureFile } from "../fixture-loader.js";
 import { collapseAnthropicSSE } from "../stream-collapse.js";
+import { isIssuedThinkingSignature } from "../thinking-binding.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -119,7 +120,7 @@ describe("Anthropic replay prefers a recorded reasoningSignature over the placeh
     });
     expect(res.status).toBe(200);
     const events = parseClaudeSSEEvents(res.body);
-    expect(thinkingSignatureFromEvents(events)).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(thinkingSignatureFromEvents(events))).toBe(true);
   });
 
   it("non-streaming text turn emits the recorded signature on the thinking block", async () => {
@@ -1179,7 +1180,7 @@ describe("Anthropic strict-mode reasoning round-trip (replay → continuation, n
 
     // The replayed thinking block carries the (non-empty) placeholder signature.
     const thinkingBlock = firstBody.content.find((b) => b.type === "thinking");
-    expect(thinkingBlock?.signature).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(thinkingBlock?.signature)).toBe(true);
     const toolUseBlock = firstBody.content.find((b) => b.type === "tool_use");
     const toolUseId = String(toolUseBlock!.id);
 

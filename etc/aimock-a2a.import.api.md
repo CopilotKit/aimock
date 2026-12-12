@@ -593,6 +593,8 @@ class Journal implements MisbehaviorCounters {
     servedFixture(entry: JournalEntry): Fixture | null;
     // (undocumented)
     get size(): number;
+    // @internal
+    withEntryFields(fields: Pick<JournalEntry, "requestBody" | "inputTransformations">): Journal;
 }
 
 // @public
@@ -607,10 +609,16 @@ interface JournalEntry {
     headers: Record<string, string>;
     // (undocumented)
     id: string;
+    inputTransformations?: {
+        type: string;
+        path: string;
+        reason: string;
+    }[];
     // (undocumented)
     method: string;
     // (undocumented)
     path: string;
+    requestBody?: unknown;
     // (undocumented)
     response: {
         status: number;

@@ -466,6 +466,13 @@ function normalizeCompatPath(pathname: string, logger?: Logger): string {
 
   // Normalize arbitrary prefixes to /v1/
   if (!pathname.startsWith("/v1/") && !pathname.startsWith("/v2/")) {
+    // An Anthropic-compatible gateway serves the Messages API under a prefix of its own
+    // (`<gateway>/anthropic/v1/messages`): the SDKs append `/v1/messages` to any base URL.
+    const messages = /\/v1\/messages(\/count_tokens)?$/.exec(pathname);
+    if (messages) {
+      if (logger) logger.debug(`Path normalized: ${pathname} → ${messages[0]}`);
+      return messages[0];
+    }
     for (const suffix of COMPAT_SUFFIXES) {
       if (pathname.endsWith(suffix)) {
         if (logger) logger.debug(`Path normalized: ${pathname} → /v1${suffix}`);
