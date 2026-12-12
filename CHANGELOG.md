@@ -1,5 +1,12 @@
 # @copilotkit/aimock
 
+## [1.57.1] - 2026-12-12
+
+### Changed
+
+- Messages API: a request that sets both `temperature` and `top_p` on Claude Opus 4.1 or any later Claude model (4.5, 4.6, 5 and on) is refused 400 `invalid_request_error` "`temperature` and `top_p` cannot both be specified for this model.", as the API refuses it (strict; strict off warns). Older models (Claude 3.x, Sonnet 4, Opus 4) take both, as before. Not checked in record mode, where the real API answers
+- `aimock-pytest` 0.7.32 defaults to `@copilotkit/aimock` 1.57.1
+
 ## [1.57.0] - 2026-12-12
 
 ### Added
