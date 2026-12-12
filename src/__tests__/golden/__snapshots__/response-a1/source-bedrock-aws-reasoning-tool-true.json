@@ -17,7 +17,7 @@
           ":message-type": "event"
         },
         "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-        "decodedBytes": "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"gpt-4\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}"
+        "decodedBytes": "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"gpt-4\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":2,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}}"
       },
       {
         "headers": {
@@ -53,7 +53,7 @@
           ":message-type": "event"
         },
         "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-        "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":0}}"
+        "decodedBytes": "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}"
       },
       {
         "headers": {
@@ -62,7 +62,7 @@
           ":message-type": "event"
         },
         "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-        "decodedBytes": "{\"type\":\"message_stop\"}"
+        "decodedBytes": "{\"type\":\"message_stop\",\"amazon-bedrock-invocationMetrics\":{\"inputTokenCount\":1,\"outputTokenCount\":2,\"invocationLatency\":0,\"firstByteLatency\":0}}"
       }
     ]
   },
