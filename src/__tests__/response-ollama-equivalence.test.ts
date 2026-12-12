@@ -175,6 +175,16 @@ afterAll(async () => {
   await server?.close();
 });
 
+const chatTools = [
+  {
+    type: "function",
+    function: {
+      name: "lookup",
+      parameters: { type: "object", properties: { city: { type: "string" } } },
+    },
+  },
+];
+
 async function observe(id: string, path: "chat" | "generate", stream: boolean, applied = false) {
   const got = await captureHttp(`${server.url}/api/${path}`, {
     method: "POST",
@@ -184,15 +194,7 @@ async function observe(id: string, path: "chat" | "generate", stream: boolean, a
       ...(path === "chat"
         ? {
             messages: [{ role: "user", content: id }],
-            tools: [
-              {
-                type: "function",
-                function: {
-                  name: "lookup",
-                  parameters: { type: "object", properties: { city: { type: "string" } } },
-                },
-              },
-            ],
+            tools: chatTools,
           }
         : { prompt: id }),
       stream,
@@ -217,7 +219,10 @@ async function observe(id: string, path: "chat" | "generate", stream: boolean, a
     eval_duration: 0,
   });
   if (applied) {
-    expect(final?.prompt_eval_count).toBe(Math.max(1, Math.ceil(id.length / 4)));
+    // The whole request is billed input: the user message and the tool definitions.
+    expect(final?.prompt_eval_count).toBe(
+      Math.max(1, Math.ceil((id.length + JSON.stringify(chatTools).length) / 4)),
+    );
     expect(final?.eval_count).toBeGreaterThan(0);
     expect(final?.eval_count).not.toBe(fixtureCounts.completion_tokens);
   } else if (id.endsWith("-supplied")) {
