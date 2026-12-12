@@ -1764,7 +1764,7 @@ export async function handleMessages(
   // the judge.
   const samplingViolation = defaults.record ? null : samplingParamsViolation(claudeReq);
   if (samplingViolation) {
-    if (resolveRequestDecisions(defaults.strict, req.headers).strict) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).samplingRejection) {
       logger.error(`SAMPLING: ${samplingViolation}`);
       journal.add({
         method: req.method ?? "POST",
