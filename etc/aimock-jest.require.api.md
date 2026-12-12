@@ -718,7 +718,6 @@ interface JournalEntry {
 interface JournalOptions {
     bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
-    maxBodyBytes?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
 }
