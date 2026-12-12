@@ -79,6 +79,7 @@ import {
   signThinking,
 } from "./thinking-binding.js";
 import { mapAnthropicFinish } from "./response/finish.js";
+import { samplingParamsViolation } from "./sampling-params.js";
 import {
   resolve as resolveAnthropicUsage,
   render as renderAnthropicUsage,
@@ -442,6 +443,41 @@ function refuseUnboundThinking(
   return true;
 }
 
+/**
+ * Sampling parameters the model refuses (sampling-params.ts), on InvokeModel and Converse: strict
+ * refuses them as Bedrock does, a 400 ValidationException carrying the model's message; strict off
+ * warns and replays. Record mode leaves the judgement to Bedrock. Answers whether it refused.
+ */
+export function refuseBedrockSampling(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  request: { model: string; temperature?: unknown; top_p?: unknown; top_k?: unknown },
+  wire: "bedrock" | "bedrock-converse",
+  path: string,
+  journal: Journal,
+  defaults: HandlerDefaults,
+): boolean {
+  if (defaults.record) return false;
+  const message = samplingParamsViolation(request, wire);
+  if (message === null) return false;
+  if (!resolveRequestDecisions(defaults.strict, req.headers).samplingRejection) {
+    defaults.logger.warn(`SAMPLING: ${message} (strict off — replaying anyway)`);
+    return false;
+  }
+  defaults.logger.error(`SAMPLING: ${message}`);
+  journal.add({
+    method: req.method ?? "POST",
+    path: req.url ?? path,
+    headers: flattenHeaders(req.headers),
+    body: null,
+    response: { status: 400, fixture: null, ...strictOverrideField(defaults.strict, req.headers) },
+  });
+  const refusal = renderError(wire, "thinking", { message });
+  for (const [name, value] of Object.entries(refusal.headers ?? {})) res.setHeader(name, value);
+  writeErrorResponse(res, 400, refusal.body);
+  return true;
+}
+
 export async function handleBedrock(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -533,6 +569,15 @@ export async function handleBedrock(
   }
 
   if (
+    refuseBedrockSampling(
+      req,
+      res,
+      { ...bedrockReq, model: modelId },
+      "bedrock",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseUnboundThinking(req, res, { ...bedrockReq, model: modelId }, fixtures, journal, defaults)
   ) {
     return;
@@ -1592,6 +1637,15 @@ export async function handleBedrockStream(
   }
 
   if (
+    refuseBedrockSampling(
+      req,
+      res,
+      { ...bedrockReq, model: modelId },
+      "bedrock",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseUnboundThinking(req, res, { ...bedrockReq, model: modelId }, fixtures, journal, defaults)
   ) {
     return;

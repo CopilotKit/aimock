@@ -70,7 +70,14 @@ describe("A1 source ownership", () => {
       14,
       7,
     ],
-    ["bedrock.ts", { thinkingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 }, 17, 5],
+    // bedrock.ts samplingRejection: the same sampling refusal on InvokeModel and Converse
+    // (refuseBedrockSampling), rendered and journalled like the thinking refusal.
+    [
+      "bedrock.ts",
+      { thinkingRejection: 1, samplingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 },
+      18,
+      6,
+    ],
   ] as const) {
     it(`${relative} uses bound policy and error owners at every adopted read`, () => {
       const path = join(sourceRoot, relative);
