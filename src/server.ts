@@ -2668,12 +2668,7 @@ async function handleCompletions(
     if (body.stream !== true) {
       const completion =
         appliedPlan.stop === "refusal"
-          ? buildOpenAIRefusalCompletion(
-              appliedPlan.refusal ?? "",
-              responseModel,
-              overrides,
-              body,
-            )
+          ? buildOpenAIRefusalCompletion(appliedPlan.refusal ?? "", responseModel, overrides, body)
           : appliedPlan.stop === "content_filter"
             ? buildOpenAIContentFilterCompletion(responseModel, overrides, body.messages)
             : buildOpenAIReasoningCompletion(

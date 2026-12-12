@@ -24,7 +24,6 @@ import {
   estimatePromptTokens as estimateUsagePromptTokens,
   estimateTokens as estimateUsageTokens,
   requestPromptText,
-  type PromptSource,
 } from "./response/usage/estimate.js";
 import type {
   ChatCompletionRequest,
@@ -2335,7 +2334,7 @@ export function buildOpenAIReasoningCompletion(
   model: string,
   exposeReasoning: boolean,
   overrides?: ResponseOverrides,
-  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
+  requestMessages?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const visible = exposeReasoning ? reasoning : "";
   const completion = buildTextCompletion(
@@ -2400,7 +2399,7 @@ export function buildOpenAIContentFilterChunks(
 export function buildOpenAIContentFilterCompletion(
   model: string,
   overrides?: ResponseOverrides,
-  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
+  requestMessages?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const completion = buildTextCompletion(
     "",
@@ -2455,7 +2454,7 @@ export function buildOpenAIRefusalCompletion(
   refusal: string,
   model: string,
   overrides?: ResponseOverrides,
-  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
+  requestMessages?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const completion = buildTextCompletion(
     refusal,
@@ -2610,7 +2609,7 @@ export function buildTextCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  request?: PromptSource | ChatCompletionRequest["messages"],
+  request?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const promptText = requestPromptText(request);
   return {
@@ -2644,7 +2643,7 @@ export function buildToolCallCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  request?: PromptSource | ChatCompletionRequest["messages"],
+  request?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   // A tool-only turn has no text for `citations` to point at.
   fixtureCitations("", overrides?.citations);
@@ -2997,7 +2996,7 @@ export function buildContentWithToolCallsCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  request?: PromptSource | ChatCompletionRequest["messages"],
+  request?: ChatCompletionRequest | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const promptText = requestPromptText(request);
   const completionText = content + toolCalls.map((tc) => tc.name + tc.arguments).join("");
