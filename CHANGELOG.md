@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.58.0] - 2026-12-12
+
+### Added
+
+- Responses API compaction, as OpenAI answers it: a request whose last input item is `{"type": "compaction_trigger"}` (OpenAI's compaction guide; how Codex compacts a long run) is answered by aimock itself, whatever fixtures exist and in strict mode, with exactly one opaque `compaction` item `{id: "cmp_…", type: "compaction", encrypted_content}` and its usage: whole, as server-sent events (created, in progress, the item added and done, completed), or over WebSocket mode. The item is deterministic for the history it stands for, so replays stay byte-stable. A later request carrying the item is matched by fixtures as before
+
+### Changed
+
+- `aimock-pytest` 0.7.36 defaults to `@copilotkit/aimock` 1.58.0
+
 ## [1.57.4] - 2026-12-12
 
 ### Fixed
