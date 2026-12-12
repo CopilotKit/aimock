@@ -18,7 +18,8 @@ export { DEFAULT_TEST_ID } from "./constants.js";
  * journal entry. Bodies whose JSON serialization exceeds this byte size are
  * replaced with a truncation marker.
  *
- * Only the request `body` field is capped here. `headers` and `path` are
+ * Every copy of the request body an entry keeps is capped here: `body` and
+ * `requestBody` (see {@link capRequestJson}). `headers` and `path` are
  * retained uncapped, but they are naturally bounded by Node's default ~16 KB
  * maximum HTTP header size, so the per-entry overhead beyond the body cap
  * remains small. Combined with the journal's maxEntries limit (default 1000),
@@ -39,8 +40,21 @@ const JOURNAL_BODY_CAP_BYTES = 64 * 1024; // 64 KB
  */
 function capBody(body: JournalBody | null): JournalBody | null {
   if (body === null) return null;
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") <= JOURNAL_BODY_CAP_BYTES) return body;
+  return capRequestJson(body) as JournalBody;
+}
+
+/**
+ * The cap every copy of the request a journal entry keeps goes through:
+ * `body` (the request as fixtures match it) and `requestBody` (the request as
+ * the client sent it). A long session's requests carry the whole conversation
+ * each turn, so an entry that kept either uncapped would hold every prompt
+ * the server ever answered.
+ */
+function capRequestJson(value: unknown): unknown {
+  if (value === undefined || value === null) return value;
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  if (Buffer.byteLength(serialized, "utf8") <= JOURNAL_BODY_CAP_BYTES) return value;
   // The marker is not a chat request, and `JournalBody` no longer claims it is
   // — downstream consumers (e.g. GET /journal) treat the body as opaque JSON.
   return {
@@ -275,6 +289,7 @@ export class Journal implements MisbehaviorCounters {
       // masked upstream by flattenHeaders).
       path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
       body: capBody(entry.body),
+      ...("requestBody" in entry ? { requestBody: capRequestJson(entry.requestBody) } : {}),
     };
     // Stale-fixture check (#638): the matcher marked this request object when
     // the fixture it served was recorded on a different request.

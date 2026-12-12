@@ -1459,6 +1459,10 @@ export interface JournalEntry {
    * OpenAI Responses endpoints. `body` is the request as fixtures match it, which leaves out what a
    * test of the client must see: thinking blocks and their signatures, reasoning items and their
    * encrypted content, `cache_control` marks, `thinking`, `store` and `include`.
+   *
+   * Capped like `body`: a request whose JSON is over 64 KB is kept as the truncation marker
+   * `{ __aimock_truncated: true, originalByteSize, note }`, so a long session does not hold every
+   * conversation it answered.
    */
   requestBody?: unknown;
   /**
