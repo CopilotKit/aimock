@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [1.51.3] - 2026-12-12
+
+### Fixed
+
+- Responses API: a Grok model's reasoning items carry xAI's `status` (`in_progress`, then `completed`), which `@ai-sdk/xai` requires; OpenAI's stay without one
+
 ## [1.51.0] - 2026-12-11
 
 ### Added
