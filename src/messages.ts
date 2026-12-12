@@ -20,8 +20,8 @@ import type {
   FixtureBlock,
   ResponseOverrides,
   ToolCall,
-  ToolDefinition,
 } from "./types.js";
+import { offeredClaudeTools } from "./claude-offered-tools.js";
 import {
   toolArgsForWire,
   servedToolArgs,
@@ -318,18 +318,9 @@ export function claudeToCompletionRequest(req: ClaudeRequest): ChatCompletionReq
     }
   }
 
-  // Convert tools
-  let tools: ToolDefinition[] | undefined;
-  if (req.tools && req.tools.length > 0) {
-    tools = req.tools.map((t) => ({
-      type: "function" as const,
-      function: {
-        name: t.name,
-        description: t.description,
-        parameters: t.input_schema,
-      },
-    }));
-  }
+  // The tools the model is offered where the conversation ends: not a deferred tool no search has
+  // surfaced, and with what mid-conversation system messages added or withdrew.
+  const tools = offeredClaudeTools(req.tools, req.messages);
 
   return {
     model: req.model,

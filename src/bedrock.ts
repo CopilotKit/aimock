@@ -29,8 +29,8 @@ import type {
   HandlerDefaults,
   ResponseOverrides,
   ToolCall,
-  ToolDefinition,
 } from "./types.js";
+import { offeredClaudeTools } from "./claude-offered-tools.js";
 import {
   requireEmittedFunctionToolCalls,
   generateMessageId,
@@ -273,18 +273,8 @@ export function bedrockToCompletionRequest(
     }
   }
 
-  // Convert tools
-  let tools: ToolDefinition[] | undefined;
-  if (req.tools && req.tools.length > 0) {
-    tools = req.tools.map((t) => ({
-      type: "function" as const,
-      function: {
-        name: t.name,
-        description: t.description,
-        parameters: t.input_schema,
-      },
-    }));
-  }
+  // As on /v1/messages, whose body InvokeModel takes: the tools offered where the conversation ends.
+  const tools = offeredClaudeTools(req.tools, req.messages);
 
   return {
     model: modelId,

@@ -13,7 +13,17 @@
 
 ### Changed
 
-- `aimock-pytest` 0.7.28 defaults to `@copilotkit/aimock` 1.55.0
+- `aimock-pytest` 0.7.29 defaults to `@copilotkit/aimock` 1.55.0
+
+## [1.54.1] - 2026-12-12
+
+### Fixed
+
+- `toolName` matches the tools a Messages request (and Bedrock InvokeModel, which takes the same body) offers the model where the conversation ends, as the API works them out: a tool declared `defer_loading: true` is offered only once a tool search surfaces it with a `tool_reference` (a client-side search's `tool_result`, or the API's own `tool_search_tool_result`), and a mid-conversation `role: "system"` message adds a tool with `tool_addition` (by reference or by value) or withdraws one with `tool_removal` from that point on. Before, every entry in `tools` counted as offered, deferred or not, and tools added in the conversation (as Claude Code adds a tool found mid-session) never did. The usage estimate counts the same tools, as a deferred definition is billed only once it loads
+
+### Changed
+
+- `aimock-pytest` 0.7.28 defaults to `@copilotkit/aimock` 1.54.1
 
 ## [1.54.0] - 2026-12-12
 
