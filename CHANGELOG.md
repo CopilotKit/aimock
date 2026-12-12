@@ -1,10 +1,20 @@
 # @copilotkit/aimock
 
-## [1.53.1] - 2026-12-12
+## [1.53.3] - 2026-12-12
 
 ### Fixed
 
 - A recorded tool loop with reasoning replays in strict mode as it ran: a reasoning value a loaded recording carries, or one aimock served, is accepted when the client sends it back, as the provider accepted it. Since 1.52.0, strict mode accepted only the values aimock made itself and a structured fixture's `reasoningSignature`, so a recorded (raw) loop was refused on its second step with "The encrypted content ... could not be verified" (Responses) or "Invalid `signature` in `thinking` block" (Messages, Bedrock InvokeModel and Converse). Covers Responses `encrypted_content`, `thinking` signatures and `redacted_thinking` data, Converse `reasoningContent` signatures and `redactedContent`, and Gemini `thoughtSignature`. A value no recording carries is still refused
+
+### Changed
+
+- `aimock-pytest` 0.7.27 defaults to `@copilotkit/aimock` 1.53.3
+
+## [1.53.1] - 2026-12-12
+
+### Fixed
+
+- A stream a fixture interrupts (`truncateAfterChunks`, `disconnectAfterMs`) delivers the chunks it let through before the connection drops, as a real dropped connection does. The drop landed in the same tick as the last write, which discarded that tick's frames: with no latency the client got no response at all ("Server disconnected without sending a response"), so a client's recovery after the words it had already heard could not be tested
 
 ### Changed
 
