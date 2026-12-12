@@ -249,6 +249,42 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           >. WebSocket authentication always returns the default body.
         </p>
 
+        <h2 id="thought-signatures">Thought Signatures (Gemini 3 and later)</h2>
+        <p>
+          For a Gemini 3 or later model, aimock puts a thought signature on the first function call
+          of every reply, as Google does: the part's <code>thoughtSignature</code> on
+          <code>generateContent</code>, <code>streamGenerateContent</code> and Vertex AI, and the
+          tool call's <code>extra_content.google.thought_signature</code> on Google's
+          OpenAI-compatible Chat Completions (<code>/v1beta/openai/chat/completions</code>, or any
+          gateway prefix ending in <code>/chat/completions</code>, with a bare Gemini model name). A
+          fixture can set the signature with <code>thoughtSignature</code> on a tool call (a
+          recorded real one); otherwise aimock issues its own.
+        </p>
+        <p>
+          In strict mode, a request is checked as Google checks it. In the current turn (everything
+          after the newest user message with text), the first function call of each model step must
+          come back with the signature it was given, or with one of Google's placeholders,
+          <code>skip_thought_signature_validator</code> or
+          <code>context_engineering_is_the_way_to_go</code>. A missing signature, or one aimock
+          never issued, gets HTTP 400 <code>INVALID_ARGUMENT</code> with Google's message. Earlier
+          turns and calls after the first in a step are not checked. With strict mode off, aimock
+          logs a warning and answers. Gemini 1.x and 2.x get no signature and no check. The journal
+          keeps each native request as the client sent it, in <code>requestBody</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            Chat Completions refusal <span class="lang-tag">json</span>
+          </div>
+          <pre><code>[{"error":{"code":400,"message":"Function call is missing a thought_signature in functionCall parts. ...","status":"INVALID_ARGUMENT"}}]</code></pre>
+        </div>
+        <p>
+          Streamed Chat Completions for these models take Google's own shape: the whole answer or
+          the whole call in the first chunk, tool calls without <code>index</code>,
+          <code>usage</code> on every chunk, and a last chunk that finishes with
+          <code>"stop"</code>, even after a call. When the answer is text, the last chunk carries
+          the answer's own signature.
+        </p>
+
         <h2>Unit Test: Streaming Text</h2>
 
         <div class="code-block">

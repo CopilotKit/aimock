@@ -396,11 +396,14 @@
               <td>Tool Call</td>
               <td>toolCalls[], finishReason?</td>
               <td>
-                Function call(s) <code>{ "name", "arguments", "id"?, "namespace"? }</code>.
+                Function call(s)
+                <code>{ "name", "arguments", "id"?, "namespace"?, "thoughtSignature"? }</code>.
                 <code>namespace</code> is emitted on the OpenAI Responses API only, with
-                <code>responsesTools: "extended"</code>. An entry is always a function call: a
-                <code>type</code> or <code>input</code> on it is ignored, as in earlier releases.
-                Custom tool calls go in <code>customToolCalls</code> (see
+                <code>responsesTools: "extended"</code>. <code>thoughtSignature</code> is served on
+                the first call for Gemini 3 and later (see
+                <a href="/gemini#thought-signatures">Thought Signatures</a>). An entry is always a
+                function call: a <code>type</code> or <code>input</code> on it is ignored, as in
+                earlier releases. Custom tool calls go in <code>customToolCalls</code> (see
                 <a href="/responses-api#namespaced-and-custom-tool-calls"
                   >Namespaced and custom tool calls</a
                 >)
