@@ -2657,7 +2657,7 @@ export function handleBatchesList(req: http$1.IncomingMessage, res: http$1.Serve
 // @public (undocumented)
 export function handleBatchesRetrieve(req: http$1.IncomingMessage, res: http$1.ServerResponse, batchId: string, journal: Journal, defaults: Defaults, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
-// @public (undocumented)
+// @public
 export function handleBedrock(req: http$1.IncomingMessage, res: http$1.ServerResponse, raw: string, modelId: string, fixtures: Fixture[], journal: Journal, defaults: HandlerDefaults, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
 // @public (undocumented)

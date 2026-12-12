@@ -1,6 +1,6 @@
 # @copilotkit/aimock
 
-## [1.57.3] - 2026-12-12
+## [1.57.4] - 2026-12-12
 
 ### Fixed
 
@@ -8,6 +8,14 @@
 
 ### Changed
 
+- `aimock-pytest` 0.7.35 defaults to `@copilotkit/aimock` 1.57.4
+
+## [1.57.3] - 2026-12-12
+
+### Changed
+
+- Bedrock InvokeModel and Converse, streaming or not, refuse the sampling parameters Claude refuses, with Bedrock's 400 `ValidationException` and its message word for word (strict; strict off warns). Claude 4.7 and later (every 5.x model) and Claude Mythos Preview refuse a `temperature` other than 1 and any `top_p` or `top_k`: "`temperature` is deprecated for this model." (and the same for `top_p` and `top_k`). Claude Opus 4.1 to 4.6 refuse `temperature` with `top_p`: "`temperature` and `top_p` cannot both be specified for this model. Please use only one." Converse puts "The model returned the following errors: " in front. Captured from Bedrock on 2026-12-12. Not checked in record mode, where the real API answers
+- Messages API: Claude 4.7 and later and Claude Mythos Preview also refuse a `temperature` other than 1 and any `top_p` or `top_k`, 400 `invalid_request_error` "`temperature` is deprecated for this model.", as Anthropic documents (strict)
 - `aimock-pytest` 0.7.34 defaults to `@copilotkit/aimock` 1.57.3
 
 ## [1.57.2] - 2026-12-12

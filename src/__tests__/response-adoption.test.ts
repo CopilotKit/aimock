@@ -706,8 +706,8 @@ describe("A8 complete strict adoption", () => {
       // reads the strict decision once and journals a strict refusal, on Messages.
       const addedServerToolResult = file === "messages" ? 2 : 0;
       // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
-      // strict refusal, on Messages.
-      const addedSamplingRejection = file === "messages" ? 2 : 0;
+      // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
+      const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,

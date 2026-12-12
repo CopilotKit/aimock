@@ -1760,7 +1760,8 @@ export async function handleMessages(
     return;
   }
 
-  // `temperature` and `top_p` together, on a model that takes only one (sampling-params.ts):
+  // Sampling parameters the model refuses: any but a default `temperature` from Claude 4.7 on, and
+  // `temperature` with `top_p` on Opus 4.1 to 4.6 (sampling-params.ts):
   // strict ON → 400 as the API answers, strict OFF → warn + replay. In record mode the real API is
   // the judge.
   const samplingViolation = defaults.record ? null : samplingParamsViolation(claudeReq);
