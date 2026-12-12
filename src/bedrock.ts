@@ -67,6 +67,10 @@ import { applyChaosAsync } from "./chaos.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import { prepareClaudeMisbehavior } from "./messages.js";
 import { proxyAndRecord } from "./recorder.js";
+import {
+  withInvokeReasoningArtifacts,
+  withInvokeReasoningArtifactsBody,
+} from "./bedrock-reasoning.js";
 import { mapAnthropicFinish } from "./response/finish.js";
 import {
   resolve as resolveAnthropicUsage,
@@ -295,7 +299,7 @@ function buildBedrockTextResponse(
   overrides?: ResponseOverrides,
 ): object {
   const contentBlocks: object[] = [];
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({ type: "thinking", thinking: reasoning, signature: "" });
   }
   contentBlocks.push({ type: "text", text: content });
@@ -321,7 +325,7 @@ function buildBedrockToolCallResponse(
 ): object {
   const contentBlocks: object[] = [];
   // Thinking block (emitted before tool_use blocks when reasoning is present)
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({ type: "thinking", thinking: reasoning, signature: "" });
   }
   for (const tc of toolCalls) {
@@ -364,7 +368,7 @@ function buildBedrockBlocksResponse(
   overrides?: ResponseOverrides,
 ): object {
   const contentBlocks: object[] = [];
-  if (reasoning) {
+  if (reasoning !== undefined) {
     contentBlocks.push({ type: "thinking", thinking: reasoning, signature: "" });
   }
 
@@ -741,6 +745,7 @@ export async function handleBedrock(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -759,7 +764,17 @@ export async function handleBedrock(
         journalEntry,
         fixture,
         () =>
-          buildBedrockBlocksResponse(blocks, completionReq.model, logger, effReasoning, overrides),
+          withInvokeReasoningArtifactsBody(
+            buildBedrockBlocksResponse(
+              blocks,
+              completionReq.model,
+              logger,
+              effReasoning,
+              overrides,
+            ),
+            effReasoning,
+            response,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
       return;
@@ -785,14 +800,18 @@ export async function handleBedrock(
           overrides,
         );
         // Merge: take the text response as base, append tool_use blocks, set stop_reason to tool_use
-        return {
-          ...(textBody as Record<string, unknown>),
-          content: [
-            ...((textBody as Record<string, unknown>).content as object[]),
-            ...((toolBody as Record<string, unknown>).content as object[]),
-          ],
-          stop_reason: bedrockStopReason(overrides?.finishReason, "tool_use"),
-        };
+        return withInvokeReasoningArtifactsBody(
+          {
+            ...(textBody as Record<string, unknown>),
+            content: [
+              ...((textBody as Record<string, unknown>).content as object[]),
+              ...((toolBody as Record<string, unknown>).content as object[]),
+            ],
+            stop_reason: bedrockStopReason(overrides?.finishReason, "tool_use"),
+          },
+          effReasoning,
+          response,
+        );
       },
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -810,6 +829,7 @@ export async function handleBedrock(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -823,7 +843,11 @@ export async function handleBedrock(
       journalEntry,
       fixture,
       () =>
-        buildBedrockTextResponse(response.content, completionReq.model, effReasoning, overrides),
+        withInvokeReasoningArtifactsBody(
+          buildBedrockTextResponse(response.content, completionReq.model, effReasoning, overrides),
+          effReasoning,
+          response,
+        ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
     return;
@@ -840,6 +864,7 @@ export async function handleBedrock(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -854,12 +879,16 @@ export async function handleBedrock(
       journalEntry,
       fixture,
       () =>
-        buildBedrockToolCallResponse(
-          functionToolCalls,
-          completionReq.model,
-          logger,
+        withInvokeReasoningArtifactsBody(
+          buildBedrockToolCallResponse(
+            functionToolCalls,
+            completionReq.model,
+            logger,
+            effReasoning,
+            overrides,
+          ),
           effReasoning,
-          overrides,
+          response,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -990,7 +1019,7 @@ export function buildBedrockStreamTextEvents(
   events.push(buildBedrockInvokeMessageStart(model, overrides));
 
   // Thinking block (emitted before text when reasoning is present)
-  if (reasoning) {
+  if (reasoning !== undefined) {
     const blockIndex = 0;
     events.push({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
@@ -1029,7 +1058,7 @@ export function buildBedrockStreamTextEvents(
   }
 
   // Text block
-  const textBlockIndex = reasoning ? 1 : 0;
+  const textBlockIndex = reasoning !== undefined ? 1 : 0;
 
   events.push({
     eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
@@ -1086,7 +1115,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
 
   // Thinking block (emitted before text/tool_use when reasoning is present);
   // shared by both the legacy and the ordered-`blocks` paths.
-  if (reasoning) {
+  if (reasoning !== undefined) {
     events.push({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
       payload: {
@@ -1297,7 +1326,7 @@ export function buildBedrockStreamToolCallEvents(
   let blockIndex = 0;
 
   // Thinking block (emitted before tool_use blocks when reasoning is present)
-  if (reasoning) {
+  if (reasoning !== undefined) {
     events.push({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
       payload: {
@@ -1730,6 +1759,7 @@ export async function handleBedrockStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1739,15 +1769,19 @@ export async function handleBedrockStream(
       response: { status: 200, fixture },
     });
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Bedrock InvokeModel");
-    const events = buildBedrockStreamContentWithToolCallsEvents(
-      response.content ?? "",
-      functionToolCalls,
-      completionReq.model,
-      chunkSize,
-      logger,
+    const events = withInvokeReasoningArtifacts(
+      buildBedrockStreamContentWithToolCallsEvents(
+        response.content ?? "",
+        functionToolCalls,
+        completionReq.model,
+        chunkSize,
+        logger,
+        effReasoning,
+        overrides,
+        response.blocks,
+      ),
       effReasoning,
-      overrides,
-      response.blocks,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
@@ -1764,6 +1798,7 @@ export async function handleBedrockStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1772,12 +1807,16 @@ export async function handleBedrockStream(
       body: completionReq,
       response: { status: 200, fixture },
     });
-    const events = buildBedrockStreamTextEvents(
-      response.content,
-      completionReq.model,
-      chunkSize,
+    const events = withInvokeReasoningArtifacts(
+      buildBedrockStreamTextEvents(
+        response.content,
+        completionReq.model,
+        chunkSize,
+        effReasoning,
+        overrides,
+      ),
       effReasoning,
-      overrides,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;
@@ -1794,6 +1833,7 @@ export async function handleBedrockStream(
       completionReq.model,
       resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       logger,
+      response.reasoningSignature,
     );
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
@@ -1803,13 +1843,17 @@ export async function handleBedrockStream(
       response: { status: 200, fixture },
     });
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Bedrock InvokeModel");
-    const events = buildBedrockStreamToolCallEvents(
-      functionToolCalls,
-      completionReq.model,
-      chunkSize,
-      logger,
+    const events = withInvokeReasoningArtifacts(
+      buildBedrockStreamToolCallEvents(
+        functionToolCalls,
+        completionReq.model,
+        chunkSize,
+        logger,
+        effReasoning,
+        overrides,
+      ),
       effReasoning,
-      overrides,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
     return;

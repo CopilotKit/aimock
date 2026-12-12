@@ -890,19 +890,14 @@ export async function proxyAndRecord(
         defaults.logger.warn("Stream collapse produced empty content — fixture may be incomplete");
       }
       const reasoningSpread = collapsed.reasoning ? { reasoning: collapsed.reasoning } : {};
-      // Carry the real Anthropic thinking-block signature only when reasoning is
-      // also present (a bare signature has nothing to attach to on replay), so a
-      // recorded thinking turn replays its actual signature instead of the
-      // round-trip-safe placeholder.
-      const reasoningSignatureSpread =
-        collapsed.reasoning && collapsed.reasoningSignature
-          ? { reasoningSignature: collapsed.reasoningSignature }
-          : {};
-      logDroppedReasoningSignature(
-        defaults.logger,
-        collapsed.reasoning,
-        collapsed.reasoningSignature,
-      );
+      // Carry the real thinking-block signature, so a recorded thinking turn
+      // replays its actual signature instead of the round-trip-safe placeholder.
+      // A signature with no plaintext is a whole thinking block: Claude's newer
+      // models omit the thinking text by default and send it encrypted in the
+      // signature alone (`thinking.display: "omitted"`).
+      const reasoningSignatureSpread = collapsed.reasoningSignature
+        ? { reasoningSignature: collapsed.reasoningSignature }
+        : {};
       // Redacted-thinking blocks carry their OWN encrypted reasoning, so they are
       // carried independently of any plaintext `reasoning` (a turn can have only
       // redacted thinking) so the recorded turn round-trips its redacted blocks.
@@ -922,17 +917,11 @@ export async function proxyAndRecord(
       };
     } else {
       const reasoningSpread = collapsed.reasoning ? { reasoning: collapsed.reasoning } : {};
-      // Carry the real Anthropic thinking-block signature only when reasoning is
-      // also present; see the empty-content branch above.
-      const reasoningSignatureSpread =
-        collapsed.reasoning && collapsed.reasoningSignature
-          ? { reasoningSignature: collapsed.reasoningSignature }
-          : {};
-      logDroppedReasoningSignature(
-        defaults.logger,
-        collapsed.reasoning,
-        collapsed.reasoningSignature,
-      );
+      // Carry the real thinking-block signature, with or without plaintext; see
+      // the empty-content branch above.
+      const reasoningSignatureSpread = collapsed.reasoningSignature
+        ? { reasoningSignature: collapsed.reasoningSignature }
+        : {};
       // Redacted-thinking blocks carry their OWN encrypted reasoning, so they are
       // carried independently of any plaintext `reasoning`; see the empty-content
       // branch above.
@@ -1707,22 +1696,6 @@ function makeUpstreamRequest(
 }
 
 /**
- * A captured Anthropic thinking-block signature is only persisted alongside
- * non-empty plaintext `reasoning` (a bare signature has nothing to attach to on
- * replay). When that gate drops a present signature, warn so the loss is
- * observable (matching the recording-side anomaly convention in this file).
- */
-function logDroppedReasoningSignature(
-  logger: Logger | undefined,
-  reasoning: string | undefined,
-  reasoningSignature: string | undefined,
-): void {
-  if (reasoningSignature && !reasoning) {
-    logger?.warn("Dropping captured reasoningSignature — no plaintext reasoning to attach it to");
-  }
-}
-
-/**
  * Warn about what a collapse could not keep: a truncated input (with
  * `truncatedWarning`), dropped chunks, unparseable harmony tokens and native
  * citation metadata that was not recorded.
@@ -2209,9 +2182,10 @@ function buildFixtureResponse(
       thinkingBlocks.length > 0
         ? thinkingBlocks.map((b) => String(b.thinking ?? "")).join("")
         : undefined;
-    // The real cryptographic signature is carried only when reasoning is also
-    // present (a bare signature has nothing to attach to on replay), matching the
-    // streaming recorder's gating. Multi-thinking-block parity: collapseAnthropicSSE
+    // The real cryptographic signature is carried with or without plaintext
+    // (Claude's newer models omit the thinking text by default and send it
+    // encrypted in the signature alone), matching the streaming recorder.
+    // Multi-thinking-block parity: collapseAnthropicSSE
     // overwrites reasoningSignature on every signature_delta (last-signature-wins),
     // and a thinking block that streams NO signature_delta leaves the prior value
     // intact. Mirror both: take the LAST block that actually carries a signature, so
@@ -2223,15 +2197,12 @@ function buildFixtureResponse(
       }
       return sig;
     })();
-    // Carry the real Anthropic thinking-block signature only when reasoning is
-    // also present; redacted blocks carry their OWN encrypted reasoning so they
-    // are carried independently of any plaintext `reasoning`. Both mirror the
-    // streaming spread gating in proxyAndRecord.
-    const reasoningSignatureSpread =
-      anthropicReasoning && anthropicReasoningSignature
-        ? { reasoningSignature: anthropicReasoningSignature }
-        : {};
-    logDroppedReasoningSignature(logger, anthropicReasoning, anthropicReasoningSignature);
+    // Carry the real Anthropic thinking-block signature; redacted blocks carry
+    // their OWN encrypted reasoning so they are carried independently of any
+    // plaintext `reasoning`. Both mirror the streaming spreads in proxyAndRecord.
+    const reasoningSignatureSpread = anthropicReasoningSignature
+      ? { reasoningSignature: anthropicReasoningSignature }
+      : {};
     const redactedThinkingSpread = redactedThinking.length > 0 ? { redactedThinking } : {};
     const toToolCall = (b: Record<string, unknown>): ToolCall => ({
       name: String(b.name),
@@ -2443,7 +2414,7 @@ function buildFixtureResponse(
         .filter((one): one is string => typeof one === "string" && one.length > 0);
       const reasoningSpread = {
         ...(bedrockReasoning ? { reasoning: bedrockReasoning } : {}),
-        ...(bedrockReasoning && converseSignature ? { reasoningSignature: converseSignature } : {}),
+        ...(converseSignature ? { reasoningSignature: converseSignature } : {}),
         ...(converseRedacted.length > 0 ? { redactedThinking: converseRedacted } : {}),
       };
 
