@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.51.7] - 2026-12-12
+
+### Fixed
+
+- Estimated usage counts the whole request a provider bills as input: the system prompt or instructions, every message's text, tool calls' names and arguments, tool results, and the tool definitions offered. It counted only message text before, so a request carrying tools or tool calls reported far fewer prompt tokens than a real provider would. Applies wherever aimock estimates: Chat Completions (direct and OpenRouter, streamed and not) when a fixture gives no usage, the token-count routes (Anthropic `count_tokens`, Gemini `countTokens`), and the usage every wire reports when a misbehavior fault rewrites the answer. A fixture's or recording's own usage is still served as given
+
+### Changed
+
+- `aimock-pytest` 0.7.20 defaults to `@copilotkit/aimock` 1.51.7
+
 ## [1.51.5] - 2026-12-12
 
 ### Fixed
