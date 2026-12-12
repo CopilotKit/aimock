@@ -258,7 +258,7 @@ test.each(modes)("applied usage ignores overrides stream=%s", async (stream) => 
       usage: { input_tokens: 9000, output_tokens: 8000, total_tokens: 17000 },
     },
     ({ usage }) => {
-      expect(usage).toEqual({ total_input_tokens: 2, total_output_tokens: 1, total_tokens: 3 });
+      expect(usage).toEqual({ total_input_tokens: 55, total_output_tokens: 1, total_tokens: 56 });
     },
   );
 });
@@ -312,9 +312,9 @@ test.each(shapes.flatMap((shape) => modes.map((stream) => ({ ...shape, stream })
           });
           expect(toolEvents[2].index).toBe(toolEvents[0].index);
           expect(raw.endsWith("\n\n")).toBe(true);
-          expect(usage.total_input_tokens).toBe(2);
+          expect(usage.total_input_tokens).toBe(55); // the user message and the tool definition
           expect(usage.total_output_tokens).toBeGreaterThan(0);
-          expect(usage.total_tokens).toBe(2 + Number(usage.total_output_tokens));
+          expect(usage.total_tokens).toBe(55 + Number(usage.total_output_tokens));
         }
         expect(raw).not.toContain("After.");
       },
@@ -332,10 +332,10 @@ test.each(modes)("K9 reasoning only incomplete stream=%s", async (stream) => {
       expect(raw).toContain("Considering options.");
       expect(raw).not.toContain("Before.");
       expect(usage).toEqual({
-        total_input_tokens: 2,
+        total_input_tokens: 55,
         total_output_tokens: 0,
         total_thought_tokens: 5,
-        total_tokens: 7,
+        total_tokens: 60,
       });
       if (stream) {
         expect(events.map((event) => event.event_type)).toEqual([

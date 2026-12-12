@@ -188,10 +188,10 @@ const faults = [
 ] as const;
 const wires = ["gemini", "vertex", "interactions"] as const;
 const faultCounts = {
-  "empty-response": [4, 1, 5],
-  "content-filter": [4, 1, 5],
-  "reasoning-only": [4, 3, 7],
-  "stop-length-mid-tool": [5, 2, 7],
+  "empty-response": [24, 1, 25],
+  "content-filter": [24, 1, 25],
+  "reasoning-only": [24, 3, 27],
+  "stop-length-mid-tool": [26, 2, 28],
 } as const;
 type Wire = (typeof wires)[number];
 let server: GoldenServer;
@@ -339,7 +339,7 @@ describe("actual Gemini Vertex and Interactions equivalence", () => {
           );
           const counts =
             wire === "interactions" && stream && fault === "stop-length-mid-tool"
-              ? [5, 4, 9]
+              ? [26, 4, 30]
               : faultCounts[fault];
           expect(usage).toEqual(
             wire === "interactions"

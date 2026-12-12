@@ -853,8 +853,9 @@ try {
   }
 }</code></pre>
         <p>
-          On replay those counts are served verbatim instead of aimock's
-          <code>ceil(length / 4)</code> estimate. The <code>usage.cost</code> shown above is
+          On replay those counts are served verbatim instead of aimock's estimate (about 1 token per
+          4 characters of the whole request a provider bills as input: system prompt, message text,
+          tool calls and results, and tool definitions). The <code>usage.cost</code> shown above is
           OpenRouter-shaped output: it is re-emitted only when the fixture is replayed through
           aimock's <a href="/openrouter-chat">OpenRouter</a> endpoint
           (<code>/api/v1/chat/completions</code>), so a test can assert a wallet or ledger deduction

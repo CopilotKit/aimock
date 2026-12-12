@@ -50,6 +50,7 @@ import {
   surrogateSafeChunks,
   attachSentRequest,
 } from "./helpers.js";
+import { requestPromptText } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
 import type { Journal } from "./journal.js";
@@ -62,6 +63,13 @@ import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing.js";
 import { render as renderGeminiUsage } from "./response/usage/codecs/gemini.js";
+import {
+  checkGeminiContents,
+  checksThoughtSignatures,
+  fixtureFirstCallSignature,
+  fixtureThoughtSignatures,
+  stampGeminiParts,
+} from "./gemini-thought-signatures.js";
 
 // ─── Gemini request types ───────────────────────────────────────────────────
 
@@ -71,6 +79,8 @@ interface GeminiPart {
   functionCall?: { name: string; args: Record<string, unknown>; id?: string };
   functionResponse?: { name: string; response: unknown; id?: string };
   inlineData?: { mimeType: string; data: string };
+  /** Gemini 3 and later: the signature on the first function call of a step. */
+  thoughtSignature?: string;
   // Snake_case spellings the Gemini API also accepts (#658).
   function_call?: GeminiPart["functionCall"];
   function_response?: GeminiPart["functionResponse"];
@@ -1208,13 +1218,7 @@ function prepareGeminiMisbehavior(
         ]
       : [],
   );
-  const prompt = request.messages
-    .map((message) =>
-      typeof message.content === "string"
-        ? message.content
-        : (message.content ?? []).map((part) => part.text ?? "").join(""),
-    )
-    .join("");
+  const prompt = requestPromptText(request);
   const output = parts
     .map(
       (part) =>
@@ -1296,7 +1300,9 @@ export async function handleGemini(
     return;
   }
 
-  // From here on, each journal entry keeps the body as the client sent it.
+  // From here on, each journal entry keeps the body as the client sent it (`body` is the request
+  // as fixtures match it, which leaves out what a client test must see, such as thought
+  // signatures on the function calls it sends back).
   const sentBody = geminiReq;
   journal = journal.withEntryFields({ requestBody: sentBody });
 
@@ -1325,6 +1331,48 @@ export async function handleGemini(
     );
     return;
   }
+
+  // Gemini 3 and later: the first function call of each step in the current turn must come back
+  // with its thought signature (see gemini-thought-signatures.ts). In record mode the real API is
+  // the judge.
+  const signsCalls = checksThoughtSignatures(model);
+  if (signsCalls && !defaults.record) {
+    const refusal = checkGeminiContents(
+      geminiReq.contents,
+      fixtureThoughtSignatures(fixtures),
+      providerKey === "vertexai" ? "vertex" : "gemini",
+    );
+    if (refusal) {
+      if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+        logger.error(`THOUGHT SIGNATURE: ${refusal.message}`);
+        journal.add({
+          method: req.method ?? "POST",
+          path: req.url ?? `/v1beta/models/${model}:generateContent`,
+          headers: flattenHeaders(req.headers),
+          body: null,
+          response: {
+            status: 400,
+            fixture: null,
+            ...strictOverrideField(defaults.strict, req.headers),
+          },
+        });
+        writeErrorResponse(
+          res,
+          400,
+          renderError("gemini", "validation", {
+            message: refusal.message,
+            bodyCode: 400,
+            status: "INVALID_ARGUMENT",
+          }).body,
+        );
+        return;
+      }
+      logger.warn(`THOUGHT SIGNATURE: ${refusal.message} (strict off — replaying anyway)`);
+    }
+  }
+  // The first call of the reply carries a thought signature: the fixture's, or one aimock issues.
+  const signCalls = <T>(served: T, response: unknown): T =>
+    signsCalls ? stampGeminiParts(served, fixtureFirstCallSignature(response)) : served;
 
   // Convert to ChatCompletionRequest for fixture matching
   const completionReq = geminiToCompletionRequest(geminiReq, model, streaming);
@@ -1625,11 +1673,18 @@ export async function handleGemini(
         res,
         journalEntry,
         fixture,
-        () => buildGeminiAudioResponse(response, audioToolCalls, logger, effReasoning),
+        () =>
+          signCalls(
+            buildGeminiAudioResponse(response, audioToolCalls, logger, effReasoning),
+            response,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildGeminiAudioStreamChunks(response, audioToolCalls, logger, effReasoning);
+      const chunks = signCalls(
+        buildGeminiAudioStreamChunks(response, audioToolCalls, logger, effReasoning),
+        response,
+      );
       await deliverStream(res, journalEntry, fixture, GEMINI_SSE, chunks, streamTiming);
     }
     return;
@@ -1671,25 +1726,31 @@ export async function handleGemini(
         journalEntry,
         fixture,
         () =>
-          buildGeminiContentWithToolCallsResponse(
-            response.content ?? "",
-            functionToolCalls,
-            logger,
-            effReasoning,
-            overrides,
-            response.blocks,
+          signCalls(
+            buildGeminiContentWithToolCallsResponse(
+              response.content ?? "",
+              functionToolCalls,
+              logger,
+              effReasoning,
+              overrides,
+              response.blocks,
+            ),
+            response,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildGeminiContentWithToolCallsStreamChunks(
-        response.content ?? "",
-        functionToolCalls,
-        chunkSize,
-        logger,
-        effReasoning,
-        overrides,
-        response.blocks,
+      const chunks = signCalls(
+        buildGeminiContentWithToolCallsStreamChunks(
+          response.content ?? "",
+          functionToolCalls,
+          chunkSize,
+          logger,
+          effReasoning,
+          overrides,
+          response.blocks,
+        ),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, GEMINI_SSE, chunks, streamTiming);
     }
@@ -1780,16 +1841,23 @@ export async function handleGemini(
         res,
         journalEntry,
         fixture,
-        () => buildGeminiToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
+        () =>
+          signCalls(
+            buildGeminiToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
+            response,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
-      const chunks = buildGeminiToolCallStreamChunks(
-        functionToolCalls,
-        chunkSize,
-        logger,
-        effReasoning,
-        overrides,
+      const chunks = signCalls(
+        buildGeminiToolCallStreamChunks(
+          functionToolCalls,
+          chunkSize,
+          logger,
+          effReasoning,
+          overrides,
+        ),
+        response,
       );
       await deliverStream(res, journalEntry, fixture, GEMINI_SSE, chunks, streamTiming);
     }
