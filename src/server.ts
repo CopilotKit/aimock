@@ -161,7 +161,6 @@ import { handleMessages } from "./messages.js";
 import { handleCountTokens } from "./count-tokens.js";
 import { handleGemini } from "./gemini.js";
 import {
-  chatRefusalBody,
   checkChatMessages,
   checksThoughtSignatures,
   fixtureFirstCallSignature,
@@ -1947,7 +1946,14 @@ async function handleCompletions(
             ...strictOverrideField(defaults.strict, req.headers),
           },
         });
-        writeErrorResponse(res, 400, chatRefusalBody(refusal.message));
+        writeErrorResponse(
+          res,
+          400,
+          renderError("gemini", "thinking", {
+            message: refusal.message,
+            googleOpenAICompat: true,
+          }).body,
+        );
         return;
       }
       defaults.logger.warn(`THOUGHT SIGNATURE: ${refusal.message} (strict off — replaying anyway)`);
