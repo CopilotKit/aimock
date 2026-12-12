@@ -606,7 +606,16 @@ describe("POST /v1/messages (streaming)", () => {
     },
   );
 
-  it("message_delta usage stays output-only when the fixture has no usage", async () => {
+  // With no fixture usage the reply reports what the request cost, as the real API always does:
+  // "usage-probe" is 3 tokens in, "hello" 2 out (4 characters a token), and no cache.
+  const estimated = {
+    input_tokens: 3,
+    output_tokens: 2,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+  };
+
+  it("message_delta usage carries the estimated counts when the fixture has no usage", async () => {
     instance = await createServer([
       { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
     ]);
@@ -619,10 +628,10 @@ describe("POST /v1/messages (streaming)", () => {
 
     const events = parseClaudeSSEEvents(res.body);
     const delta = events.find((e) => e.type === "message_delta") as SSEEvent & { usage: unknown };
-    expect(delta.usage).toEqual({ output_tokens: 0 });
+    expect(delta.usage).toEqual(estimated);
   });
 
-  it("message_start usage stays input/output-only when the fixture has no usage", async () => {
+  it("message_start usage carries the estimated counts when the fixture has no usage", async () => {
     instance = await createServer([
       { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
     ]);
@@ -637,7 +646,7 @@ describe("POST /v1/messages (streaming)", () => {
     const start = events.find((e) => e.type === "message_start") as SSEEvent & {
       message: { usage: unknown };
     };
-    expect(start.message.usage).toEqual({ input_tokens: 0, output_tokens: 0 });
+    expect(start.message.usage).toEqual(estimated);
   });
 });
 
@@ -685,7 +694,7 @@ describe("POST /v1/messages (non-streaming)", () => {
     });
   });
 
-  it("keeps usage input/output-only when the fixture has no usage", async () => {
+  it("reports estimated counts and zero cache counts when the fixture has no usage", async () => {
     instance = await createServer([
       { match: { userMessage: "usage-probe" }, response: { content: "hello" } },
     ]);
@@ -694,7 +703,13 @@ describe("POST /v1/messages (non-streaming)", () => {
       max_tokens: 100,
       messages: [{ role: "user", content: "usage-probe" }],
     });
-    expect(JSON.parse(res.body).usage).toEqual({ input_tokens: 0, output_tokens: 0 });
+    // "usage-probe" is 3 tokens in, "hello" 2 out (4 characters a token).
+    expect(JSON.parse(res.body).usage).toEqual({
+      input_tokens: 3,
+      output_tokens: 2,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
   });
 
   it("returns tool call response as JSON with object input", async () => {
@@ -2075,7 +2090,7 @@ describe("POST /v1/messages (citations and files)", () => {
       const model = '"model":"claude-3-5-sonnet-20241022"';
       if (!stream) {
         expect(normalized).toBe(
-          `{"id":"<id>","type":"message","role":"assistant","content":[{"type":"text","text":"Hi there!"}],${model},"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}`,
+          `{"id":"<id>","type":"message","role":"assistant","content":[{"type":"text","text":"Hi there!"}],${model},"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}`,
         );
         return;
       }
@@ -2085,14 +2100,14 @@ describe("POST /v1/messages (citations and files)", () => {
         [
           sse(
             "message_start",
-            `,"message":{"id":"<id>","type":"message","role":"assistant","content":[],${model},"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}`,
+            `,"message":{"id":"<id>","type":"message","role":"assistant","content":[],${model},"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}`,
           ),
           sse("content_block_start", ',"index":0,"content_block":{"type":"text","text":""}'),
           sse("content_block_delta", ',"index":0,"delta":{"type":"text_delta","text":"Hi there!"}'),
           sse("content_block_stop", ',"index":0'),
           sse(
             "message_delta",
-            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":0}',
+            ',"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}',
           ),
           sse("message_stop", ""),
         ].join(""),

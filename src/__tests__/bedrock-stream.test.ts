@@ -555,12 +555,21 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
     ]);
   });
 
-  it("keeps message_stop bare when the fixture has no usage", async () => {
+  it("adds estimated invocation metrics when the fixture has no usage", async () => {
     instance = await createServer([
       { match: { userMessage: "nousage" }, response: { content: "Hello world" } },
     ]);
     const { stop } = await usageOf("nousage");
-    expect(stop).toEqual({ type: "message_stop" });
+    // "nousage" is 2 tokens in, "Hello world" 3 out (4 characters a token).
+    expect(stop).toEqual({
+      type: "message_stop",
+      "amazon-bedrock-invocationMetrics": {
+        inputTokenCount: 2,
+        outputTokenCount: 3,
+        invocationLatency: 0,
+        firstByteLatency: 0,
+      },
+    });
   });
 
   it("keeps cache counts alongside output_tokens on message_delta", async () => {
@@ -586,13 +595,22 @@ describe("POST /model/{modelId}/invoke-with-response-stream (message_delta usage
     });
   });
 
-  it("reports output_tokens 0 on message_delta when the fixture has no usage", async () => {
+  it("reports estimated counts and zero cache counts when the fixture has no usage", async () => {
     instance = await createServer([
       { match: { userMessage: "nousage" }, response: { content: "Hello world" } },
     ]);
     const { start, delta } = await usageOf("nousage");
-    expect(start).toEqual({ input_tokens: 0, output_tokens: 0 });
-    expect(delta).toEqual({ output_tokens: 0 });
+    expect(start).toEqual({
+      input_tokens: 2,
+      output_tokens: 3,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+    expect(delta).toEqual({
+      output_tokens: 3,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
   });
 });
 
