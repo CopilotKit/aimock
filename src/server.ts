@@ -3445,6 +3445,7 @@ async function startServer(
   // retention (e.g. short-lived test harnesses) can opt in by passing 0.
   const journal = new Journal({
     maxEntries: options?.journalMaxEntries ?? 1000,
+    bodyCapBytes: options?.journalBodyCapBytes,
     fixtureCountsMaxTestIds: options?.fixtureCountsMaxTestIds ?? 500,
     onAdd: (entry) => {
       const req = requestScope.getStore();

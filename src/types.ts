@@ -1475,13 +1475,16 @@ export interface JournalEntry {
   headers: Record<string, string>;
   body: JournalBody | null;
   /**
-   * The request body exactly as the client sent it (parsed JSON, never capped), on the Anthropic
-   * Messages, OpenAI Responses, Chat Completions (OpenAI, Google's OpenAI-compatible endpoint,
-   * OpenRouter, Azure OpenAI, BytePlus) and native Gemini / Vertex AI endpoints. `body` is the
-   * request as fixtures match it, capped at 64 KB in the journal, which leaves out what a test of
-   * the client must see: thinking blocks and their signatures, reasoning items and their
-   * encrypted content, Gemini thought signatures, `cache_control` marks, `thinking`, `store` and
-   * `include`.
+   * The request body exactly as the client sent it (parsed JSON), on the Anthropic Messages,
+   * OpenAI Responses, Chat Completions (OpenAI, Google's OpenAI-compatible endpoint, OpenRouter,
+   * Azure OpenAI, BytePlus) and native Gemini / Vertex AI endpoints. `body` is the request as
+   * fixtures match it, which leaves out what a test of the client must see: thinking blocks and
+   * their signatures, reasoning items and their encrypted content, Gemini thought signatures,
+   * `cache_control` marks, `thinking`, `store` and `include`.
+   *
+   * Capped like `body`: a request whose JSON is over 64 KB is kept as the truncation marker
+   * `{ __aimock_truncated: true, originalByteSize, note }`, so a long session does not hold every
+   * conversation it answered.
    */
   requestBody?: unknown;
   /**
@@ -1965,6 +1968,17 @@ export interface MockServerOptions {
    * request recorded can opt in to unbounded retention by passing 0.
    */
   journalMaxEntries?: number;
+  /**
+   * Maximum UTF-8 byte size of each copy of a request a journal entry keeps (`body` and
+   * `requestBody`). A bigger one is kept as the truncation marker
+   * `{ __aimock_truncated: true, originalByteSize, note }`.
+   *
+   * Default: 65536 (64 KB). 0 keeps every body whole, for a short-lived test server whose tests
+   * read requests over 64 KB back from the journal; a long-running server should keep a cap, as
+   * each request of a tool loop carries the whole conversation so far. CLI:
+   * `--journal-body-cap <bytes>`.
+   */
+  journalBodyCapBytes?: number;
   /**
    * Maximum number of unique testIds retained in the journal's fixture
    * match-count map. Oldest testIds are dropped FIFO when the cap is

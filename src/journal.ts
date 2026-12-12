@@ -18,7 +18,8 @@ export { DEFAULT_TEST_ID } from "./constants.js";
  * journal entry. Bodies whose JSON serialization exceeds this byte size are
  * replaced with a truncation marker.
  *
- * Only the request `body` field is capped here. `headers` and `path` are
+ * Every copy of the request body an entry keeps is capped here: `body` and
+ * `requestBody` (see {@link capRequestJson}). `headers` and `path` are
  * retained uncapped, but they are naturally bounded by Node's default ~16 KB
  * maximum HTTP header size, so the per-entry overhead beyond the body cap
  * remains small. Combined with the journal's maxEntries limit (default 1000),
@@ -28,25 +29,42 @@ export { DEFAULT_TEST_ID } from "./constants.js";
 const JOURNAL_BODY_CAP_BYTES = 64 * 1024; // 64 KB
 
 /**
- * If `body` serializes to more than JOURNAL_BODY_CAP_BYTES (in UTF-8 bytes),
- * replace it with a truncation marker. Returns the original body when within
- * the cap, or null when `body` is null.
+ * If `body` serializes to more than the cap (in UTF-8 bytes), replace it with a
+ * truncation marker. Returns the original body when within the cap, or null
+ * when `body` is null.
  *
  * The gate uses Buffer.byteLength (UTF-8 bytes) rather than .length (UTF-16
  * code units) to match the constant name and to correctly cap multibyte
  * content (e.g. CJK/emoji) whose code-unit count falls under the threshold
  * but whose byte size does not.
  */
-function capBody(body: JournalBody | null): JournalBody | null {
+function capBody(body: JournalBody | null, cap: number): JournalBody | null {
   if (body === null) return null;
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") <= JOURNAL_BODY_CAP_BYTES) return body;
+  return capRequestJson(body, cap) as JournalBody;
+}
+
+function capLabel(cap: number): string {
+  return cap % 1024 === 0 ? `${cap / 1024} KB` : `${cap} bytes`;
+}
+
+/**
+ * The cap every copy of the request a journal entry keeps goes through:
+ * `body` (the request as fixtures match it) and `requestBody` (the request as
+ * the client sent it). A long session's requests carry the whole conversation
+ * each turn, so an entry that kept either uncapped would hold every prompt
+ * the server ever answered. `cap` 0 keeps every body whole.
+ */
+function capRequestJson(value: unknown, cap: number): unknown {
+  if (value === undefined || value === null || cap === 0) return value;
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  if (Buffer.byteLength(serialized, "utf8") <= cap) return value;
   // The marker is not a chat request, and `JournalBody` no longer claims it is
   // — downstream consumers (e.g. GET /journal) treat the body as opaque JSON.
   return {
     __aimock_truncated: true,
     originalByteSize: Buffer.byteLength(serialized, "utf8"),
-    note: "body truncated by aimock journal cap (64 KB limit)",
+    note: `body truncated by aimock journal cap (${capLabel(cap)} limit)`,
   };
 }
 
@@ -164,6 +182,13 @@ export interface JournalOptions {
    */
   maxEntries?: number;
   /**
+   * Maximum UTF-8 byte size of each copy of a request an entry keeps (`body` and `requestBody`);
+   * a bigger one is kept as the `{ __aimock_truncated: true, originalByteSize, note }` marker.
+   * Default 64 KB. 0 keeps every body whole: for a short-lived test server whose tests read
+   * requests over 64 KB back from the journal. Negative or non-finite values are the default.
+   */
+  bodyCapBytes?: number;
+  /**
    * Maximum number of unique testIds retained across fixture match-count
    * and misbehavior counters. When exceeded, the oldest testId
    * (by first-insertion order) is evicted FIFO. Set to 0 (or omit) for
@@ -209,11 +234,17 @@ export class Journal implements MisbehaviorCounters {
     Map<string, Map<number, { ordinal: number; firings: number }>>
   >();
   private readonly maxEntries: number;
+  private readonly bodyCapBytes: number;
   private readonly fixtureCountsMaxTestIds: number;
   private readonly onAdd?: (entry: JournalEntry) => void;
 
   constructor(options: JournalOptions = {}) {
     this.onAdd = options.onAdd;
+    const bodyCap = options.bodyCapBytes;
+    this.bodyCapBytes =
+      bodyCap !== undefined && Number.isFinite(bodyCap) && bodyCap >= 0
+        ? Math.floor(bodyCap)
+        : JOURNAL_BODY_CAP_BYTES;
     // Treat 0 or negative as "unbounded" to preserve prior behavior when
     // the option is omitted or explicitly disabled.
     const cap = options.maxEntries;
@@ -274,7 +305,10 @@ export class Journal implements MisbehaviorCounters {
       // Credential query values never reach the stored path (headers are
       // masked upstream by flattenHeaders).
       path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
-      body: capBody(entry.body),
+      body: capBody(entry.body, this.bodyCapBytes),
+      ...("requestBody" in entry
+        ? { requestBody: capRequestJson(entry.requestBody, this.bodyCapBytes) }
+        : {}),
     };
     // Stale-fixture check (#638): the matcher marked this request object when
     // the fixture it served was recorded on a different request.

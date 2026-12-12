@@ -700,6 +700,7 @@ interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
@@ -1197,6 +1198,7 @@ export interface MockServerOptions {
     grokVideo?: FalQueueConfig;
     // (undocumented)
     host?: string;
+    journalBodyCapBytes?: number;
     journalMaxEntries?: number;
     // (undocumented)
     latency?: number;
