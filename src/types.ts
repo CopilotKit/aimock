@@ -549,7 +549,9 @@ export interface ResponseOverrides {
      * cache_write_tokens, a nested cache_write_tokens_details object) and
      * output_tokens_details (reasoning_tokens); Chat Completions accepts
      * prompt_tokens_details and completion_tokens_details. Each is emitted as
-     * supplied, and record mode keeps them as the provider sent them.
+     * supplied, and record mode keeps them as the provider sent them. The
+     * Responses API always carries both of its breakdowns, as OpenAI's does:
+     * zeros when the fixture supplies none.
      */
     [key: string]: unknown;
   };
