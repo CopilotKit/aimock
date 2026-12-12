@@ -23,6 +23,8 @@ import {
 import {
   estimatePromptTokens as estimateUsagePromptTokens,
   estimateTokens as estimateUsageTokens,
+  requestPromptText,
+  type PromptSource,
 } from "./response/usage/estimate.js";
 import type {
   ChatCompletionRequest,
@@ -1872,15 +1874,7 @@ export function resolveOpenAIChatMisbehaviorUsage(
   const reasoning =
     plan.reasoning ??
     ("reasoning" in response && typeof response.reasoning === "string" ? response.reasoning : "");
-  const promptText = request.messages
-    .map((message) =>
-      typeof message.content === "string"
-        ? message.content
-        : Array.isArray(message.content)
-          ? message.content.map((part) => part.text ?? "").join("")
-          : "",
-    )
-    .join("");
+  const promptText = requestPromptText(request);
   const completionText =
     content +
     calls.map(toolCallUsageText).join("") +
@@ -2341,7 +2335,7 @@ export function buildOpenAIReasoningCompletion(
   model: string,
   exposeReasoning: boolean,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const visible = exposeReasoning ? reasoning : "";
   const completion = buildTextCompletion(
@@ -2406,7 +2400,7 @@ export function buildOpenAIContentFilterChunks(
 export function buildOpenAIContentFilterCompletion(
   model: string,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const completion = buildTextCompletion(
     "",
@@ -2461,7 +2455,7 @@ export function buildOpenAIRefusalCompletion(
   refusal: string,
   model: string,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  requestMessages?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   const completion = buildTextCompletion(
     refusal,
@@ -2616,19 +2610,9 @@ export function buildTextCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  request?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
-  const promptText = requestMessages
-    ? requestMessages
-        .map((m) =>
-          typeof m.content === "string"
-            ? m.content
-            : Array.isArray(m.content)
-              ? m.content.map((p) => p.text ?? "").join("")
-              : "",
-        )
-        .join("")
-    : "";
+  const promptText = requestPromptText(request);
   return {
     id: overrides?.id ?? generateId(),
     object: "chat.completion",
@@ -2660,21 +2644,11 @@ export function buildToolCallCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  request?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
   // A tool-only turn has no text for `citations` to point at.
   fixtureCitations("", overrides?.citations);
-  const promptText = requestMessages
-    ? requestMessages
-        .map((m) =>
-          typeof m.content === "string"
-            ? m.content
-            : Array.isArray(m.content)
-              ? m.content.map((p) => p.text ?? "").join("")
-              : "",
-        )
-        .join("")
-    : "";
+  const promptText = requestPromptText(request);
   const completionText = toolCalls.map((tc) => tc.name + tc.arguments).join("");
   return {
     id: overrides?.id ?? generateId(),
@@ -3023,19 +2997,9 @@ export function buildContentWithToolCallsCompletion(
   model: string,
   reasoning?: string,
   overrides?: ResponseOverrides,
-  requestMessages?: ChatCompletionRequest["messages"],
+  request?: PromptSource | ChatCompletionRequest["messages"],
 ): ChatCompletion {
-  const promptText = requestMessages
-    ? requestMessages
-        .map((m) =>
-          typeof m.content === "string"
-            ? m.content
-            : Array.isArray(m.content)
-              ? m.content.map((p) => p.text ?? "").join("")
-              : "",
-        )
-        .join("")
-    : "";
+  const promptText = requestPromptText(request);
   const completionText = content + toolCalls.map((tc) => tc.name + tc.arguments).join("");
   return {
     id: overrides?.id ?? generateId(),

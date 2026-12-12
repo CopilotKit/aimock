@@ -22,7 +22,6 @@ import {
   requireEmittedFunctionToolCalls,
   type FunctionFixtureBlock,
   generateToolUseId,
-  estimatePromptTokens,
   estimateTokens,
   extractOverrides,
   isTextResponse,
@@ -43,6 +42,7 @@ import {
   servedToolArgs,
   InvalidToolArgumentsError,
 } from "./helpers.js";
+import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { eventStreamCodec } from "./aws-event-stream.js";
@@ -891,7 +891,7 @@ function prepareConverseMisbehavior(
       ? [{ name: block.name, arguments: block.arguments, id: block.id }]
       : [],
   );
-  const inputTokens = estimatePromptTokens(request.messages);
+  const inputTokens = estimateRequestPromptTokens(request);
   const outputTokens = estimateTokens(
     reasoning +
       blocks
