@@ -34,6 +34,7 @@ import type { Fixture, HandlerDefaults, JournalEntry, RawResponse, RawWireId } f
 import { deliverJson, deliverStream } from "./deliver.js";
 import { renderError } from "./errors.js";
 import type { FrameCodec } from "./frame-loop.js";
+import { noteServedReasoning } from "./recorded-reasoning.js";
 import { markRawCodec } from "./hold.js";
 import type { ErrorWire } from "./profiles.js";
 
@@ -293,6 +294,9 @@ export async function serveRawResponse(ctx: RawServeContext): Promise<void> {
 
   const entry = journal.add({ ...journalBase, response: { status, fixture } });
   record(entry);
+  // A raw reply made at request time (a factory's) is not among the loaded fixtures: note the
+  // reasoning values it carries, so the client can send them back as it would to the provider.
+  if (status < 400) noteServedReasoning(servesStream ? raw.events : raw.json);
 
   if (servesStream) {
     const events = raw.events;

@@ -23,6 +23,12 @@
  */
 
 import { createHash, createHmac } from "node:crypto";
+import { recordedReasoning } from "./response/recorded-reasoning.js";
+
+/** Recorded signatures a check accepts as authentic. */
+export interface KnownValues {
+  has(value: string): boolean;
+}
 
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
@@ -222,7 +228,7 @@ function bindingBehavior(req: Request): unknown {
  * Check every thinking block `req` sends back. `known` holds signatures that loaded fixtures
  * carry (recorded real ones). `hasBeta` says whether the binding-controls beta header came.
  */
-function checkThinking(req: Request, known: Set<string>, hasBeta: boolean): ThinkingCheck {
+function checkThinking(req: Request, known: KnownValues, hasBeta: boolean): ThinkingCheck {
   const messages = messagesOf(req);
   if (!messages.some((m) => blocksOf(m).some((b) => isObject(b) && b.type === "thinking"))) {
     return { ok: true, dropped: [] };
@@ -279,7 +285,7 @@ class Refusal extends Error {}
 /** `checkThinking`, with a refused signature as a result rather than a throw. */
 export function checkThinkingBlocks(
   req: Request,
-  known: Set<string>,
+  known: KnownValues,
   hasBeta: boolean,
 ): ThinkingCheck {
   try {
@@ -290,16 +296,14 @@ export function checkThinkingBlocks(
   }
 }
 
-/** Recorded real thinking signatures the loaded fixtures carry: authentic by construction. */
-export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): Set<string> {
-  const known = new Set<string>();
-  for (const fixture of fixtures) {
-    const response = fixture.response;
-    if (isObject(response) && typeof response.reasoningSignature === "string") {
-      known.add(response.reasoningSignature);
-    }
-  }
-  return known;
+/**
+ * Recorded real thinking signatures: authentic by construction. Every signature a loaded fixture
+ * carries, structured (`reasoningSignature`) or recorded raw (a `thinking` block, a
+ * `signature_delta`, a Converse `reasoningContent`), and every one aimock served from a response
+ * made at request time.
+ */
+export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): KnownValues {
+  return recordedReasoning(fixtures);
 }
 
 /**
