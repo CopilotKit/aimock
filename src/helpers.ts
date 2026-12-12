@@ -30,6 +30,7 @@ import type {
   FixtureMatch,
   FixtureResponse,
   ResponseFactory,
+  SentRequest,
   TextResponse,
   ToolCallResponse,
   ContentWithToolCallsResponse,
@@ -1258,6 +1259,30 @@ export function markExtendedResponsesToolsRequest(request: ChatCompletionRequest
   extendedResponsesToolsRequests.add(request);
 }
 
+/** Each normalised request's {@link SentRequest}: the request as the client sent it. */
+const sentRequests = new WeakMap<object, SentRequest>();
+
+/**
+ * Record what the client sent beside the normalised `request`, so a fixture's `predicate` and
+ * response factory see it. `body` is the parsed body before aimock changed anything.
+ */
+export function attachSentRequest(
+  request: ChatCompletionRequest,
+  req: http.IncomingMessage,
+  body: unknown,
+): void {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  sentRequests.set(request, { path: req.url ?? "/", headers, body });
+}
+
+/** The request as the client sent it, where the handler recorded one. */
+export function sentRequestOf(request: object): SentRequest | undefined {
+  return sentRequests.get(request);
+}
+
 /**
  * Drop `customToolCalls` and `responsesBlocks`, for responses served without
  * `responsesTools: "extended"`. Earlier releases ignored both keys, so a
@@ -1300,7 +1325,7 @@ export async function resolveResponse(
   if (typeof fixture.response === "function") {
     let normalized: FixtureResponse;
     try {
-      const raw = await fixture.response(request);
+      const raw = await fixture.response(request, sentRequestOf(request));
       normalized = normalizeFactoryResponse(raw);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

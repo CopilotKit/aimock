@@ -57,6 +57,7 @@ import {
   fixtureFiles,
   fixtureCitations,
   surrogateSafeChunks,
+  attachSentRequest,
 } from "./helpers.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
 import { isReasoningModel, isXaiModel } from "./model-utils.js";
@@ -2176,6 +2177,7 @@ export async function handleResponses(
   });
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, responsesReq);
 
   // Emit a synthetic `reasoning.encrypted_content` only when the request wants it
   // (opted in via `include`, or stateless `store: false` — mirrors real OpenAI).

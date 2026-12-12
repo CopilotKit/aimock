@@ -122,6 +122,7 @@ import {
   withoutResponsesToolKeys,
   getContext,
   describeMatch,
+  attachSentRequest,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { collect, idsFor } from "./response/catalog/collect.js";
@@ -1821,6 +1822,11 @@ async function handleCompletions(
     return;
   }
 
+  // From here on, each journal entry keeps the body as the client sent it: a copy of its own, as
+  // `body` below gains aimock's fields (`_endpointType`, `_context`, an Azure model fallback).
+  const sentBody: unknown = JSON.parse(raw);
+  journal = journal.withEntryFields({ requestBody: sentBody });
+
   // Azure deployments may omit model from body — use deployment ID as fallback
   if (modelFallback && !body.model) {
     body.model = modelFallback;
@@ -1914,6 +1920,7 @@ async function handleCompletions(
   // Set endpoint type once early so router/recorder and journal see it
   body._endpointType = "chat";
   body._context = getContext(req);
+  attachSentRequest(body, req, sentBody);
 
   // Match fixture first — chaos resolution depends on fixture-level overrides
   // (headers > fixture.chaos > server defaults), so the fixture has to be

@@ -49,6 +49,7 @@ import {
   getContext,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  attachSentRequest,
 } from "./helpers.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
@@ -1761,6 +1762,7 @@ export async function handleMessages(
   // Convert to ChatCompletionRequest for fixture matching
   const completionReq = claudeToCompletionRequest(claudeReq);
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, claudeReq);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(
