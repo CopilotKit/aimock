@@ -862,8 +862,18 @@ try {
           replay the <code>cost</code> key is still recorded and validated on the fixture but is
           <em>not</em> served back (token counts round-trip while <code>cost</code> stays inert), so
           copy this example into an OpenRouter fixture if you need the cost to appear. Extra
-          provider fields (<code>cost_details</code>, <code>prompt_tokens_details</code>,
-          <code>completion_tokens_details</code>, <code>native_tokens_*</code>, …) round-trip too.
+          provider fields (<code>cost_details</code>, <code>native_tokens_*</code>, …) round-trip
+          too on OpenRouter.
+        </p>
+        <p>
+          <strong>Cached and reasoning tokens.</strong> OpenAI's usage breakdowns are recorded and
+          replayed as the provider sent them, streamed or not: on the Responses API
+          <code>input_tokens_details</code> (<code>cached_tokens</code>,
+          <code>cache_write_tokens</code> and its nested <code>cache_write_tokens_details</code>)
+          and <code>output_tokens_details</code> (<code>reasoning_tokens</code>); on Chat
+          Completions <code>prompt_tokens_details</code> and <code>completion_tokens_details</code>.
+          A test can check how much of a recorded run's input the provider read from its cache. A
+          fixture without a breakdown replays without one.
         </p>
         <p>
           <strong>Record with usage enabled to get cost.</strong> If the recorded request did not

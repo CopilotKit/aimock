@@ -76,7 +76,7 @@ export function render<T extends object>(
   usage: T,
   extras: OpenRouterUsageExtras,
 ): T & OpenRouterUsageExtras {
-  const base: Record<string, unknown> = { ...usage };
+  const base: Record<string, unknown> = { ...(usage as Record<string, unknown>) };
   delete base.prompt_tokens_details;
   delete base.completion_tokens_details;
   return { ...base, ...extras } as T & OpenRouterUsageExtras;

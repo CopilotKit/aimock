@@ -1,6 +1,10 @@
-import type { ResponseOverrides } from "../../../types.js";
+import type { OpenRouterUsageExtras, ResponseOverrides } from "../../../types.js";
 import { estimateTokens } from "../estimate.js";
 import { renderUsageDetails } from "../fields.js";
+
+/** The breakdowns as the wire carries them: each with its required count. */
+type PromptTokensDetails = NonNullable<OpenRouterUsageExtras["prompt_tokens_details"]>;
+type CompletionTokensDetails = NonNullable<OpenRouterUsageExtras["completion_tokens_details"]>;
 
 /** Token aliases shared with the OpenRouter passthrough exclusion. Order is observable. */
 export const OPENAI_TOKEN_KEYS = [
@@ -19,8 +23,8 @@ interface ResolvedOpenAIUsage {
   completion: number;
   total: number;
   /** The fixture's own breakdowns, emitted as supplied (never invented). */
-  promptDetails?: Record<string, unknown>;
-  completionDetails?: Record<string, unknown>;
+  promptDetails?: PromptTokensDetails;
+  completionDetails?: CompletionTokensDetails;
 }
 
 /** Preserve definedness, alias precedence and caller text estimation without sanitizing. */
@@ -43,8 +47,13 @@ export function resolve(
     const prompt = u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount ?? fallbackPrompt;
     const completion =
       u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? fallbackCompletion;
-    const promptDetails = renderUsageDetails(u.prompt_tokens_details, "cached_tokens");
-    const completionDetails = renderUsageDetails(u.completion_tokens_details, "reasoning_tokens");
+    const promptDetails = renderUsageDetails(u.prompt_tokens_details, "cached_tokens") as
+      | PromptTokensDetails
+      | undefined;
+    const completionDetails = renderUsageDetails(
+      u.completion_tokens_details,
+      "reasoning_tokens",
+    ) as CompletionTokensDetails | undefined;
     return {
       prompt,
       completion,
@@ -71,8 +80,8 @@ export function render(usage: ResolvedOpenAIUsage): {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
-  prompt_tokens_details?: Record<string, unknown>;
-  completion_tokens_details?: Record<string, unknown>;
+  prompt_tokens_details?: PromptTokensDetails;
+  completion_tokens_details?: CompletionTokensDetails;
 } {
   return {
     prompt_tokens: usage.prompt,
