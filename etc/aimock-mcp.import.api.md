@@ -126,6 +126,10 @@ interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
     // (undocumented)
     webSearches?: string[];
@@ -356,8 +360,7 @@ interface FixtureMatch {
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
     requestHash?: string;
     // (undocumented)
     responseFormat?: string;
@@ -1549,7 +1552,7 @@ interface RecorderHost {
 }
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 interface ResponseOverrides {
@@ -1610,6 +1613,14 @@ type ResponsesFixtureBlock = FixtureBlock | {
     id?: string;
     namespace?: string;
 };
+
+// @public
+interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
+}
 
 // @public (undocumented)
 interface ServedMisbehaviorToolCall {
@@ -1776,6 +1787,10 @@ interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1813,6 +1828,10 @@ interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
     // (undocumented)

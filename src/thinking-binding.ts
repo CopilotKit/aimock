@@ -192,20 +192,39 @@ function lastSignature(req: Request): string | null {
  * this request, or a new one aimock issues.
  */
 export function signThinking(req: Request, thinking: string, recorded?: string): string {
+  return signThinkingBlocks(req, [{ thinking, recorded }])[0]!;
+}
+
+/**
+ * The signatures to serve on several thinking blocks of one reply to `req`, in order: each the
+ * recorded one or a new one, each bound to the block before it (the first to the last thinking
+ * block `req` sent), as the API binds the blocks of a message.
+ */
+export function signThinkingBlocks(
+  req: Request,
+  blocks: readonly { thinking: string; recorded?: string }[],
+): string[] {
   const hasher = prefixHasher(req);
   for (const message of messagesOf(req)) hasher.message(message);
-  const prev = lastSignature(req);
-  const binding: Binding = {
-    m: typeof req.model === "string" ? req.model : "",
-    p: hasher.at("assistant", []),
-    r: prev === null ? null : sha(prev),
-    t: sha(thinking),
-  };
-  if (recorded) {
-    remember(recorded, binding);
-    return recorded;
-  }
-  return mint(binding);
+  const p = hasher.at("assistant", []);
+  let prev = lastSignature(req);
+  return blocks.map(({ thinking, recorded }) => {
+    const binding: Binding = {
+      m: typeof req.model === "string" ? req.model : "",
+      p,
+      r: prev === null ? null : sha(prev),
+      t: sha(thinking),
+    };
+    let signature: string;
+    if (recorded) {
+      remember(recorded, binding);
+      signature = recorded;
+    } else {
+      signature = mint(binding);
+    }
+    prev = signature;
+    return signature;
+  });
 }
 
 // ─── Checking what comes back ───────────────────────────────────────────────
@@ -297,6 +316,11 @@ export function fixtureThinkingSignatures(fixtures: readonly { response: unknown
     const response = fixture.response;
     if (isObject(response) && typeof response.reasoningSignature === "string") {
       known.add(response.reasoningSignature);
+    }
+    if (isObject(response) && Array.isArray(response.thinkingBlocks)) {
+      for (const block of response.thinkingBlocks as unknown[]) {
+        if (isObject(block) && typeof block.signature === "string") known.add(block.signature);
+      }
     }
   }
   return known;

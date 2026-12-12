@@ -125,6 +125,7 @@ import {
   withoutResponsesToolKeys,
   getContext,
   describeMatch,
+  attachSentRequest,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { collect, idsFor } from "./response/catalog/collect.js";
@@ -1835,8 +1836,10 @@ async function handleCompletions(
 
   // From here on, each journal entry keeps the body as the client sent it, uncapped: `body` is
   // the request as fixtures match it (capped in the journal, and changed below), which leaves out
-  // what a client test must see, such as the thought signatures on the calls it sends back.
-  journal = journal.withEntryFields({ requestBody: JSON.parse(raw) as unknown });
+  // what a client test must see, such as the thought signatures on the calls it sends back. A copy
+  // of its own, which a fixture's predicate and factory also get (SentRequest).
+  const sentBody: unknown = JSON.parse(raw);
+  journal = journal.withEntryFields({ requestBody: sentBody });
 
   // Azure deployments may omit model from body — use deployment ID as fallback
   if (modelFallback && !body.model) {
@@ -1966,6 +1969,7 @@ async function handleCompletions(
   // Set endpoint type once early so router/recorder and journal see it
   body._endpointType = "chat";
   body._context = getContext(req);
+  attachSentRequest(body, req, sentBody, raw);
 
   // Match fixture first — chaos resolution depends on fixture-level overrides
   // (headers > fixture.chaos > server defaults), so the fixture has to be

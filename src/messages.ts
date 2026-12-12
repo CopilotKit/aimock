@@ -56,6 +56,7 @@ import {
   getContext,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  attachSentRequest,
 } from "./helpers.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -71,8 +72,42 @@ import {
   fixtureThinkingSignatures,
   hasThinkingBindingBeta,
   signThinking,
+  signThinkingBlocks,
   withInputTransformations,
 } from "./thinking-binding.js";
+
+/**
+ * The blocks a reply serves ahead of its own thinking block (recorded `redacted_thinking`, then
+ * `thinkingBlocks`), and that block's signature. Every thinking block of the reply is signed in
+ * order, each bound to the one before it, so sending them back is checked as the API checks it.
+ */
+function servedThinking(
+  claudeReq: { model?: unknown; system?: unknown; tools?: unknown; messages?: unknown },
+  thinkingBlocks: readonly { thinking: string; signature?: string }[] | undefined,
+  redacted: string[] | undefined,
+  reasoning: string | undefined,
+  recordedSignature: string | undefined,
+): { leading: LeadingThinking[] | undefined; reasoningSignature: string | undefined } {
+  const blocks = [
+    ...(thinkingBlocks ?? []).map((block) => ({
+      thinking: block.thinking,
+      recorded: block.signature,
+    })),
+    ...(reasoning !== undefined ? [{ thinking: reasoning, recorded: recordedSignature }] : []),
+  ];
+  const signatures = blocks.length > 0 ? signThinkingBlocks(claudeReq, blocks) : [];
+  const leading: LeadingThinking[] = [
+    ...(redacted ?? []),
+    ...(thinkingBlocks ?? []).map((block, i) => ({
+      thinking: block.thinking,
+      signature: signatures[i]!,
+    })),
+  ];
+  return {
+    leading: leading.length > 0 ? leading : undefined,
+    reasoningSignature: reasoning !== undefined ? signatures.at(-1) : recordedSignature,
+  };
+}
 import { proxyAndRecord } from "./recorder.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
@@ -438,6 +473,12 @@ interface ClaudeSSEEvent {
 }
 
 /**
+ * A block served ahead of the answer's own thinking block: a recorded `redacted_thinking` block's
+ * opaque data, or a thinking block of `thinkingBlocks` with the signature it is served with.
+ */
+type LeadingThinking = string | { thinking: string; signature: string };
+
+/**
  * Emit faithful Anthropic `redacted_thinking` content-block events at the head
  * of a streamed turn — one `content_block_start` (carrying the opaque `data`)
  * and `content_block_stop` per recorded block, with NO deltas (real Anthropic
@@ -455,14 +496,38 @@ interface ClaudeSSEEvent {
 function pushRedactedThinkingStreamEvents(
   events: ClaudeSSEEvent[],
   startIndex: number,
-  redactedThinking: string[] | undefined,
+  redactedThinking: LeadingThinking[] | undefined,
 ): number {
   let blockIndex = startIndex;
-  for (const data of redactedThinking ?? []) {
+  for (const block of redactedThinking ?? []) {
+    if (typeof block !== "string") {
+      // A leading thinking block (`thinkingBlocks`), streamed as Anthropic streams one: opened
+      // empty, its text, then its signature.
+      events.push({
+        type: "content_block_start",
+        index: blockIndex,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      });
+      if (block.thinking) {
+        events.push({
+          type: "content_block_delta",
+          index: blockIndex,
+          delta: { type: "thinking_delta", thinking: block.thinking },
+        });
+      }
+      events.push({
+        type: "content_block_delta",
+        index: blockIndex,
+        delta: { type: "signature_delta", signature: block.signature },
+      });
+      events.push({ type: "content_block_stop", index: blockIndex });
+      blockIndex++;
+      continue;
+    }
     events.push({
       type: "content_block_start",
       index: blockIndex,
-      content_block: { type: "redacted_thinking", data },
+      content_block: { type: "redacted_thinking", data: block },
     });
     events.push({
       type: "content_block_stop",
@@ -545,7 +610,7 @@ function buildClaudeTextStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
 ): ClaudeSSEEvent[] {
   const msgId = overrides?.id ?? generateMessageId();
   const effectiveModel = overrides?.model ?? model;
@@ -659,7 +724,7 @@ function buildClaudeToolCallStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
   // A tool-only turn has no text for `citations` to point at.
@@ -805,10 +870,14 @@ function buildClaudeToolCallStreamEvents(
  */
 function pushRedactedThinkingBlocks(
   contentBlocks: object[],
-  redactedThinking: string[] | undefined,
+  redactedThinking: LeadingThinking[] | undefined,
 ): void {
-  for (const data of redactedThinking ?? []) {
-    contentBlocks.push({ type: "redacted_thinking", data });
+  for (const block of redactedThinking ?? []) {
+    contentBlocks.push(
+      typeof block === "string"
+        ? { type: "redacted_thinking", data: block }
+        : { type: "thinking", thinking: block.thinking, signature: block.signature },
+    );
   }
 }
 
@@ -818,7 +887,7 @@ function buildClaudeTextResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
 ): object {
   const contentBlocks: object[] = [];
 
@@ -856,7 +925,7 @@ function buildClaudeToolCallResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   toolSearches: ServedToolSearch[] = [],
 ): object {
   // A tool-only turn has no text for `citations` to point at.
@@ -915,7 +984,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   blocks?: FixtureBlock[],
   toolSearches: ServedToolSearch[] = [],
 ): ClaudeSSEEvent[] {
@@ -1178,7 +1247,7 @@ function buildClaudeContentWithToolCallsResponse(
   reasoning?: string,
   overrides?: ResponseOverrides,
   reasoningSignature?: string,
-  redactedThinking?: string[],
+  redactedThinking?: LeadingThinking[],
   blocks?: FixtureBlock[],
   toolSearches: ServedToolSearch[] = [],
 ): object {
@@ -1821,6 +1890,7 @@ export async function handleMessages(
   // Convert to ChatCompletionRequest for fixture matching
   const completionReq = claudeToCompletionRequest(claudeReq);
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, claudeReq, raw);
 
   const testId = getTestId(req);
   const { fixture, skippedBySequenceOrTurn } = matchFixtureDiagnostic(
@@ -2117,7 +2187,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2125,12 +2195,16 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2216,7 +2290,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2224,12 +2298,16 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2305,7 +2383,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: recordedRedacted } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2313,12 +2391,16 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
-    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
-    // this request, so sending it back is checked as the API checks it.
-    const effReasoningSignature =
-      effReasoning !== undefined
-        ? signThinking(claudeReq, effReasoning, recordedSignature)
-        : recordedSignature;
+    // The served thinking blocks' signatures: issued by aimock (or the recorded ones), bound to
+    // this request, so sending them back is checked as the API checks it.
+    const { leading: effRedactedThinking, reasoningSignature: effReasoningSignature } =
+      servedThinking(
+        claudeReq,
+        response.thinkingBlocks,
+        recordedRedacted,
+        effReasoning,
+        recordedSignature,
+      );
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",

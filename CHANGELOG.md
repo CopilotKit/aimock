@@ -1,5 +1,20 @@
 # @copilotkit/aimock
 
+## [1.55.0] - 2026-12-12
+
+### Added
+
+- A fixture's `predicate` and response factory get the request as the client sent it (`SentRequest`: path, headers, parsed body, raw text) on Chat Completions, Responses, Messages and Gemini, so a fixture can answer on a header such as `anthropic-beta`, a field only one provider has (`thinking`, `context_management`, `store`), or a gateway's path. Headers are as sent there; the journal's copy stays redacted
+- `thinkingBlocks` serves several signed thinking blocks in one Anthropic Messages reply (interleaved thinking; progress updates under `thinking.display: "updates"`), ahead of the reply's own `reasoning` block, each with its recorded signature or one aimock issues, bound to the block before it; sent back changed or out of order they are refused as the API refuses them
+
+### Fixed
+
+- A recorded Gemini thought signature a response factory served is accepted when the client sends it back; it was refused as corrupted, since only loaded fixtures counted as authentic
+
+### Changed
+
+- `aimock-pytest` 0.7.29 defaults to `@copilotkit/aimock` 1.55.0
+
 ## [1.54.1] - 2026-12-12
 
 ### Fixed
