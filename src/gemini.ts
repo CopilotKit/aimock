@@ -49,6 +49,7 @@ import {
   type ResolvedCitation,
   surrogateSafeChunks,
 } from "./helpers.js";
+import { requestPromptText } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
 import type { Journal } from "./journal.js";
@@ -1216,13 +1217,7 @@ function prepareGeminiMisbehavior(
         ]
       : [],
   );
-  const prompt = request.messages
-    .map((message) =>
-      typeof message.content === "string"
-        ? message.content
-        : (message.content ?? []).map((part) => part.text ?? "").join(""),
-    )
-    .join("");
+  const prompt = requestPromptText(request);
   const output = parts
     .map(
       (part) =>

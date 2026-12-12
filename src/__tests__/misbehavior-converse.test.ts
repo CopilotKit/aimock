@@ -329,7 +329,7 @@ test.each([false, true])("Converse times/usage/immutability stream=%s", async (s
       try {
         const first = await sdkRead(client, stream);
         expect(first.calls[0].name).toBe("weather_v2");
-        expect(first.usage?.inputTokens).toBe(2);
+        expect(first.usage?.inputTokens).toBe(51); // the user message and the tool definition
         expect(first.usage?.outputTokens).toBe(
           Math.ceil(("weather_v2" + '{"city":"Paris"}').length / 4),
         );

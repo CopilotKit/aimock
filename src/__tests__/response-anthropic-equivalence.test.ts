@@ -327,11 +327,12 @@ describe("actual Anthropic usage and finish equivalence", () => {
         // never the fixture's cache_read_input_tokens (3).
         expect(bytes).not.toContain('\\"cache_read_input_tokens\\":3');
         const zero = ',\\"cache_creation_input_tokens\\":0,\\"cache_read_input_tokens\\":0';
+        // Input counts the whole request: the user message and the tool definition.
         const [input, output] = {
-          "empty-response": [4, 1],
-          refusal: [2, 6],
-          "reasoning-only": [4, 3],
-          "stop-length-mid-tool": [5, 4],
+          "empty-response": [24, 1],
+          refusal: [22, 6],
+          "reasoning-only": [24, 3],
+          "stop-length-mid-tool": [26, 4],
         }[fault];
         expect(bytes).toContain(
           `\\"usage\\":{\\"input_tokens\\":${input},\\"output_tokens\\":${output}${zero}}`,

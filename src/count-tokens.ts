@@ -7,7 +7,7 @@ import type { ChatCompletionRequest, HandlerDefaults } from "./types.js";
 import { renderError } from "./response/errors.js";
 import { resolvePolicy } from "./response/policy.js";
 import { missingRequiredHeader } from "./response/profiles.js";
-import { estimatePromptTokens, estimateTokens } from "./response/usage/estimate.js";
+import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 
 type ClaudeRequest = Parameters<typeof claudeToCompletionRequest>[0];
 type GeminiRequest = Parameters<typeof geminiToCompletionRequest>[0];
@@ -181,9 +181,7 @@ export function handleCountTokens(
         model: typeof body.model === "string" ? body.model : "",
         max_tokens: 0,
       } as ClaudeRequest);
-  const count =
-    estimatePromptTokens(converted.messages) +
-    (converted.tools === undefined ? 0 : estimateTokens(JSON.stringify(converted.tools)));
+  const count = estimateRequestPromptTokens(converted);
   journal.add({
     method: req.method ?? "POST",
     path: req.url ?? "?",

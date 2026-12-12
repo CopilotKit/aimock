@@ -117,7 +117,8 @@ async function probe(
           )
           .join("");
         expect(usage).toMatchObject({
-          promptTokenCount: 2,
+          // The user message, plus the tool definitions when the request declares them.
+          promptTokenCount: declarations.length ? 51 : 2,
           candidatesTokenCount: Math.max(1, Math.ceil(output.length / 4)),
         });
       } else if ("usage" in response && response.usage) {

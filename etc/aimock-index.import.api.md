@@ -1258,7 +1258,7 @@ export function buildBytePlusMatchText(content: readonly unknown[]): string;
 export function buildContentWithToolCallsChunks(content: string, toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides, blocks?: FixtureBlock[]): SSEChunk[];
 
 // @public (undocumented)
-export function buildContentWithToolCallsCompletion(content: string, toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildContentWithToolCallsCompletion(content: string, toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildContentWithToolCallsStreamEvents(content: string, toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, blocks?: FixtureBlock[], emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
@@ -1276,7 +1276,7 @@ export function buildOpenApiDocument(): Record<string, unknown>;
 export function buildTextChunks(content: string, model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides): SSEChunk[];
 
 // @public (undocumented)
-export function buildTextCompletion(content: string, model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildTextCompletion(content: string, model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildTextStreamEvents(content: string, model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
@@ -1285,7 +1285,7 @@ export function buildTextStreamEvents(content: string, model: string, chunkSize:
 export function buildToolCallChunks(toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides): SSEChunk[];
 
 // @public (undocumented)
-export function buildToolCallCompletion(toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildToolCallCompletion(toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildToolCallStreamEvents(toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];

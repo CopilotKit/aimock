@@ -61,6 +61,7 @@ import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { CLIENT_ABORTED } from "./response/lifecycle.js";
 import { serveRawResponse } from "./response/raw.js";
 import { extendRecordedTimings, misbehaviorPayloadLength } from "./response/timing.js";
+import { requestPromptText } from "./response/usage/estimate.js";
 import {
   prepareOpenAIChatMisbehavior,
   resolveOpenAIChatMisbehaviorUsage,
@@ -2532,22 +2533,15 @@ async function handleCompletions(
   const includeUsage = body.stream === true && body.stream_options?.include_usage === true;
   const emitStreamingUsage = includeUsage || openRouter;
 
-  // Prompt text for streaming usage-chunk token estimation, concatenated from
-  // the request messages exactly as the non-streaming completion builders do
-  // (see buildTextCompletion et al. in helpers.ts) so both paths estimate the
-  // same prompt token count. The streaming usage chunk is then resolved through
-  // the SAME helpers.ts `resolveUsage` as the non-streaming path — a single
-  // source of truth for "explicit token override wins, cost-only override still
-  // estimates" (replaces three formerly-duplicated inline `?? 0` copies).
-  const streamingPromptText = body.messages
-    .map((m) =>
-      typeof m.content === "string"
-        ? m.content
-        : Array.isArray(m.content)
-          ? m.content.map((p) => p.text ?? "").join("")
-          : "",
-    )
-    .join("");
+  // Prompt text for streaming usage-chunk token estimation: the whole request
+  // a provider bills (messages, tool calls and results, tool definitions),
+  // built by the same `requestPromptText` as the non-streaming completion
+  // builders (see buildTextCompletion et al. in helpers.ts) so both paths
+  // estimate the same prompt token count. The streaming usage chunk is then
+  // resolved through the SAME helpers.ts `resolveUsage` as the non-streaming
+  // path — a single source of truth for "explicit token override wins,
+  // cost-only override still estimates".
+  const streamingPromptText = requestPromptText(body);
   const resolveStreamingUsageTokens = (
     overrides: ResponseOverrides | undefined,
     completionText: string,
@@ -2740,12 +2734,7 @@ async function handleCompletions(
     if (body.stream !== true) {
       const completion =
         appliedPlan.stop === "refusal"
-          ? buildOpenAIRefusalCompletion(
-              appliedPlan.refusal ?? "",
-              responseModel,
-              overrides,
-              body.messages,
-            )
+          ? buildOpenAIRefusalCompletion(appliedPlan.refusal ?? "", responseModel, overrides, body)
           : appliedPlan.stop === "content_filter"
             ? buildOpenAIContentFilterCompletion(responseModel, overrides, body.messages)
             : buildOpenAIReasoningCompletion(
@@ -2753,7 +2742,7 @@ async function handleCompletions(
                 responseModel,
                 openRouter,
                 overrides,
-                body.messages,
+                body,
               );
       await commitNonStream(
         entry,
@@ -2855,7 +2844,7 @@ async function handleCompletions(
                 overrides?.finishReason ?? (blockOutcome.hasToolCalls ? "tool_calls" : "stop"),
             }
           : overrides,
-        body.messages,
+        body,
       );
     if (!streaming) {
       const completion = signGoogleCalls(buildCompletion());
@@ -2932,20 +2921,14 @@ async function handleCompletions(
         responseModel,
         effReasoning,
         overrides,
-        body.messages,
+        body,
       );
       const contentLength = (effReasoning?.length ?? 0) + response.content.length;
       await commitNonStream(journalEntry, shapeORCompletion(completion, overrides), contentLength);
     } else if (googleChat) {
       await serveGoogleStream(
         journalEntry,
-        buildTextCompletion(
-          response.content,
-          responseModel,
-          effReasoning,
-          overrides,
-          body.messages,
-        ),
+        buildTextCompletion(response.content, responseModel, effReasoning, overrides, body),
       );
     } else {
       const chunks = buildTextChunks(
@@ -3011,14 +2994,14 @@ async function handleCompletions(
     if (body.stream !== true) {
       const toolCallText = toolCalls.map((tc) => tc.name + tc.arguments).join("");
       const completion = signGoogleCalls(
-        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body.messages),
+        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body),
       );
       const contentLength = (effReasoning?.length ?? 0) + toolCallText.length;
       await commitNonStream(journalEntry, shapeORCompletion(completion, overrides), contentLength);
     } else if (googleChat) {
       await serveGoogleStream(
         journalEntry,
-        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body.messages),
+        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body),
       );
     } else {
       const chunks = buildToolCallChunks(
