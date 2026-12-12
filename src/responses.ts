@@ -897,7 +897,48 @@ export function requestIncludesEncryptedReasoning(req: ResponsesRequest): boolea
  * known replay-only limitation.
  */
 function syntheticEncryptedReasoning(reasoningId: string): string {
-  return Buffer.from(`aimock-encrypted-reasoning:${reasoningId}`).toString("base64");
+  return Buffer.from(`${ENCRYPTED_REASONING_MARK}${reasoningId}`).toString("base64");
+}
+
+const ENCRYPTED_REASONING_MARK = "aimock-encrypted-reasoning:";
+
+/**
+ * The refusal OpenAI gives a reasoning item sent back that it cannot use, or null. A stateless
+ * request (`store: false`) keeps nothing between requests, so an item without its encrypted
+ * content is unknown: 404, "Item with id ... not found". Encrypted content aimock never issued
+ * does not decrypt: 400 `invalid_encrypted_content` (the messages OpenAI gives; see
+ * https://docs.litellm.ai/blog/responses-api-encrypted-content-incident, read 2026-12-11).
+ */
+function refuseSentReasoning(
+  req: ResponsesRequest,
+): { status: number; message: string; param: string | null; code: string | null } | null {
+  if (!Array.isArray(req.input)) return null;
+  for (const item of req.input as unknown[]) {
+    if (!isJsonObject(item) || item.type !== "reasoning") continue;
+    const id = typeof item.id === "string" ? item.id : "";
+    const encrypted = item.encrypted_content;
+    if (typeof encrypted === "string" && encrypted.length > 0) {
+      const decoded = Buffer.from(encrypted, "base64").toString("utf8");
+      if (!decoded.startsWith(ENCRYPTED_REASONING_MARK)) {
+        return {
+          status: 400,
+          message: `The encrypted content for item ${id} could not be verified. Reason: Encrypted content could not be decrypted or parsed.`,
+          param: null,
+          code: "invalid_encrypted_content",
+        };
+      }
+      continue;
+    }
+    if (req.store === false) {
+      return {
+        status: 404,
+        message: `Item with id '${id}' not found. Items are not persisted when \`store\` is set to false. Try again with \`store\` set to true, or remove this item from your input.`,
+        param: "input",
+        code: null,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -2049,6 +2090,9 @@ export async function handleResponses(
     return;
   }
 
+  // From here on, each journal entry keeps the body as the client sent it.
+  journal = journal.withEntryFields({ requestBody: responsesReq });
+
   // Guard only shapes consumed by input conversion. Other item fields may be
   // intentionally ignored, and falsy message content normalizes to empty text.
   let inputError: string | undefined;
@@ -2092,6 +2136,36 @@ export async function handleResponses(
       }).body,
     );
     return;
+  }
+
+  // Reasoning items sent back, checked as OpenAI checks them (strict; in record mode the real API
+  // is the judge): a stateless request must carry each item's encrypted content, and that content
+  // must be what aimock issued.
+  const reasoningRefusal = defaults.record ? null : refuseSentReasoning(responsesReq);
+  if (reasoningRefusal) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+      defaults.logger.error(`REASONING: ${reasoningRefusal.message}`);
+      journal.add({
+        method: req.method ?? "POST",
+        path: req.url ?? "/v1/responses",
+        headers: flattenHeaders(req.headers),
+        body: responsesReq,
+        response: { status: reasoningRefusal.status, fixture: null },
+      });
+      writeErrorResponse(
+        res,
+        reasoningRefusal.status,
+        renderError("openai", "validation", {
+          message: reasoningRefusal.message,
+          type: "invalid_request_error",
+          param: reasoningRefusal.param,
+          includeParam: true,
+          code: reasoningRefusal.code,
+        }).body,
+      );
+      return;
+    }
+    defaults.logger.warn(`REASONING: ${reasoningRefusal.message} (strict off — replaying anyway)`);
   }
 
   // Convert to ChatCompletionRequest for fixture matching

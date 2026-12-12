@@ -1,5 +1,18 @@
 # @copilotkit/aimock
 
+## [1.52.0] - 2026-12-12
+
+### Changed
+
+- Thinking sent back is checked as the API checks it (strict; strict off warns), on the Messages API, Bedrock InvokeModel and Bedrock Converse. Every served thinking block carries a signature aimock issued, bound to its model, its conversation so far and its text; a recorded real signature is honoured and bound the same way. A block aimock never signed is refused with "Invalid `signature` in `thinking` block", a changed one with "cannot be modified", and on a model with preserved thinking (Claude Opus, Sonnet and Haiku 5.5, Fable and Mythos 5.1 and 5.2) one whose `system`, `tools` or earlier messages changed, or that left out a thinking block between others, with "bound to a different conversation", unless the request sets `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the `thinking-binding-controls-2026-08-01` beta, which drops it and lists it in `input_transformations`. Hand-written histories with made-up signatures now need `strict` off or a signature aimock served
+- Responses API: a stateless (`store: false`) request that sends a reasoning item back without its encrypted content gets OpenAI's 404 ("Item with id ... not found"), and encrypted content aimock never issued gets 400 `invalid_encrypted_content` (strict; strict off warns)
+- `aimock-pytest` 0.7.20 defaults to `@copilotkit/aimock` 1.52.0
+
+### Added
+
+- The Messages API is served behind a gateway's path prefix (`<gateway>/anthropic/v1/messages`), as the OpenAI-compatible paths already are
+- Journal entries on the Messages and Responses endpoints carry `requestBody`, the request as the client sent it (thinking blocks, signatures, reasoning items and `cache_control` marks that `body` leaves out), and `inputTransformations` when thinking was dropped
+
 ## [1.51.6] - 2026-12-12
 
 ### Fixed

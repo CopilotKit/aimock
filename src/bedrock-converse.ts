@@ -60,6 +60,12 @@ import { applyChaosAsync } from "./chaos.js";
 import { proxyAndRecord } from "./recorder.js";
 import { reasoningArtifactsOf } from "./bedrock-reasoning.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
+import {
+  checkThinkingBlocks,
+  fixtureThinkingSignatures,
+  hasThinkingBindingBeta,
+  signThinking,
+} from "./thinking-binding.js";
 
 // ─── Converse request types ─────────────────────────────────────────────────
 
@@ -114,6 +120,88 @@ function parseConverseToolArgumentsForStream(toolCall: ToolCall, logger: Logger)
 }
 
 type ConverseStreamEvent = { eventType: string; payload: object };
+
+/**
+ * A Converse request as the Messages API would carry it, for the signed-thinking check
+ * (thinking-binding.ts): a `reasoningContent` block as a `thinking` or `redacted_thinking` block,
+ * `cachePoint` markers left out (they are not content), the thinking settings and betas from
+ * `additionalModelRequestFields`.
+ */
+function converseAsClaude(req: ConverseRequest, modelId: string) {
+  const record = (value: unknown): Record<string, unknown> =>
+    value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const notCachePoint = (block: unknown) => !("cachePoint" in record(block));
+  const extra = record(
+    (req as { additionalModelRequestFields?: unknown }).additionalModelRequestFields,
+  );
+  const messages = (Array.isArray(req.messages) ? req.messages : []).map((message) => ({
+    role: record(message).role,
+    content: (Array.isArray(record(message).content) ? (record(message).content as unknown[]) : [])
+      .filter(notCachePoint)
+      .map((block) => {
+        const reasoning = record(record(block).reasoningContent);
+        if ("reasoningText" in reasoning) {
+          const text = record(reasoning.reasoningText);
+          return { type: "thinking", thinking: text.text, signature: text.signature };
+        }
+        if ("redactedContent" in reasoning) {
+          return { type: "redacted_thinking", data: reasoning.redactedContent };
+        }
+        return block;
+      }),
+  }));
+  return {
+    model: modelId,
+    system: Array.isArray(req.system) ? req.system.filter(notCachePoint) : req.system,
+    tools: Array.isArray(req.toolConfig?.tools)
+      ? req.toolConfig.tools.filter(notCachePoint)
+      : undefined,
+    messages,
+    thinking: extra.thinking,
+    anthropic_beta: extra.anthropic_beta,
+  };
+}
+
+/**
+ * Signed reasoning sent back on Converse, checked as on the Messages API (thinking-binding.ts):
+ * strict refuses it with a ValidationException carrying the model's message; strict off warns.
+ * Answers whether it refused.
+ */
+function refuseUnboundReasoning(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  converseReq: ConverseRequest,
+  modelId: string,
+  fixtures: Fixture[],
+  journal: Journal,
+  defaults: HandlerDefaults,
+): boolean {
+  if (defaults.record) return false;
+  const claudeReq = converseAsClaude(converseReq, modelId);
+  const betas = claudeReq.anthropic_beta;
+  const check = checkThinkingBlocks(
+    claudeReq,
+    fixtureThinkingSignatures(fixtures),
+    hasThinkingBindingBeta(Array.isArray(betas) ? betas.map(String) : undefined),
+  );
+  if (check.ok) return false;
+  if (!resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+    defaults.logger.warn(`THINKING: ${check.message} (strict off — replaying anyway)`);
+    return false;
+  }
+  defaults.logger.error(`THINKING: ${check.message}`);
+  journal.add({
+    method: req.method ?? "POST",
+    path: req.url ?? `/model/${modelId}/converse`,
+    headers: flattenHeaders(req.headers),
+    body: null,
+    response: { status: 400, fixture: null },
+  });
+  const refusal = renderError("bedrock-converse", "thinking", { message: check.message });
+  for (const [name, value] of Object.entries(refusal.headers ?? {})) res.setHeader(name, value);
+  writeErrorResponse(res, 400, refusal.body);
+  return true;
+}
 
 /**
  * A Converse stream with a recorded reasoning signature and redacted reasoning put back, as Bedrock
@@ -1049,6 +1137,8 @@ export async function handleConverse(
     return;
   }
 
+  if (refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)) return;
+
   const completionReq = converseToCompletionRequest(converseReq, modelId, logger);
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
@@ -1307,6 +1397,19 @@ export async function handleConverse(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1330,7 +1433,7 @@ export async function handleConverse(
             response.blocks,
           ),
           effReasoning,
-          response,
+          signedResponse,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -1352,6 +1455,19 @@ export async function handleConverse(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1367,7 +1483,7 @@ export async function handleConverse(
         withConverseReasoningArtifactsBody(
           buildConverseTextResponse(response.content, effReasoning, overrides),
           effReasoning,
-          response,
+          signedResponse,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -1389,6 +1505,19 @@ export async function handleConverse(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1405,7 +1534,7 @@ export async function handleConverse(
         withConverseReasoningArtifactsBody(
           buildConverseToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
           effReasoning,
-          response,
+          signedResponse,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -1511,6 +1640,8 @@ export async function handleConverseStream(
     );
     return;
   }
+
+  if (refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)) return;
 
   const completionReq = converseToCompletionRequest(converseReq, modelId, logger);
   completionReq.stream = true;
@@ -1756,6 +1887,19 @@ export async function handleConverseStream(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1775,7 +1919,7 @@ export async function handleConverseStream(
         response.blocks,
       ),
       effReasoning,
-      response,
+      signedResponse,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;
@@ -1796,6 +1940,19 @@ export async function handleConverseStream(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1806,7 +1963,7 @@ export async function handleConverseStream(
     const events = withConverseReasoningArtifacts(
       buildBedrockStreamTextEvents(response.content, chunkSize, effReasoning, overrides),
       effReasoning,
-      response,
+      signedResponse,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;
@@ -1827,6 +1984,19 @@ export async function handleConverseStream(
       logger,
       response.reasoningSignature,
     );
+    // The served reasoning block's signature: the recorded one or one aimock issues, bound to
+    // this request (thinking-binding.ts).
+    const signedResponse =
+      effReasoning !== undefined
+        ? {
+            ...response,
+            reasoningSignature: signThinking(
+              converseAsClaude(converseReq, modelId),
+              effReasoning,
+              response.reasoningSignature,
+            ),
+          }
+        : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1844,7 +2014,7 @@ export async function handleConverseStream(
         overrides,
       ),
       effReasoning,
-      response,
+      signedResponse,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;

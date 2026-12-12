@@ -52,7 +52,7 @@
         ":message-type": "event"
       },
       "payload": "{\"bytes\":\"<base64:decodedBytes>\"}",
-      "decodedBytes": "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"\"}}"
+      "decodedBytes": "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"eyJkIjoie1wia1wiOlwiYWltb2NrLXRoaW5raW5nLXYxXCIsXCJtXCI6XCJhbnRocm9waWMuY2xhdWRlLTMtNS1zb25uZXQtMjAyNDEwMjItdjI6MFwiLFwicFwiOlwiLWtaWUZOR1B3ZVFUSkN4dGpfZ1FJY3kwWFVzQjlwWU5cIixcInJcIjpudWxsLFwidFwiOlwiWlZJZnpmWFhWdFZvNHF6QnowTjh4cUtpanpCNU96NjNcIn0iLCJzIjoiV3dibEpkSk5SLXU0SGh0Ni1xQ25EdHV6azdxLWVSd2MifQ==\"}}"
     },
     {
       "headers": {

@@ -58,6 +58,13 @@ import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing
 import type { Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
 import { applyChaosAsync } from "./chaos.js";
+import {
+  checkThinkingBlocks,
+  fixtureThinkingSignatures,
+  hasThinkingBindingBeta,
+  signThinking,
+  withInputTransformations,
+} from "./thinking-binding.js";
 import { proxyAndRecord } from "./recorder.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
@@ -1262,6 +1269,8 @@ export function prepareClaudeMisbehavior(
      * Bedrock InvokeModel shares these builders but serves no citations.
      */
     citations: boolean;
+    /** Sign the served thinking block (Messages: bound to the request; see thinking-binding.ts). */
+    sign?: (thinking: string, recorded?: string) => string;
   },
 ): PreparedClaudeMisbehavior {
   const response = plan.response;
@@ -1333,13 +1342,22 @@ export function prepareClaudeMisbehavior(
           context.logger,
           response.reasoningSignature,
         );
-  const artifacts = resolveReasoningArtifactsForModel(
+  const resolvedArtifacts = resolveReasoningArtifactsForModel(
     response.reasoningSignature,
     response.redactedThinking,
     context.request.model,
     context.strict,
     context.logger,
   );
+  const artifacts =
+    context.sign &&
+    reasoning !== undefined &&
+    (reasoning || plan.summary.fault === "reasoning-only")
+      ? {
+          ...resolvedArtifacts,
+          reasoningSignature: context.sign(reasoning, resolvedArtifacts.reasoningSignature),
+        }
+      : resolvedArtifacts;
   const content = outcome?.content ?? ("content" in response ? (response.content ?? "") : "");
   const resolvedUsage = resolveAnthropicUsage(undefined, {
     inputTokens: estimatePromptTokens(context.request.messages),
@@ -1606,6 +1624,9 @@ export async function handleMessages(
     return;
   }
 
+  // From here on, each journal entry keeps the body as the client sent it.
+  journal = journal.withEntryFields({ requestBody: claudeReq });
+
   const messagesError = !Array.isArray(claudeReq.messages)
     ? "messages must be an array"
     : claudeReq.messages.some((message) => !isJsonObject(message))
@@ -1666,6 +1687,47 @@ export async function handleMessages(
     }
     logger.warn(`THINKING: ${violationMessage} (strict off — replaying anyway)`);
     // Fall through to existing match/replay behavior.
+  }
+
+  // Signed thinking sent back: a signature aimock issued (or a recorded one), unchanged, about the
+  // same conversation (see thinking-binding.ts). In record mode the real API is the judge.
+  // Under the binding-controls beta the answer lists what was dropped (`input_transformations`).
+  const bindingBeta = hasThinkingBindingBeta(req.headers["anthropic-beta"]);
+  let inputTransformations: { type: string; path: string; reason: string }[] | undefined =
+    bindingBeta ? [] : undefined;
+  if (!defaults.record) {
+    const check = checkThinkingBlocks(claudeReq, fixtureThinkingSignatures(fixtures), bindingBeta);
+    if (check.ok && check.dropped.length > 0) {
+      inputTransformations = check.dropped.map((path) => ({
+        type: "thinking_dropped",
+        path,
+        reason: "prefix_binding_mismatch",
+      }));
+      journal = journal.withEntryFields({ requestBody: claudeReq, inputTransformations });
+    }
+    if (!check.ok) {
+      if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+        logger.error(`THINKING: ${check.message}`);
+        journal.add({
+          method: req.method ?? "POST",
+          path: req.url ?? "/v1/messages",
+          headers: flattenHeaders(req.headers),
+          body: null,
+          response: {
+            status: 400,
+            fixture: null,
+            ...strictOverrideField(defaults.strict, req.headers),
+          },
+        });
+        writeErrorResponse(
+          res,
+          400,
+          renderError("messages", "thinking", { message: check.message }).body,
+        );
+        return;
+      }
+      logger.warn(`THINKING: ${check.message} (strict off — replaying anyway)`);
+    }
   }
 
   // Mirror the converter's consumption gate: inert tools values remain tolerated.
@@ -1905,6 +1967,7 @@ export async function handleMessages(
       logger,
       strict: resolveRequestDecisions(defaults.strict, req.headers).reasoningSuppression,
       citations: true,
+      sign: (thinking, recorded) => signThinking(claudeReq, thinking, recorded),
     });
     recordMisbehaviorOutcome({ entry, summary: prepared.plan.summary, defaults, testId });
     if (!prepared.stream) {
@@ -1989,7 +2052,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -1997,6 +2060,12 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
+    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
+    // this request, so sending it back is checked as the API checks it.
+    const effReasoningSignature =
+      effReasoning !== undefined
+        ? signThinking(claudeReq, effReasoning, recordedSignature)
+        : recordedSignature;
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2019,16 +2088,19 @@ export async function handleMessages(
         journalEntry,
         fixture,
         () =>
-          buildClaudeContentWithToolCallsResponse(
-            response.content ?? "",
-            functionToolCalls,
-            completionReq.model,
-            logger,
-            effReasoning,
-            overrides,
-            effReasoningSignature,
-            effRedactedThinking,
-            response.blocks,
+          withInputTransformations(
+            buildClaudeContentWithToolCallsResponse(
+              response.content ?? "",
+              functionToolCalls,
+              completionReq.model,
+              logger,
+              effReasoning,
+              overrides,
+              effReasoningSignature,
+              effRedactedThinking,
+              response.blocks,
+            ),
+            inputTransformations,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
@@ -2045,7 +2117,14 @@ export async function handleMessages(
         effRedactedThinking,
         response.blocks,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        typedSseCodec(),
+        withInputTransformations(events, inputTransformations),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2069,7 +2148,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2077,6 +2156,12 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
+    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
+    // this request, so sending it back is checked as the API checks it.
+    const effReasoningSignature =
+      effReasoning !== undefined
+        ? signThinking(claudeReq, effReasoning, recordedSignature)
+        : recordedSignature;
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2098,13 +2183,16 @@ export async function handleMessages(
         journalEntry,
         fixture,
         () =>
-          buildClaudeTextResponse(
-            response.content,
-            completionReq.model,
-            effReasoning,
-            overrides,
-            effReasoningSignature,
-            effRedactedThinking,
+          withInputTransformations(
+            buildClaudeTextResponse(
+              response.content,
+              completionReq.model,
+              effReasoning,
+              overrides,
+              effReasoningSignature,
+              effRedactedThinking,
+            ),
+            inputTransformations,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
@@ -2118,7 +2206,14 @@ export async function handleMessages(
         effReasoningSignature,
         effRedactedThinking,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        typedSseCodec(),
+        withInputTransformations(events, inputTransformations),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2142,7 +2237,7 @@ export async function handleMessages(
       defaults.logger,
       response.reasoningSignature,
     );
-    const { reasoningSignature: effReasoningSignature, redactedThinking: effRedactedThinking } =
+    const { reasoningSignature: recordedSignature, redactedThinking: effRedactedThinking } =
       resolveReasoningArtifactsForModel(
         response.reasoningSignature,
         response.redactedThinking,
@@ -2150,6 +2245,12 @@ export async function handleMessages(
         effectiveStrict,
         defaults.logger,
       );
+    // The served thinking block's signature: issued by aimock (or the recorded one), bound to
+    // this request, so sending it back is checked as the API checks it.
+    const effReasoningSignature =
+      effReasoning !== undefined
+        ? signThinking(claudeReq, effReasoning, recordedSignature)
+        : recordedSignature;
     const journalEntry = journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -2172,14 +2273,17 @@ export async function handleMessages(
         journalEntry,
         fixture,
         () =>
-          buildClaudeToolCallResponse(
-            functionToolCalls,
-            completionReq.model,
-            logger,
-            effReasoning,
-            overrides,
-            effReasoningSignature,
-            effRedactedThinking,
+          withInputTransformations(
+            buildClaudeToolCallResponse(
+              functionToolCalls,
+              completionReq.model,
+              logger,
+              effReasoning,
+              overrides,
+              effReasoningSignature,
+              effRedactedThinking,
+            ),
+            inputTransformations,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
@@ -2194,7 +2298,14 @@ export async function handleMessages(
         effReasoningSignature,
         effRedactedThinking,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        typedSseCodec(),
+        withInputTransformations(events, inputTransformations),
+        streamTiming,
+      );
     }
     return;
   }

@@ -8,5 +8,5 @@
     "content-type": "application/json",
     "x-request-id": "req-<#0>"
   },
-  "body": "{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Let me reason about this step by step.\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"Answer after thinking.\"}],\"model\":\"anthropic.claude-3-5-sonnet-20241022-v2:0\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}"
+  "body": "{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Let me reason about this step by step.\",\"signature\":\"eyJkIjoie1wia1wiOlwiYWltb2NrLXRoaW5raW5nLXYxXCIsXCJtXCI6XCJhbnRocm9waWMuY2xhdWRlLTMtNS1zb25uZXQtMjAyNDEwMjItdjI6MFwiLFwicFwiOlwiLWtaWUZOR1B3ZVFUSkN4dGpfZ1FJY3kwWFVzQjlwWU5cIixcInJcIjpudWxsLFwidFwiOlwiWlZJZnpmWFhWdFZvNHF6QnowTjh4cUtpanpCNU96NjNcIn0iLCJzIjoiV3dibEpkSk5SLXU0SGh0Ni1xQ25EdHV6azdxLWVSd2MifQ==\"},{\"type\":\"text\",\"text\":\"Answer after thinking.\"}],\"model\":\"anthropic.claude-3-5-sonnet-20241022-v2:0\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}"
 }
