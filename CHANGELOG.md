@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.51.5] - 2026-12-12
+
+### Fixed
+
+- Responses WebSocket: every `error` event carries the HTTP status the same request gets over HTTP (a fixture's own, 404 when no fixture matched, 400 for a malformed or wrong message, 500 for a server error), as OpenAI's does, so a client that answers a socket error as HTTP would no longer reads every one as a 500
+
+### Changed
+
+- `aimock-pytest` 0.7.18 defaults to `@copilotkit/aimock` 1.51.5
+
 ## [1.51.4] - 2026-12-12
 
 ### Fixed

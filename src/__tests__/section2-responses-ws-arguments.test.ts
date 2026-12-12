@@ -99,6 +99,7 @@ describe.each(["tool-only", "combined"] as const)("%s WebSocket arguments", (pat
             /Invalid fixture tool call.*arguments.*string after normalization/,
           ),
         },
+        status: 500,
       },
     ]);
     expect(mock.getRequests()).toHaveLength(2);

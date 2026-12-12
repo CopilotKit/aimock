@@ -48,6 +48,7 @@ describe("raw fixtures over WebSocket Responses", () => {
     expect(event).toEqual({
       type: "error",
       error: { message: RAW_WS_ERROR, type: "server_error", code: RAW_MODE_UNAVAILABLE },
+      status: 500,
     });
     const entries = mock.getRequests();
     expect(entries).toHaveLength(1);

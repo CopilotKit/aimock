@@ -106,23 +106,28 @@ function isResponseCreateMessage(msg: unknown): msg is ResponseCreateMessage {
   );
 }
 
+/**
+ * An `error` event as OpenAI's Responses WebSocket sends one: every error carries the HTTP status
+ * the same request would have been answered with (`"status": 400`, `404`, `429`…), which a client
+ * reads to answer as HTTP would; the parameter at fault where there is one. Keys in the order the
+ * real API writes them: type, error, status (then stream_id).
+ */
 function buildErrorEvent(
   message: string,
-  type = "invalid_request_error",
-  code?: string,
-  /** The parameter at fault and the HTTP status, as OpenAI's WebSocket errors carry them. */
-  detail?: { param: string; status: number },
+  type: string | undefined,
+  code: string | undefined,
+  status: number,
+  param?: string,
 ): ResponsesSSEEvent {
-  // Keys in the order the real API writes them: type, error, status (then stream_id).
   return {
     type: "error",
     error: buildOpenAIError({
       message,
-      type,
+      type: type ?? "invalid_request_error",
       code,
-      ...(detail ? { param: detail.param, includeParam: true as const } : {}),
+      ...(param !== undefined ? { param, includeParam: true as const } : {}),
     }),
-    ...(detail ? { status: detail.status } : {}),
+    status,
   };
 }
 
@@ -168,7 +173,7 @@ export function handleWebSocketResponses(
         logger.error(`WebSocket responses error: ${msg}`);
         try {
           const code = isFixtureToolCallError(err) ? fixtureToolCallErrorCode(err) : undefined;
-          ws.send(JSON.stringify(buildErrorEvent(msg, "server_error", code)));
+          ws.send(JSON.stringify(buildErrorEvent(msg, "server_error", code, 500)));
         } catch (sendErr) {
           defaults.logger.debug(
             `Failed to send error to client: ${sendErr instanceof Error ? sendErr.message : "unknown"}`,
@@ -194,7 +199,7 @@ async function processMessage(
     const detail = parseErr instanceof Error ? parseErr.message : "unknown";
     ws.send(
       JSON.stringify(
-        buildErrorEvent(`Malformed JSON: ${detail}`, "invalid_request_error", "invalid_json"),
+        buildErrorEvent(`Malformed JSON: ${detail}`, "invalid_request_error", "invalid_json", 400),
       ),
     );
     return;
@@ -207,6 +212,7 @@ async function processMessage(
           'Expected message type "response.create"',
           "invalid_request_error",
           "invalid_message_type",
+          400,
         ),
       ),
     );
@@ -225,7 +231,8 @@ async function processMessage(
           "Invalid stream_id: 1 to 256 letters, digits, '_', '-' or '.'.",
           "invalid_request_error",
           "invalid_stream_id",
-          { param: "stream_id", status: 400 },
+          400,
+          "stream_id",
         ),
       ),
     );
@@ -257,7 +264,8 @@ async function processMessage(
           `Previous response with id '${previousId}' not found.`,
           "invalid_request_error",
           "previous_response_not_found",
-          { param: "previous_response_id", status: 400 },
+          400,
+          "previous_response_id",
         ),
       );
       return;
@@ -380,7 +388,8 @@ async function processMessage(
       },
     });
     evict();
-    send(buildErrorEvent("No fixture matched", "invalid_request_error", "no_fixture_match"));
+    // 404, the status the same request is answered with over HTTP (and journaled with here).
+    send(buildErrorEvent("No fixture matched", "invalid_request_error", "no_fixture_match", 404));
     return;
   }
 
@@ -427,7 +436,14 @@ async function processMessage(
       );
     }
     evict();
-    send(buildErrorEvent(misbehavior.message, "invalid_request_error", misbehavior.code));
+    send(
+      buildErrorEvent(
+        misbehavior.message,
+        "invalid_request_error",
+        misbehavior.code,
+        misbehavior.status,
+      ),
+    );
     return;
   }
   const latency = fixture.latency ?? defaults.latency;
@@ -499,7 +515,7 @@ async function processMessage(
     recordOutcome(entry);
     defaults.logger.error(`WebSocket responses error: ${RAW_MODE_UNAVAILABLE}: ${message}`);
     evict();
-    send(buildErrorEvent(message, "server_error", RAW_MODE_UNAVAILABLE));
+    send(buildErrorEvent(message, "server_error", RAW_MODE_UNAVAILABLE, 500));
     return;
   }
 
@@ -515,7 +531,7 @@ async function processMessage(
     });
     recordOutcome(entry);
     evict();
-    send(buildErrorEvent(response.error.message, response.error.type, response.error.code));
+    send(buildErrorEvent(response.error.message, response.error.type, response.error.code, status));
     return;
   }
 
@@ -681,7 +697,14 @@ async function processMessage(
   });
   recordOutcome(entry);
   evict();
-  send(buildErrorEvent("Fixture response did not match any known type", "server_error"));
+  send(
+    buildErrorEvent(
+      "Fixture response did not match any known type",
+      "server_error",
+      undefined,
+      500,
+    ),
+  );
 }
 
 /**
