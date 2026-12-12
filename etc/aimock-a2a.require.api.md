@@ -418,6 +418,7 @@ type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -1229,6 +1230,7 @@ interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)
