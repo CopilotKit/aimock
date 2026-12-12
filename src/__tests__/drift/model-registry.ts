@@ -835,6 +835,12 @@ export const deprecatedFamilies: Record<Provider, Set<string>> = {
     "o1-pro", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
     "o3-mini", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
     "o4-mini", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5-mini", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5-nano", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
+    "gpt-5-pro", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
+    "o3", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "o3-pro", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
   ]),
   anthropic: familySet("anthropic", [
     // drift-sync appends recorded deprecations here.
