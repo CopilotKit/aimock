@@ -102,6 +102,38 @@ function journalUnwritable(
   return false;
 }
 
+/** The longest a dropped stream waits for its sent frames to leave (a client not reading). */
+const FLUSH_BEFORE_DROP_MS = 1000;
+
+/**
+ * Let the frames a fixture interruption (`truncateAfterChunks`,
+ * `disconnectAfterMs`) let through reach the client before the connection
+ * drops, as they do when a real provider's connection drops part way. Node
+ * corks the socket on a response's write and uncorks it on the next tick, so a
+ * destroy in the same tick as the last write discarded every frame of that
+ * tick: a `truncateAfterChunks: 2` reply with no latency reached the client as
+ * no response at all ("Server disconnected without sending a response"), and a
+ * client's carry-on after the words it had heard could not be tested.
+ */
+async function flushBeforeDrop(res: http.ServerResponse): Promise<void> {
+  if (res.destroyed || res.writableEnded) return;
+  // The uncork the write scheduled runs first.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const socket = res.socket;
+  if (!socket || socket.destroyed || socket.writableLength === 0) return;
+  await new Promise<void>((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      socket.off("drain", done);
+      socket.off("close", done);
+      resolve();
+    };
+    const timer = setTimeout(done, FLUSH_BEFORE_DROP_MS);
+    socket.once("drain", done);
+    socket.once("close", done);
+  });
+}
+
 /**
  * Deliver one streamed reply and journal how it ended. Builds the HTTP
  * lifecycle (client close + fixture interruption) and runs the frame loop on
@@ -157,6 +189,8 @@ export async function deliverStream<F>(
     if (!completed) {
       // Read before the destroy below, which makes any response look torn down.
       const answeredElsewhere = (headSentBefore || res.writableEnded) && !tornDown(res, lifecycle);
+      // A fixture's own interruption drops the connection after what it let through.
+      if (lifecycle.cause() === "fixture") await flushBeforeDrop(res);
       if (!res.writableEnded) res.destroy();
       if (answeredElsewhere) journalAnsweredElsewhere(entry, res);
       else journalTeardown(entry, res, lifecycle);
