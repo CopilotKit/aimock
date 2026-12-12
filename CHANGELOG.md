@@ -6,6 +6,16 @@
 
 - Record and replay keep OpenAI's cached and reasoning token breakdowns as sent: Responses `input_tokens_details` / `output_tokens_details` (streamed turns now record usage at all) and Chat Completions `prompt_tokens_details` / `completion_tokens_details`; a hand-written fixture with them now loads
 
+## [1.51.1] - 2026-12-12
+
+### Fixed
+
+- Responses WebSocket continues from `previous_response_id` with only the new items, per connection and lane (`stream_id`), matching fixtures against the whole conversation; an id the connection doesn't hold is `previous_response_not_found` (400), as on OpenAI's WebSocket mode
+
+### Changed
+
+- `aimock-pytest` 0.7.14 defaults to `@copilotkit/aimock` 1.51.1
+
 ## [1.51.0] - 2026-12-11
 
 ### Added
