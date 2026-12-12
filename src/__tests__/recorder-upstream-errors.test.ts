@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import * as http from "node:http";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -430,6 +430,51 @@ describe("recorder: a request repeated after an error goes to the provider again
       expect(wire.textOf(JSON.parse(answers[3].body))).toBe("Hello after the retry");
     });
   }
+});
+
+describe("recorder: answers recorded in the same millisecond replay in recorded order", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("an error, a second error and the retry's success saved at one instant load in that order", async () => {
+    const wire = WIRES.find((w) => w.name === "Gemini generateContent")!;
+    const provider = await fakeProvider([
+      { status: 429, body: wire.error(429) },
+      { status: 500, body: wire.error(500) },
+      { status: 200, body: wire.success },
+    ]);
+    const { mock, fixturePath } = await recorderFor(wire.provider, provider.url);
+    const request = wire.request("three answers in one millisecond");
+
+    // A fast machine records all three answers within one millisecond; the
+    // clock is held still so every save happens at the same instant.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-02T03:04:05.006Z") });
+    const statuses = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await send(mock.url, wire.path, request, wire.headers)).status);
+    }
+    vi.useRealTimers();
+    expect(statuses).toEqual([429, 500, 200]);
+
+    // The saved files sort in the order the answers were recorded.
+    const files = fs.readdirSync(fixturePath).filter((f) => f.endsWith(".json"));
+    expect(files).toHaveLength(3);
+    const savedStatuses = files.sort().map((file) => {
+      const saved = JSON.parse(fs.readFileSync(path.join(fixturePath, file), "utf8")) as {
+        fixtures: { response: { raw?: { status: number } } }[];
+      };
+      return saved.fixtures[0].response.raw?.status ?? 200;
+    });
+    expect(savedStatuses).toEqual([429, 500, 200]);
+
+    const replay = await replayFrom(fixturePath);
+    const answers = [];
+    for (let i = 0; i < 4; i++) {
+      answers.push((await send(replay.url, wire.path, request, wire.headers)).status);
+    }
+    expect(answers).toEqual([429, 500, 200, 200]);
+  });
 });
 
 describe("recorder: a provider's success status is relayed as sent", () => {

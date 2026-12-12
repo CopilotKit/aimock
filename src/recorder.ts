@@ -380,6 +380,21 @@ export function pickContentType(contentType: string | string[] | undefined): str
   return contentType ?? "";
 }
 
+let lastRecordingFileMs = 0;
+
+/**
+ * The timestamp part of a recorded fixture's file name. Each call in this
+ * process is at least one millisecond after the previous one, so the files
+ * sort (and load, see `loadFixturesFromDir`) in the order they were recorded.
+ * Two answers recorded in the same millisecond (a provider's error and the
+ * retry's success) would otherwise sort by their random suffix, and replay
+ * could serve the success before the error that came first.
+ */
+export function recordingFileTimestamp(): string {
+  lastRecordingFileMs = Math.max(Date.now(), lastRecordingFileMs + 1);
+  return new Date(lastRecordingFileMs).toISOString().replace(/[:.]/g, "-");
+}
+
 /**
  * Write a built fixture to disk (snapshot vs. timestamp file layout) and, when
  * the match is non-empty, register it in the in-memory cache so subsequent
@@ -432,7 +447,7 @@ export function persistFixture(opts: {
       // Slug resolved to empty (e.g. testId was all punctuation) — fall back
       // to timestamp-based recording so we still capture the fixture.
       isSnapshotMode = false;
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const timestamp = recordingFileTimestamp();
       filepath = path.join(
         fixturePath,
         `${fileKey}-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`,
@@ -442,7 +457,7 @@ export function persistFixture(opts: {
       mergeExisting = true;
     }
   } else {
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const timestamp = recordingFileTimestamp();
     const timestampFile = `${fileKey}-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`;
     // The context becomes a directory segment, but it originates from the
     // attacker-controllable `X-AIMock-Context` header — slugify it (mirroring

@@ -17,7 +17,12 @@ import {
 } from "./agui-handler.js";
 import type { Logger } from "./logger.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
-import { buildForwardHeaders, removeForwardHeader, setForwardHeaderDefault } from "./recorder.js";
+import {
+  buildForwardHeaders,
+  recordingFileTimestamp,
+  removeForwardHeader,
+  setForwardHeaderDefault,
+} from "./recorder.js";
 
 /**
  * Sentinel `match.message` value written to disk when the request had no
@@ -470,7 +475,7 @@ function writeAGUIFixtureFile(
   serializableFixture: AGUIFixture,
 ): void {
   const fixturePath = config.fixturePath ?? "./fixtures/agui-recorded";
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const timestamp = recordingFileTimestamp();
   const filename = `agui-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`;
   const filepath = path.join(fixturePath, filename);
   try {

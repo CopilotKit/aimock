@@ -35,6 +35,7 @@ import { resolveRequestDecisions } from "./response/policy.js";
 import {
   buildForwardHeaders,
   persistServiceFakes,
+  recordingFileTimestamp,
   removeForwardHeader,
   sanitizeHeaderValue,
 } from "./recorder.js";
@@ -1146,7 +1147,7 @@ export class McpRecorder {
           ? slugifyContext(identity.context)
           : "";
     if (slug) return path.join(this.fixturePath, slug, "mcp.json");
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const timestamp = recordingFileTimestamp();
     return path.join(this.fixturePath, `mcp-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`);
   }
 

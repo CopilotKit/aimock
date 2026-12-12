@@ -1892,7 +1892,8 @@ async function withRuntimeServer(
   fixtures: Fixture[],
   run: (instance: { url: string; mock: LLMock }) => Promise<void>,
 ) {
-  const mock = new LLMock({ port: 0, logLevel: "silent" });
+  // replaySpeed 1: the K4 cells measure the recorded pace, which replays only when set.
+  const mock = new LLMock({ port: 0, logLevel: "silent", replaySpeed: 1 });
   for (const fixture of fixtures) mock.addFixture(fixture);
   const url = await mock.start();
   try {

@@ -12,7 +12,9 @@ export async function withFaultFixture(
 ) {
   const dir = await mkdtemp(join(tmpdir(), "aimock-misbehavior-"));
   const file = join(dir, "fixture.json");
-  const mock = new LLMock({ port: 0, logLevel: "silent" });
+  // replaySpeed 1: a test that gives the fixture recordedTimings measures the
+  // recorded pace, which replays only when replaySpeed is set.
+  const mock = new LLMock({ port: 0, logLevel: "silent", replaySpeed: 1 });
   let started = false;
   try {
     await writeFile(

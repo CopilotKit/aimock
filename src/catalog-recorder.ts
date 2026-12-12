@@ -105,6 +105,9 @@ export async function handleCatalogRecordReplay(
     fixtures,
     defaults,
   });
+  // A client that left while the provider was answering got nothing, so it
+  // gets no journal entry either (as on every other route).
+  if (status === undefined) return true;
   journal.add({
     method: "GET",
     path: journalPath,
@@ -120,7 +123,14 @@ export async function handleCatalogRecordReplay(
   return true;
 }
 
-function proxyError(res: http.ServerResponse, status: number, message: string): number {
+/** The client closed its connection before any answer was written to it. */
+function clientGone(res: http.ServerResponse): boolean {
+  return !res.headersSent && (res.destroyed || res.writableEnded);
+}
+
+/** Answer with aimock's own 502 (or the given status); undefined when the client is gone. */
+function proxyError(res: http.ServerResponse, status: number, message: string): number | undefined {
+  if (clientGone(res)) return undefined;
   if (!res.headersSent) {
     writeErrorResponse(
       res,
@@ -159,7 +169,7 @@ async function forwardAndRecord(
     fixtures: Fixture[];
     defaults: HandlerDefaults;
   },
-): Promise<number> {
+): Promise<number | undefined> {
   const { provider, key, context, upstreamBase, parsed, testId, fixtures, defaults } = opts;
   const record = defaults.record!;
   const logger = defaults.logger;
@@ -285,7 +295,7 @@ async function forwardAndRecord(
     }
   }
 
-  if (res.destroyed || res.writableEnded) return status;
+  if (clientGone(res)) return undefined;
   res.writeHead(status, relayHeaders);
   res.end(body);
   return status;

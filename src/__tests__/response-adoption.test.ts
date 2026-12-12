@@ -327,6 +327,10 @@ function nonObjectErrorClass(
     return "typed persistence outcome";
   if (path === "src/config-loader.ts" && scope === "parsePolicyFlags" && keys === "error,ok")
     return "CLI validation result";
+  if (path === "src/config-loader.ts" && scope === "startFromConfig" && keys === "error")
+    return "AG-UI recorded error fixture data";
+  if (path === "src/tool-tape.ts" && scope === "wrapToolWithTape" && keys === "error,input,tool")
+    return "tool tape entry data";
   if (
     path === "src/files.ts" &&
     [
@@ -576,7 +580,13 @@ describe("A8 common-envelope inventory", () => {
             (literal(fields.get("type")) === "object" ||
               ([...fields.keys()].join(",") === "$ref" &&
                 literal(fields.get("$ref"))?.startsWith("#/$defs/"))));
-        if (!schema)
+        // A recorded AG-UI agent error is fixture data (the agent's own status,
+        // body and content type), replayed as sent, not an error envelope.
+        const recordedAgentError =
+          relativeSource(node) === "src/agui-recorder.ts" &&
+          adoptionScope(node) === "recordAGUIError" &&
+          [...fields.keys()].sort().join(",") === "body,contentType,status";
+        if (!schema && !recordedAgentError)
           unclassified.push(
             `${relativeSource(node)}#${adoptionScope(node)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
           );
