@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import { knownSignatures } from "./recorded-signatures.js";
 import {
   parsePolicy,
   resolvePolicy,
@@ -169,7 +170,6 @@ import {
   checkChatMessages,
   checksThoughtSignatures,
   fixtureFirstCallSignature,
-  fixtureThoughtSignatures,
   googleChatChunks,
   stampChatCompletion,
 } from "./gemini-thought-signatures.js";
@@ -1938,7 +1938,7 @@ async function handleCompletions(
   // serve their own wires. In record mode the real API is the judge.
   const googleChat = providerKey === "openai" && checksThoughtSignatures(body.model);
   if (googleChat && !defaults.record) {
-    const refusal = checkChatMessages(body.messages, fixtureThoughtSignatures(fixtures));
+    const refusal = checkChatMessages(body.messages, knownSignatures(fixtures));
     if (refusal) {
       if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
         defaults.logger.error(`THOUGHT SIGNATURE: ${refusal.message}`);

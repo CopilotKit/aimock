@@ -7,6 +7,7 @@
  */
 
 import type * as http from "node:http";
+import { type KnownSignatures, knownSignatures } from "./recorded-signatures.js";
 import { randomBytes } from "node:crypto";
 import type {
   ChatCompletionRequest,
@@ -893,9 +894,7 @@ export function requestIncludesEncryptedReasoning(req: ResponsesRequest): boolea
  * agent-framework-openai >= 1.11.0 hard-fails a reasoning + multi-tool chain on
  * the follow-up request. See microsoft/agent-framework#7233.
  *
- * aimock skips inbound reasoning items entirely, so it cannot reproduce
- * OpenAI's `invalid_encrypted_content` rejection of a mismatched blob/id — a
- * known replay-only limitation.
+ * A reasoning item sent back is checked by `refuseSentReasoning`.
  */
 function syntheticEncryptedReasoning(reasoningId: string): string {
   return Buffer.from(`${ENCRYPTED_REASONING_MARK}${reasoningId}`).toString("base64");
@@ -906,12 +905,15 @@ const ENCRYPTED_REASONING_MARK = "aimock-encrypted-reasoning:";
 /**
  * The refusal OpenAI gives a reasoning item sent back that it cannot use, or null. A stateless
  * request (`store: false`) keeps nothing between requests, so an item without its encrypted
- * content is unknown: 404, "Item with id ... not found". Encrypted content aimock never issued
- * does not decrypt: 400 `invalid_encrypted_content` (the messages OpenAI gives; see
+ * content is unknown: 404, "Item with id ... not found". Encrypted content that is neither
+ * aimock's own nor a recorded real blob `known` vouches for (one a loaded fixture carries, raw
+ * fixtures included, or one aimock served: recorded-signatures.ts) does not decrypt: 400
+ * `invalid_encrypted_content` (the messages OpenAI gives; see
  * https://docs.litellm.ai/blog/responses-api-encrypted-content-incident, read 2026-12-11).
  */
 function refuseSentReasoning(
   req: ResponsesRequest,
+  known: KnownSignatures,
 ): { status: number; message: string; param: string | null; code: string | null } | null {
   if (!Array.isArray(req.input)) return null;
   for (const item of req.input as unknown[]) {
@@ -920,7 +922,7 @@ function refuseSentReasoning(
     const encrypted = item.encrypted_content;
     if (typeof encrypted === "string" && encrypted.length > 0) {
       const decoded = Buffer.from(encrypted, "base64").toString("utf8");
-      if (!decoded.startsWith(ENCRYPTED_REASONING_MARK)) {
+      if (!decoded.startsWith(ENCRYPTED_REASONING_MARK) && !known.has(encrypted)) {
         return {
           status: 400,
           message: `The encrypted content for item ${id} could not be verified. Reason: Encrypted content could not be decrypted or parsed.`,
@@ -2141,8 +2143,10 @@ export async function handleResponses(
 
   // Reasoning items sent back, checked as OpenAI checks them (strict; in record mode the real API
   // is the judge): a stateless request must carry each item's encrypted content, and that content
-  // must be what aimock issued.
-  const reasoningRefusal = defaults.record ? null : refuseSentReasoning(responsesReq);
+  // must be what aimock issued or a recorded blob it can vouch for.
+  const reasoningRefusal = defaults.record
+    ? null
+    : refuseSentReasoning(responsesReq, knownSignatures(fixtures));
   if (reasoningRefusal) {
     if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
       defaults.logger.error(`REASONING: ${reasoningRefusal.message}`);

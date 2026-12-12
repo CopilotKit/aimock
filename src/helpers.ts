@@ -3,6 +3,7 @@ import {
   render as renderOpenAIUsage,
 } from "./response/usage/codecs/openai.js";
 import type { MisbehaviorPlan, ServedMisbehaviorToolCall } from "./misbehavior.js";
+import { noteServedSignatures } from "./recorded-signatures.js";
 import type { LiveFixtureResponse } from "./live-types.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
@@ -1325,10 +1326,13 @@ export async function resolveResponse(
   fixture: Fixture,
   request: ChatCompletionRequest,
 ): Promise<FixtureResponse> {
-  const served = (response: FixtureResponse): FixtureResponse =>
-    sanitizeFixtureResponse(
+  const served = (response: FixtureResponse): FixtureResponse => {
+    // A recorded provider signature this reply carries is honoured when the client sends it back.
+    noteServedSignatures(response);
+    return sanitizeFixtureResponse(
       extendedResponsesToolsRequests.has(request) ? response : withoutResponsesToolKeys(response),
     );
+  };
   if (typeof fixture.response === "function") {
     let normalized: FixtureResponse;
     try {

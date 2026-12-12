@@ -22,11 +22,12 @@
  * `extra_content.google.thought_signature`.
  *
  * A signature aimock issues names the call it was issued for (its function), so one moved onto
- * another function's call is refused as corrupted. A signature a loaded fixture carries (a recorded
- * real one, `thoughtSignature` on a tool call) is accepted as authentic.
+ * another function's call is refused as corrupted. A recorded real one is accepted when a loaded
+ * fixture carries it or aimock served it (recorded-signatures.ts).
  */
 
 import { createHmac, randomUUID } from "node:crypto";
+import { type KnownSignatures, noteServedSignature } from "./recorded-signatures.js";
 
 /** Google's documented values for a call whose signature is not available. */
 export const GEMINI_PLACEHOLDER_SIGNATURES: readonly string[] = [
@@ -82,43 +83,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Recorded thought signatures the loaded fixtures carry: authentic by construction. */
-export function fixtureThoughtSignatures(fixtures: readonly { response: unknown }[]): Set<string> {
-  const known = new Set<string>();
-  const add = (call: unknown) => {
-    if (isObject(call) && typeof call.thoughtSignature === "string" && call.thoughtSignature) {
-      known.add(call.thoughtSignature);
-    }
-  };
-  for (const fixture of fixtures) {
-    const response = fixture.response;
-    if (!isObject(response)) continue;
-    if (Array.isArray(response.toolCalls)) response.toolCalls.forEach(add);
-    if (Array.isArray(response.blocks)) response.blocks.forEach(add);
-  }
-  return known;
-}
-
-/**
- * Recorded signatures aimock served, so one a response factory returned (which no loaded fixture
- * carries) is accepted when it comes back, as a static fixture's is. Bounded.
- */
-const servedRecorded = new Set<string>();
-const SERVED_CAP = 20_000;
-
-/** The recorded `signature` aimock is serving, remembered as authentic. */
-function rememberServed(signature: string | undefined): string | undefined {
-  if (signature) {
-    servedRecorded.delete(signature);
-    servedRecorded.add(signature);
-    if (servedRecorded.size > SERVED_CAP) {
-      const oldest = servedRecorded.values().next().value;
-      if (oldest !== undefined) servedRecorded.delete(oldest);
-    }
-  }
-  return signature;
-}
-
 /** The signature a fixture sets on the first call it serves, if any. */
 export function fixtureFirstCallSignature(response: unknown): string | undefined {
   if (!isObject(response)) return undefined;
@@ -161,17 +125,13 @@ function checkCall(
   signature: unknown,
   name: string,
   position: number,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService,
 ): ThoughtSignatureRefusal | undefined {
   if (typeof signature !== "string" || signature === "") {
     return { message: missingMessage(service, name, position) };
   }
-  if (
-    GEMINI_PLACEHOLDER_SIGNATURES.includes(signature) ||
-    known.has(signature) ||
-    servedRecorded.has(signature)
-  ) {
+  if (GEMINI_PLACEHOLDER_SIGNATURES.includes(signature) || known.has(signature)) {
     return undefined;
   }
   return issuedFor(signature) === name ? undefined : { message: corruptedMessage(service) };
@@ -209,7 +169,7 @@ function startsTurn(content: unknown): boolean {
 /** Check a native request's `contents` as Gemini 3 does. */
 export function checkGeminiContents(
   contents: unknown,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService,
 ): ThoughtSignatureRefusal | undefined {
   if (!Array.isArray(contents)) return undefined;
@@ -248,7 +208,7 @@ export function stampGeminiParts<T>(served: T, recorded: string | undefined): T 
         const call = callOf(part);
         if (call && isObject(part)) {
           part.thoughtSignature =
-            rememberServed(recorded) ?? issueThoughtSignature(String(call.name ?? ""));
+            noteServedSignature(recorded) ?? issueThoughtSignature(String(call.name ?? ""));
           return served;
         }
       }
@@ -297,7 +257,7 @@ function chatSignature(call: Record<string, unknown>): unknown {
 /** Check a Chat Completions request's `messages` as Google's OpenAI-compatible endpoint does. */
 export function checkChatMessages(
   messages: unknown,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService = "gemini",
 ): ThoughtSignatureRefusal | undefined {
   if (!Array.isArray(messages)) return undefined;
@@ -352,7 +312,8 @@ export function stampChatCompletion<T>(completion: T, recorded: string | undefin
     const fn = isObject(first.function) ? first.function : {};
     first.extra_content = {
       google: {
-        thought_signature: rememberServed(recorded) ?? issueThoughtSignature(String(fn.name ?? "")),
+        thought_signature:
+          noteServedSignature(recorded) ?? issueThoughtSignature(String(fn.name ?? "")),
       },
     };
   }

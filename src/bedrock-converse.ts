@@ -8,6 +8,7 @@
  */
 
 import type * as http from "node:http";
+import { knownSignatures } from "./recorded-signatures.js";
 import type {
   ChatCompletionRequest,
   ChatMessage,
@@ -62,12 +63,7 @@ import { reasoningArtifactsOf } from "./bedrock-reasoning.js";
 import { refuseBedrockSampling } from "./bedrock.js";
 import { converseSamplingParams } from "./sampling-params.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
-import {
-  checkThinkingBlocks,
-  fixtureThinkingSignatures,
-  hasThinkingBindingBeta,
-  signThinking,
-} from "./thinking-binding.js";
+import { checkThinkingBlocks, hasThinkingBindingBeta, signThinking } from "./thinking-binding.js";
 
 // ─── Converse request types ─────────────────────────────────────────────────
 
@@ -183,7 +179,7 @@ function refuseUnboundReasoning(
   const betas = claudeReq.anthropic_beta;
   const check = checkThinkingBlocks(
     claudeReq,
-    fixtureThinkingSignatures(fixtures),
+    knownSignatures(fixtures),
     hasThinkingBindingBeta(Array.isArray(betas) ? betas.map(String) : undefined),
   );
   if (check.ok) return false;

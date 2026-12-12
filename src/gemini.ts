@@ -6,6 +6,7 @@
  * Gemini GenerateContent streaming (or non-streaming) format.
  */
 import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { knownSignatures } from "./recorded-signatures.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -67,7 +68,6 @@ import {
   checkGeminiContents,
   checksThoughtSignatures,
   fixtureFirstCallSignature,
-  fixtureThoughtSignatures,
   stampGeminiParts,
 } from "./gemini-thought-signatures.js";
 
@@ -1339,7 +1339,7 @@ export async function handleGemini(
   if (signsCalls && !defaults.record) {
     const refusal = checkGeminiContents(
       geminiReq.contents,
-      fixtureThoughtSignatures(fixtures),
+      knownSignatures(fixtures),
       providerKey === "vertexai" ? "vertex" : "gemini",
     );
     if (refusal) {

@@ -7,6 +7,7 @@
  */
 
 import type * as http from "node:http";
+import { knownSignatures } from "./recorded-signatures.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
@@ -70,7 +71,6 @@ import type { Logger } from "./logger.js";
 import { applyChaosAsync } from "./chaos.js";
 import {
   checkThinkingBlocks,
-  fixtureThinkingSignatures,
   hasThinkingBindingBeta,
   signThinking,
   signThinkingBlocks,
@@ -1828,7 +1828,7 @@ export async function handleMessages(
   let inputTransformations: { type: string; path: string; reason: string }[] | undefined =
     bindingBeta ? [] : undefined;
   if (!defaults.record) {
-    const check = checkThinkingBlocks(claudeReq, fixtureThinkingSignatures(fixtures), bindingBeta);
+    const check = checkThinkingBlocks(claudeReq, knownSignatures(fixtures), bindingBeta);
     if (check.ok && check.dropped.length > 0) {
       inputTransformations = check.dropped.map((path) => ({
         type: "thinking_dropped",

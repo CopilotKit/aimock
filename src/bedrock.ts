@@ -18,6 +18,7 @@
  */
 
 import type * as http from "node:http";
+import { knownSignatures } from "./recorded-signatures.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
@@ -72,12 +73,7 @@ import {
   withInvokeReasoningArtifacts,
   withInvokeReasoningArtifactsBody,
 } from "./bedrock-reasoning.js";
-import {
-  checkThinkingBlocks,
-  fixtureThinkingSignatures,
-  hasThinkingBindingBeta,
-  signThinking,
-} from "./thinking-binding.js";
+import { checkThinkingBlocks, hasThinkingBindingBeta, signThinking } from "./thinking-binding.js";
 import { mapAnthropicFinish } from "./response/finish.js";
 import { samplingParamsViolation } from "./sampling-params.js";
 import {
@@ -421,7 +417,7 @@ function refuseUnboundThinking(
   const betas = (claudeReq as { anthropic_beta?: unknown }).anthropic_beta;
   const check = checkThinkingBlocks(
     claudeReq,
-    fixtureThinkingSignatures(fixtures),
+    knownSignatures(fixtures),
     hasThinkingBindingBeta(Array.isArray(betas) ? betas.map(String) : undefined),
   );
   if (check.ok) return false;

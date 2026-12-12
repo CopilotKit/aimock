@@ -19,10 +19,12 @@
  *    side, the one a client has to handle.)
  *
  * A recorded real signature is honoured: one aimock served from a fixture is bound to the request
- * it was served for; one that only appears in a loaded fixture is accepted as authentic.
+ * it was served for; one aimock can otherwise vouch for (a loaded fixture carries it, raw fixtures
+ * included, or aimock served it: recorded-signatures.ts) is accepted as authentic.
  */
 
 import { createHash, createHmac } from "node:crypto";
+import type { KnownSignatures } from "./recorded-signatures.js";
 
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
@@ -238,10 +240,10 @@ function bindingBehavior(req: Request): unknown {
 }
 
 /**
- * Check every thinking block `req` sends back. `known` holds signatures that loaded fixtures
- * carry (recorded real ones). `hasBeta` says whether the binding-controls beta header came.
+ * Check every thinking block `req` sends back. `known` vouches for recorded real signatures
+ * (recorded-signatures.ts). `hasBeta` says whether the binding-controls beta header came.
  */
-function checkThinking(req: Request, known: Set<string>, hasBeta: boolean): ThinkingCheck {
+function checkThinking(req: Request, known: KnownSignatures, hasBeta: boolean): ThinkingCheck {
   const messages = messagesOf(req);
   if (!messages.some((m) => blocksOf(m).some((b) => isObject(b) && b.type === "thinking"))) {
     return { ok: true, dropped: [] };
@@ -298,7 +300,7 @@ class Refusal extends Error {}
 /** `checkThinking`, with a refused signature as a result rather than a throw. */
 export function checkThinkingBlocks(
   req: Request,
-  known: Set<string>,
+  known: KnownSignatures,
   hasBeta: boolean,
 ): ThinkingCheck {
   try {
@@ -307,23 +309,6 @@ export function checkThinkingBlocks(
     if (err instanceof Refusal) return { ok: false, message: err.message };
     throw err;
   }
-}
-
-/** Recorded real thinking signatures the loaded fixtures carry: authentic by construction. */
-export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): Set<string> {
-  const known = new Set<string>();
-  for (const fixture of fixtures) {
-    const response = fixture.response;
-    if (isObject(response) && typeof response.reasoningSignature === "string") {
-      known.add(response.reasoningSignature);
-    }
-    if (isObject(response) && Array.isArray(response.thinkingBlocks)) {
-      for (const block of response.thinkingBlocks as unknown[]) {
-        if (isObject(block) && typeof block.signature === "string") known.add(block.signature);
-      }
-    }
-  }
-  return known;
 }
 
 /**

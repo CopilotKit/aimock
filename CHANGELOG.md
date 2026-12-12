@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.57.4] - 2026-12-12
+
+### Fixed
+
+- A recording replays with its provider signatures. A real signature a provider signed its reasoning with (an Anthropic or Bedrock `thinking` block's `signature`, a Gemini function call's `thoughtSignature` or `extra_content.google.thought_signature`, an OpenAI Responses reasoning item's `encrypted_content`) is honoured when the client sends it back, wherever the fixture keeps it: structured fields, a raw fixture's `events` or `json`, or a response factory's reply. Before, only some structured fields counted, so a raw recording's next request was refused ("Invalid `signature` in `thinking` block", "Corrupted thought signature.") and recorded `encrypted_content` was always refused ("could not be verified"). One check now serves every wire: a signature is accepted when aimock issued it, a loaded fixture carries it, or aimock served it. Anything else is still refused, as the provider refuses it
+
+### Changed
+
+- `aimock-pytest` 0.7.35 defaults to `@copilotkit/aimock` 1.57.4
+
 ## [1.57.3] - 2026-12-12
 
 ### Changed
