@@ -903,6 +903,7 @@ interface ContentWithToolCallsResponse extends ResponseOverrides {
         signature?: string;
     }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1903,6 +1904,7 @@ interface ToolCallResponse extends ResponseOverrides {
     }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1918,6 +1920,14 @@ interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
 }
 
 // @public (undocumented)

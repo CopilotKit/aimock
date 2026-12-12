@@ -405,10 +405,17 @@
             </tr>
             <tr>
               <td>Tool Call</td>
-              <td>toolCalls[], finishReason?</td>
+              <td>toolCalls[], finishReason?, toolSearches?</td>
               <td>
                 Function call(s)
                 <code>{ "name", "arguments", "id"?, "namespace"?, "thoughtSignature"? }</code>.
+                <code>toolSearches</code> (Anthropic Messages only, here and on Content + Tool
+                Calls) replays the API's server-side tool search: each
+                <code>{ "query", "found": [tool names], "id"?, "limit"? }</code> is served as a
+                <code>server_tool_use</code> block calling the request's
+                <code>tool_search_tool_bm25_*</code> or <code>tool_search_tool_regex_*</code> tool
+                and the <code>tool_search_tool_result</code> naming what it found, after the opening
+                text and before the tool calls. Other wires ignore it with a warning.
                 <code>namespace</code> is emitted on the OpenAI Responses API only, with
                 <code>responsesTools: "extended"</code>. <code>thoughtSignature</code> is served on
                 the first call for Gemini 3 and later (see
@@ -422,7 +429,7 @@
             </tr>
             <tr>
               <td>Content + Tool Calls</td>
-              <td>content, toolCalls[], blocks?, reasoning?, finishReason?</td>
+              <td>content, toolCalls[], blocks?, reasoning?, finishReason?, toolSearches?</td>
               <td>
                 Text and tool calls in a single response. Add an optional
                 <code>blocks</code> array to control stream order (e.g. tool-first) &mdash; see

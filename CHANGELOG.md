@@ -1,5 +1,19 @@
 # @copilotkit/aimock
 
+## [1.56.0] - 2026-12-12
+
+### Added
+
+- `toolSearches` replays Anthropic's server-side tool search on the Messages API: each `{ query, found, id?, limit? }` is served as a `server_tool_use` block calling the request's search tool (`query` for `tool_search_tool_bm25_*`, `pattern` for `tool_search_tool_regex_*`) and the `tool_search_tool_result` naming the tools it found, after the turn's opening text block and before its tool calls, streamed as the API streams them (the search's input in `input_json_delta`s, the result whole). A request without a tool search tool gets no search blocks, with a warning; every other wire ignores the field with a warning. Recording keeps a real search as `toolSearches`, streamed and not, so it replays
+
+### Fixed
+
+- Under strict mode a `tool_result` answering a server tool's `srvtoolu_...` id (tool search, web search, code execution) is refused with the API's 400; strict off warns and replays. A recorded stream's `server_tool_use` input no longer counts as dropped chunks
+
+### Changed
+
+- `aimock-pytest` 0.7.30 defaults to `@copilotkit/aimock` 1.56.0
+
 ## [1.55.0] - 2026-12-12
 
 ### Added
