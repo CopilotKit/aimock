@@ -6,6 +6,31 @@
 
 - Responses API: a Grok model's reasoning items carry xAI's `status` (`in_progress`, then `completed`), which `@ai-sdk/xai` requires; OpenAI's stay without one
 
+### Changed
+
+- `aimock-pytest` 0.7.16 defaults to `@copilotkit/aimock` 1.51.3
+
+## [1.51.2] - 2026-12-12
+
+### Fixed
+
+- Bedrock ConverseStream recording saves the real answer: Bedrock names each event in `:event-type` and sends a bare payload, which recorded as empty content
+- Bedrock Converse records and replays a reasoning `signature` and `redactedContent` blocks (xAI Grok), streamed and not
+
+### Changed
+
+- `aimock-pytest` 0.7.15 defaults to `@copilotkit/aimock` 1.51.2
+
+## [1.51.1] - 2026-12-12
+
+### Fixed
+
+- Responses WebSocket continues from `previous_response_id` with only the new items, per connection and lane (`stream_id`), matching fixtures against the whole conversation; an id the connection doesn't hold is `previous_response_not_found` (400), as on OpenAI's WebSocket mode
+
+### Changed
+
+- `aimock-pytest` 0.7.14 defaults to `@copilotkit/aimock` 1.51.1
+
 ## [1.51.0] - 2026-12-11
 
 ### Added
