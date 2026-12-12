@@ -115,6 +115,18 @@ function matchesAny(id: string, families: readonly string[]): boolean {
  * channel. Absence of a model id, or an unrecognised id, defaults to `true`
  * (assume capable) — see the policy note above.
  */
+/**
+ * Whether `model` is one of xAI's Grok models, which xAI serves on the same
+ * OpenAI-compatible paths (`/v1/responses`, `/v1/chat/completions`) as OpenAI,
+ * so only the model id tells the two apart. A Grok model behind a router
+ * (`x-ai/grok-…`) is answered in the router's shape, not xAI's.
+ */
+export function isXaiModel(model: string | undefined): boolean {
+  if (!model) return false;
+  const normalized = normalizeModelName(model)?.toLowerCase() ?? "";
+  return stripProviderPrefix(normalized).startsWith("grok-");
+}
+
 export function isReasoningModel(model: string | undefined): boolean {
   if (!model) return true;
 

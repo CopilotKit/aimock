@@ -2081,6 +2081,23 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
           throw new TypeError(`Invalid Invoke PayloadPart: ${message}`);
         }
       }
+      // Real ConverseStream frames name their event in the `:event-type` header and carry a bare
+      // payload (`{"contentBlockIndex":0,"delta":{"text":"..."},"p":"..."}`); the SDK's union shape
+      // wraps it under the event name. Read both: wrap a bare payload under its header's name. An
+      // Anthropic-native event (its own string `type`) is left as it is.
+      const eventType = frame.headers[":event-type"];
+      if (
+        frame.headers[":message-type"] === "event" &&
+        typeof eventType === "string" &&
+        eventType !== "chunk" &&
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        typeof parsed.type !== "string" &&
+        !Object.hasOwn(parsed, eventType)
+      ) {
+        parsed = { [eventType]: parsed };
+      }
     } catch (err) {
       droppedChunks++;
       if (droppedChunks === 1) {
@@ -2226,15 +2243,21 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
         }
       }
 
-      // Reasoning delta — Converse carries reasoning in `reasoningContent.text`.
-      // The Converse branch intentionally captures no signature/redacted channel:
-      // Converse has no `signature_delta`/`redacted_thinking` wire shape, so the
-      // asymmetry with the Anthropic-native branch above is by design, not a gap
-      // to be "fixed" later.
+      // Reasoning delta — Converse's ReasoningContentBlockDelta is a union of
+      // `text`, `signature` and `redactedContent` (base64). A signature closes a
+      // reasoning block (last-signature-wins, as the Anthropic-native branch);
+      // a redacted block (xAI Grok sends one after its reasoning text) is kept
+      // whole, in arrival order, as the Anthropic `redacted_thinking` channel is.
       if (typeof delta.reasoningContent === "object" && delta.reasoningContent !== null) {
         const reasoningDelta = delta.reasoningContent as Record<string, unknown>;
         if (typeof reasoningDelta.text === "string") {
           reasoning += reasoningDelta.text;
+        }
+        if (typeof reasoningDelta.signature === "string" && reasoningDelta.signature) {
+          reasoningSignature = reasoningDelta.signature;
+        }
+        if (typeof reasoningDelta.redactedContent === "string" && reasoningDelta.redactedContent) {
+          redactedThinking.push(reasoningDelta.redactedContent);
         }
       }
 

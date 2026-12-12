@@ -6,6 +6,31 @@
 
 - Record and replay keep OpenAI's cached and reasoning token breakdowns as sent: Responses `input_tokens_details` / `output_tokens_details` (streamed turns now record usage at all) and Chat Completions `prompt_tokens_details` / `completion_tokens_details`; a hand-written fixture with them now loads
 
+### Changed
+
+- `aimock-pytest` 0.7.17 defaults to `@copilotkit/aimock` 1.51.4
+
+## [1.51.3] - 2026-12-12
+
+### Fixed
+
+- Responses API: a Grok model's reasoning items carry xAI's `status` (`in_progress`, then `completed`), which `@ai-sdk/xai` requires; OpenAI's stay without one
+
+### Changed
+
+- `aimock-pytest` 0.7.16 defaults to `@copilotkit/aimock` 1.51.3
+
+## [1.51.2] - 2026-12-12
+
+### Fixed
+
+- Bedrock ConverseStream recording saves the real answer: Bedrock names each event in `:event-type` and sends a bare payload, which recorded as empty content
+- Bedrock Converse records and replays a reasoning `signature` and `redactedContent` blocks (xAI Grok), streamed and not
+
+### Changed
+
+- `aimock-pytest` 0.7.15 defaults to `@copilotkit/aimock` 1.51.2
+
 ## [1.51.1] - 2026-12-12
 
 ### Fixed

@@ -59,7 +59,7 @@ import {
   surrogateSafeChunks,
 } from "./helpers.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
-import { isReasoningModel } from "./model-utils.js";
+import { isReasoningModel, isXaiModel } from "./model-utils.js";
 import { matchFixtureDiagnostic, recordMatchOptions, setResponsesOfferedTools } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -912,7 +912,18 @@ function syntheticEncryptedReasoning(reasoningId: string): string {
  */
 function buildReasoningOutputItem(
   reasoningId: string,
-  opts: { summaryText?: string; emitEncrypted?: boolean } = {},
+  opts: {
+    summaryText?: string;
+    emitEncrypted?: boolean;
+    /**
+     * xAI's shape: a reasoning item carries `status` (`in_progress` while it
+     * streams, `completed` when done), which xAI's own clients require on every
+     * reasoning item, `output_item.added` included (`@ai-sdk/xai` refuses the
+     * stream without it). OpenAI's reasoning items carry none, so it is set only
+     * for a Grok model (`isXaiModel`).
+     */
+    status?: "in_progress" | "completed";
+  } = {},
 ): Record<string, unknown> {
   const item: Record<string, unknown> = {
     type: "reasoning",
@@ -920,6 +931,7 @@ function buildReasoningOutputItem(
     summary:
       opts.summaryText === undefined ? [] : [{ type: "summary_text", text: opts.summaryText }],
   };
+  if (opts.status) item.status = opts.status;
   if (opts.emitEncrypted) {
     item.encrypted_content = syntheticEncryptedReasoning(reasoningId);
   }
@@ -982,6 +994,7 @@ function buildReasoningStreamEvents(
   reasoning: string | undefined,
   chunkSize: number,
   emitEncryptedReasoning = false,
+  xaiShape = false,
 ): ResponsesSSEEvent[] {
   const reasoningId = generateId("rs");
   const events: ResponsesSSEEvent[] = [];
@@ -989,7 +1002,7 @@ function buildReasoningStreamEvents(
   events.push({
     type: "response.output_item.added",
     output_index: 0,
-    item: buildReasoningOutputItem(reasoningId),
+    item: buildReasoningOutputItem(reasoningId, xaiShape ? { status: "in_progress" } : {}),
   });
 
   if (reasoning !== undefined) {
@@ -1035,6 +1048,7 @@ function buildReasoningStreamEvents(
     item: buildReasoningOutputItem(reasoningId, {
       summaryText: reasoning,
       emitEncrypted: emitEncryptedReasoning,
+      ...(xaiShape ? { status: "completed" as const } : {}),
     }),
   });
 
@@ -1221,6 +1235,7 @@ function buildResponsePreamble(
       reasoning,
       chunkSize,
       emitEncryptedReasoning,
+      isXaiModel(model),
     );
     events.push(...reasoningEvents);
     const doneEvent = reasoningEvents.find(
@@ -1624,6 +1639,7 @@ function buildOutputPrefix(
       buildReasoningOutputItem(generateId("rs"), {
         summaryText: reasoning,
         emitEncrypted: emitEncryptedReasoning,
+        ...(isXaiModel(model) ? { status: "completed" as const } : {}),
       }),
     );
   }
@@ -1718,6 +1734,7 @@ function buildToolCallResponse(
       buildReasoningOutputItem(generateId("rs"), {
         summaryText: reasoning,
         emitEncrypted: emitEncryptedReasoning,
+        ...(isXaiModel(model) ? { status: "completed" as const } : {}),
       }),
     );
   }
@@ -1928,6 +1945,7 @@ function buildContentWithToolCallsResponse(
         buildReasoningOutputItem(generateId("rs"), {
           summaryText: reasoning,
           emitEncrypted: emitEncryptedReasoning,
+          ...(isXaiModel(model) ? { status: "completed" as const } : {}),
         }),
       );
     }
