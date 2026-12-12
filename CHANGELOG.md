@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [1.52.3] - 2026-12-12
+
+### Fixed
+
+- A journal entry's `requestBody` (the request as the client sent it, on the Messages and Responses endpoints) is capped at 64 KB like `body`, kept as the `__aimock_truncated` marker above it. Since 1.52.0 it was kept whole, so a long tool-using session held every conversation it answered: a 40-step loop of 50,000-character tool results held about 50 MB more than on 1.51.x
+
+### Changed
+
+- `aimock-pytest` 0.7.23 defaults to `@copilotkit/aimock` 1.52.3
+
 ## [1.52.1] - 2026-12-12
 
 ### Fixed
