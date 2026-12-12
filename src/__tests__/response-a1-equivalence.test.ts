@@ -56,12 +56,19 @@ describe("A1 source ownership", () => {
     // thinkingRejection: the leading-block invariants and, since 1.52.0, the signed-thinking check
     // (thinking-binding.ts), whose strict refusal is journalled like the others. strict: since
     // 1.56.0, the refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts),
-    // journalled and rendered like the others.
+    // journalled and rendered like the others. samplingRejection: `temperature` with `top_p`
+    // (sampling-params.ts), refused and journalled the same way.
     [
       "messages.ts",
-      { thinkingRejection: 2, fixtureMiss: 1, reasoningSuppression: 4, strict: 1 },
-      13,
-      6,
+      {
+        thinkingRejection: 2,
+        samplingRejection: 1,
+        fixtureMiss: 1,
+        reasoningSuppression: 4,
+        strict: 1,
+      },
+      14,
+      7,
     ],
     ["bedrock.ts", { thinkingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 }, 17, 5],
   ] as const) {

@@ -705,6 +705,9 @@ describe("A8 complete strict adoption", () => {
       // 1.56.0's refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts)
       // reads the strict decision once and journals a strict refusal, on Messages.
       const addedServerToolResult = file === "messages" ? 2 : 0;
+      // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
+      // strict refusal, on Messages.
+      const addedSamplingRejection = file === "messages" ? 2 : 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
@@ -713,7 +716,8 @@ describe("A8 complete strict adoption", () => {
           addedRequiredHeaderJournal +
           addedThinkingBinding +
           addedThoughtSignatures +
-          addedServerToolResult,
+          addedServerToolResult +
+          addedSamplingRejection,
       );
       for (const statement of node.statements) {
         if (

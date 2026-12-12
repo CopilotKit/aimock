@@ -75,6 +75,7 @@ import {
   signThinkingBlocks,
   withInputTransformations,
 } from "./thinking-binding.js";
+import { samplingParamsViolation } from "./sampling-params.js";
 
 /**
  * The blocks a reply serves ahead of its own thinking block (recorded `redacted_thinking`, then
@@ -1756,6 +1757,34 @@ export async function handleMessages(
       }).body,
     );
     return;
+  }
+
+  // `temperature` and `top_p` together, on a model that takes only one (sampling-params.ts):
+  // strict ON → 400 as the API answers, strict OFF → warn + replay. In record mode the real API is
+  // the judge.
+  const samplingViolation = defaults.record ? null : samplingParamsViolation(claudeReq);
+  if (samplingViolation) {
+    if (resolveRequestDecisions(defaults.strict, req.headers).samplingRejection) {
+      logger.error(`SAMPLING: ${samplingViolation}`);
+      journal.add({
+        method: req.method ?? "POST",
+        path: req.url ?? "/v1/messages",
+        headers: flattenHeaders(req.headers),
+        body: null,
+        response: {
+          status: 400,
+          fixture: null,
+          ...strictOverrideField(defaults.strict, req.headers),
+        },
+      });
+      writeErrorResponse(
+        res,
+        400,
+        renderError("messages", "thinking", { message: samplingViolation }).body,
+      );
+      return;
+    }
+    logger.warn(`SAMPLING: ${samplingViolation} (strict off — replaying anyway)`);
   }
 
   // Extended-thinking invariant validation. The validator runs whenever

@@ -184,6 +184,7 @@ describe("named request decisions", () => {
           upstream: !strict,
           reasoningSuppression: strict,
           thinkingRejection: strict,
+          samplingRejection: strict,
           mcpRecordingStrict: strict,
           strictOverride: strict !== (serverDefault ?? false) ? strict : undefined,
         });
