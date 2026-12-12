@@ -318,6 +318,7 @@ type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -336,6 +337,7 @@ type FixtureFileBlock = {
     arguments: string | Record<string, unknown> | unknown[];
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -457,6 +459,7 @@ interface FixtureFileToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)
@@ -697,6 +700,7 @@ interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
@@ -1194,6 +1198,7 @@ export interface MockServerOptions {
     grokVideo?: FalQueueConfig;
     // (undocumented)
     host?: string;
+    journalBodyCapBytes?: number;
     journalMaxEntries?: number;
     // (undocumented)
     latency?: number;
@@ -1584,6 +1589,7 @@ interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)

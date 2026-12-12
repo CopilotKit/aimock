@@ -160,6 +160,14 @@ import { handleResponses } from "./responses.js";
 import { handleMessages } from "./messages.js";
 import { handleCountTokens } from "./count-tokens.js";
 import { handleGemini } from "./gemini.js";
+import {
+  checkChatMessages,
+  checksThoughtSignatures,
+  fixtureFirstCallSignature,
+  fixtureThoughtSignatures,
+  googleChatChunks,
+  stampChatCompletion,
+} from "./gemini-thought-signatures.js";
 import { handleGeminiEmbedContent } from "./gemini-embeddings.js";
 import { handleBedrock, handleBedrockStream } from "./bedrock.js";
 import { handleConverse, handleConverseStream } from "./bedrock-converse.js";
@@ -1822,6 +1830,11 @@ async function handleCompletions(
     return;
   }
 
+  // From here on, each journal entry keeps the body as the client sent it, uncapped: `body` is
+  // the request as fixtures match it (capped in the journal, and changed below), which leaves out
+  // what a client test must see, such as the thought signatures on the calls it sends back.
+  journal = journal.withEntryFields({ requestBody: JSON.parse(raw) as unknown });
+
   // Azure deployments may omit model from body — use deployment ID as fallback
   if (modelFallback && !body.model) {
     body.model = modelFallback;
@@ -1911,6 +1924,41 @@ async function handleCompletions(
   const method = req.method ?? "POST";
   const path = req.url ?? COMPLETIONS_PATH;
   const flatHeaders = flattenHeaders(req.headers);
+
+  // Google's OpenAI-compatible Chat Completions, for a Gemini 3+ model: the first tool call of
+  // each step in the current turn must come back with its thought signature, and the reply's
+  // first call carries one (see gemini-thought-signatures.ts). OpenRouter, Azure and BytePlus
+  // serve their own wires. In record mode the real API is the judge.
+  const googleChat = providerKey === "openai" && checksThoughtSignatures(body.model);
+  if (googleChat && !defaults.record) {
+    const refusal = checkChatMessages(body.messages, fixtureThoughtSignatures(fixtures));
+    if (refusal) {
+      if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+        defaults.logger.error(`THOUGHT SIGNATURE: ${refusal.message}`);
+        journal.add({
+          method,
+          path,
+          headers: flatHeaders,
+          body,
+          response: {
+            status: 400,
+            fixture: null,
+            ...strictOverrideField(defaults.strict, req.headers),
+          },
+        });
+        writeErrorResponse(
+          res,
+          400,
+          renderError("gemini", "thinking", {
+            message: refusal.message,
+            googleOpenAICompat: true,
+          }).body,
+        );
+        return;
+      }
+      defaults.logger.warn(`THOUGHT SIGNATURE: ${refusal.message} (strict off — replaying anyway)`);
+    }
+  }
 
   // Set endpoint type once early so router/recorder and journal see it
   body._endpointType = "chat";
@@ -2547,6 +2595,23 @@ async function handleCompletions(
     await deliverJson(res, entry, fixture, () => reply, nonStreamingOpts(payloadLength));
   };
 
+  // Google's OpenAI-compatible endpoint (Gemini 3+): the reply's first tool call carries a thought
+  // signature (the fixture's, or one aimock issues), and a stream takes Google's own shape.
+  const signGoogleCalls = (completion: ChatCompletion): ChatCompletion =>
+    googleChat ? stampChatCompletion(completion, fixtureFirstCallSignature(response)) : completion;
+  const serveGoogleStream = async (entry: JournalEntry, completion: ChatCompletion) => {
+    const chunks = googleChatChunks(signGoogleCalls(completion)) as unknown as SSEChunk[];
+    recordOutcome(entry);
+    await deliverStream(
+      res,
+      entry,
+      fixture,
+      sseCodec({ done: true }),
+      chunks,
+      streamTiming(chunks.length),
+    );
+  };
+
   // OpenRouter response shaping (no-op for OpenAI callers). Applied as a
   // post-pass over the objects the shared OpenAI builders produce so the
   // OpenAI code path is untouched. All OpenRouter-specific field shapes live in
@@ -2772,8 +2837,8 @@ async function handleCompletions(
     const completionText = blockOutcome
       ? blockOutcome.content + blockOutcome.toolCalls.map((tc) => tc.name + tc.arguments).join("")
       : (response.content ?? "") + toolCalls.map((tc) => tc.name + tc.arguments).join("");
-    if (!streaming) {
-      const completion = buildContentWithToolCallsCompletion(
+    const buildCompletion = () =>
+      buildContentWithToolCallsCompletion(
         blockOutcome?.content ?? response.content ?? "",
         blockOutcome?.toolCalls ?? toolCalls,
         responseModel,
@@ -2787,8 +2852,12 @@ async function handleCompletions(
           : overrides,
         body,
       );
+    if (!streaming) {
+      const completion = signGoogleCalls(buildCompletion());
       const contentLength = (effReasoning?.length ?? 0) + completionText.length;
       await commitNonStream(journalEntry, shapeORCompletion(completion, overrides), contentLength);
+    } else if (googleChat) {
+      await serveGoogleStream(journalEntry, buildCompletion());
     } else {
       const chunks = buildContentWithToolCallsChunks(
         blockOutcome?.content ?? response.content ?? "",
@@ -2862,6 +2931,11 @@ async function handleCompletions(
       );
       const contentLength = (effReasoning?.length ?? 0) + response.content.length;
       await commitNonStream(journalEntry, shapeORCompletion(completion, overrides), contentLength);
+    } else if (googleChat) {
+      await serveGoogleStream(
+        journalEntry,
+        buildTextCompletion(response.content, responseModel, effReasoning, overrides, body),
+      );
     } else {
       const chunks = buildTextChunks(
         response.content,
@@ -2925,15 +2999,16 @@ async function handleCompletions(
     const toolCalls = requireServedFunctionToolCalls(response, wire);
     if (body.stream !== true) {
       const toolCallText = toolCalls.map((tc) => tc.name + tc.arguments).join("");
-      const completion = buildToolCallCompletion(
-        toolCalls,
-        responseModel,
-        effReasoning,
-        overrides,
-        body,
+      const completion = signGoogleCalls(
+        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body),
       );
       const contentLength = (effReasoning?.length ?? 0) + toolCallText.length;
       await commitNonStream(journalEntry, shapeORCompletion(completion, overrides), contentLength);
+    } else if (googleChat) {
+      await serveGoogleStream(
+        journalEntry,
+        buildToolCallCompletion(toolCalls, responseModel, effReasoning, overrides, body),
+      );
     } else {
       const chunks = buildToolCallChunks(
         toolCalls,
@@ -3370,6 +3445,7 @@ async function startServer(
   // retention (e.g. short-lived test harnesses) can opt in by passing 0.
   const journal = new Journal({
     maxEntries: options?.journalMaxEntries ?? 1000,
+    bodyCapBytes: options?.journalBodyCapBytes,
     fixtureCountsMaxTestIds: options?.fixtureCountsMaxTestIds ?? 500,
     onAdd: (entry) => {
       const req = requestScope.getStore();

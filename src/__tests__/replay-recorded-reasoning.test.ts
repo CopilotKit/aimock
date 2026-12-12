@@ -22,6 +22,7 @@ const ENCRYPTED = Buffer.from("openai-recorded-encrypted-content:44aa").toString
 const CONVERSE_SIGNATURE = Buffer.from("bedrock-recorded-signature:0b2e").toString("base64");
 const CONVERSE_REDACTED = Buffer.from("bedrock-recorded-redacted:5c19").toString("base64");
 const THOUGHT_SIGNATURE = Buffer.from("gemini-recorded-thought-signature:e7").toString("base64");
+const CHAT_THOUGHT_SIGNATURE = Buffer.from("gemini-recorded-chat-signature:a4").toString("base64");
 
 const USER = "Look up order 48213.";
 const RESULT = '{"order":"48213","status":"delivered"}';
@@ -31,7 +32,13 @@ const BEDROCK_MODEL = encodeURIComponent("anthropic.claude-sonnet-4-5-20250929-v
 interface Loop {
   name: string;
   path: string;
-  wire: "openai-responses" | "anthropic" | "bedrock-invoke" | "bedrock-converse" | "gemini";
+  wire:
+    | "openai-responses"
+    | "anthropic"
+    | "bedrock-invoke"
+    | "bedrock-converse"
+    | "gemini"
+    | "openai-chat";
   step1: Record<string, unknown>;
   step2: Record<string, unknown>;
   /** Step 1's request, and step 2's: the conversation with step 1's answer handed back. */
@@ -215,8 +222,8 @@ const loops: Loop[] = [
     }),
   },
   {
-    name: "Gemini: thoughtSignature",
-    path: "/v1beta/models/gemini-2.5-flash:generateContent",
+    name: "Gemini 3 generateContent: thoughtSignature",
+    path: "/v1beta/models/gemini-3-flash:generateContent",
     wire: "gemini",
     step1: {
       candidates: [
@@ -235,7 +242,7 @@ const loops: Loop[] = [
         },
       ],
       usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 40, totalTokenCount: 340 },
-      modelVersion: "gemini-2.5-flash",
+      modelVersion: "gemini-3-flash",
     },
     step2: {
       candidates: [
@@ -246,7 +253,7 @@ const loops: Loop[] = [
         },
       ],
       usageMetadata: { promptTokenCount: 360, candidatesTokenCount: 8, totalTokenCount: 368 },
-      modelVersion: "gemini-2.5-flash",
+      modelVersion: "gemini-3-flash",
     },
     request: (answer) => ({
       tools: [{ functionDeclarations: [{ name: "get_order", parameters: { type: "object" } }] }],
@@ -259,6 +266,65 @@ const loops: Loop[] = [
                 role: "user",
                 parts: [{ functionResponse: { name: "get_order", response: JSON.parse(RESULT) } }],
               },
+            ]
+          : []),
+      ],
+    }),
+  },
+  {
+    name: "Gemini 3 on Google's Chat Completions: extra_content thought_signature",
+    path: "/v1/chat/completions",
+    wire: "openai-chat",
+    step1: {
+      id: "chatcmpl-recorded-1",
+      object: "chat.completion",
+      created: 1797040471,
+      model: "gemini-3-flash",
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "function-call-recorded-1",
+                type: "function",
+                function: { name: "get_order", arguments: '{"order":"48213"}' },
+                extra_content: { google: { thought_signature: CHAT_THOUGHT_SIGNATURE } },
+              },
+            ],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+      usage: { prompt_tokens: 300, completion_tokens: 40, total_tokens: 340 },
+    },
+    step2: {
+      id: "chatcmpl-recorded-2",
+      object: "chat.completion",
+      created: 1797040473,
+      model: "gemini-3-flash",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: "Order 48213 was delivered." },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 360, completion_tokens: 8, total_tokens: 368 },
+    },
+    request: (answer) => ({
+      model: "gemini-3-flash",
+      tools: [
+        { type: "function", function: { name: "get_order", parameters: { type: "object" } } },
+      ],
+      messages: [
+        { role: "user", content: USER },
+        ...(answer
+          ? [
+              (answer.choices as { message: unknown }[])[0].message,
+              { role: "tool", tool_call_id: "function-call-recorded-1", content: RESULT },
             ]
           : []),
       ],
