@@ -275,8 +275,9 @@ describe("Gemini 3 on OpenAI-compatible Chat Completions: shape and journal", ()
   });
 });
 
-describe("journal requestBody: every chat-style wire keeps a request over 64 KB as sent", () => {
-  // The journal caps `body` at 64 KB; `requestBody` is the request as the client sent it.
+describe("journal requestBody on every chat-style wire, under the journal body cap", () => {
+  // `requestBody` is the request as the client sent it, capped like `body` (64 KB by default;
+  // `journalBodyCapBytes` raises it, 0 keeps every body whole).
   const big = "x".repeat(70 * 1024);
   const chat = { model: GEMINI_3, messages: [{ role: "user", content: `${QUESTION} ${big}` }] };
   const native = { contents: [{ role: "user", parts: [{ text: `${QUESTION} ${big}` }] }] };
@@ -297,13 +298,46 @@ describe("journal requestBody: every chat-style wire keeps a request over 64 KB 
     ],
   ];
 
-  it.each(routes)("%s", async (_wire, path, body) => {
-    server = await createServer(fixtures, { port: 0, strict: true });
-    expect((await post(path, body)).status).toBe(200);
-    const journal = (await (await fetch(`${server.url}/__aimock/journal`)).json()) as {
+  async function journaled(): Promise<{ body: unknown; requestBody: unknown }> {
+    const journal = (await (await fetch(`${server!.url}/__aimock/journal`)).json()) as {
+      body: unknown;
       requestBody: unknown;
     }[];
-    expect(journal[journal.length - 1].requestBody).toEqual(body);
+    return journal[journal.length - 1];
+  }
+
+  it.each(routes)("%s: a request under the cap reads as sent", async (_wire, path, body) => {
+    server = await createServer(fixtures, { port: 0, strict: true });
+    const small = JSON.parse(JSON.stringify(body).replace(big, "small")) as unknown;
+    expect((await post(path, small)).status).toBe(200);
+    expect((await journaled()).requestBody).toEqual(small);
+  });
+
+  it.each(routes)("%s: a request over 64 KB is the marker by default", async (_w, path, body) => {
+    server = await createServer(fixtures, { port: 0, strict: true });
+    expect((await post(path, body)).status).toBe(200);
+    expect((await journaled()).requestBody).toMatchObject({ __aimock_truncated: true });
+  });
+
+  for (const cap of [1024 * 1024, 0]) {
+    it.each(routes)(`%s: journalBodyCapBytes ${cap} keeps it whole`, async (_w, path, body) => {
+      server = await createServer(fixtures, { port: 0, strict: true, journalBodyCapBytes: cap });
+      expect((await post(path, body)).status).toBe(200);
+      const entry = await journaled();
+      expect(entry.requestBody).toEqual(body);
+      expect(entry.body).not.toMatchObject({ __aimock_truncated: true });
+    });
+  }
+
+  it("a raised cap still truncates a body over it", async () => {
+    server = await createServer(fixtures, { port: 0, strict: true, journalBodyCapBytes: 1024 });
+    const [, path, body] = routes[0];
+    const small = JSON.parse(JSON.stringify(body).replace(big, "y".repeat(2048))) as unknown;
+    expect((await post(path, small)).status).toBe(200);
+    expect((await journaled()).requestBody).toMatchObject({
+      __aimock_truncated: true,
+      note: expect.stringContaining("1 KB"),
+    });
   });
 });
 

@@ -1,5 +1,18 @@
 # @copilotkit/aimock
 
+## [1.53.0] - 2026-12-12
+
+### Added
+
+- Gemini 3 and later thought signatures, served and checked as Google does, on Google's OpenAI-compatible Chat Completions (also behind a gateway prefix), `generateContent`, `streamGenerateContent` and Vertex AI. The first function call of every reply carries a signature (`tool_calls[0].extra_content.google.thought_signature`, or the `functionCall` part's `thoughtSignature`); a fixture can set a recorded one with `thoughtSignature` on a tool call or `toolCall` block. In strict mode a request whose current turn sends a step's first call back without its signature, or with one aimock never issued, is refused with Google's 400 `INVALID_ARGUMENT` (a JSON list on the OpenAI-compatible endpoint); Google's placeholders `skip_thought_signature_validator` and `context_engineering_is_the_way_to_go` pass; earlier turns are not checked; strict off warns. Gemini 1.x and 2.x get no signature and no check
+- Streamed Chat Completions for Gemini 3+ models take Google's own shape: the whole answer or call in the first chunk, tool calls without `index`, `usage` on every chunk, and a last chunk finishing with `"stop"` (carrying the answer's signature when it was text)
+- Journal entries on Chat Completions (OpenAI, Google's OpenAI-compatible endpoint, OpenRouter, Azure OpenAI, BytePlus) and on native Gemini and Vertex AI carry `requestBody`, the request as the client sent it, under the same cap as `body`
+- `journalBodyCapBytes` (CLI `--journal-body-cap <bytes>`): the journal's per-body cap, default 65536 as before; 0 keeps every body whole, for a short-lived test server whose tests read requests over 64 KB back from the journal
+
+### Changed
+
+- `aimock-pytest` 0.7.24 defaults to `@copilotkit/aimock` 1.53.0
+
 ## [1.52.3] - 2026-12-12
 
 ### Fixed

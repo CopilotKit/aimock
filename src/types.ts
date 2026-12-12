@@ -2043,6 +2043,17 @@ export interface MockServerOptions {
    */
   journalMaxEntries?: number;
   /**
+   * Maximum UTF-8 byte size of each copy of a request a journal entry keeps (`body` and
+   * `requestBody`). A bigger one is kept as the truncation marker
+   * `{ __aimock_truncated: true, originalByteSize, note }`.
+   *
+   * Default: 65536 (64 KB). 0 keeps every body whole, for a short-lived test server whose tests
+   * read requests over 64 KB back from the journal; a long-running server should keep a cap, as
+   * each request of a tool loop carries the whole conversation so far. CLI:
+   * `--journal-body-cap <bytes>`.
+   */
+  journalBodyCapBytes?: number;
+  /**
    * Maximum number of unique testIds retained in the journal's fixture
    * match-count map. Oldest testIds are dropped FIFO when the cap is
    * exceeded. Set to 0 (or omit) for unbounded retention. Negative values
