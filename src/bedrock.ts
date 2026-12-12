@@ -71,6 +71,13 @@ import {
   withInvokeReasoningArtifacts,
   withInvokeReasoningArtifactsBody,
 } from "./bedrock-reasoning.js";
+} from "./bedrock-reasoning.js";
+import {
+  checkThinkingBlocks,
+  fixtureThinkingSignatures,
+  hasThinkingBindingBeta,
+  signThinking,
+} from "./thinking-binding.js";
 import { mapAnthropicFinish } from "./response/finish.js";
 import {
   resolve as resolveAnthropicUsage,
@@ -405,6 +412,45 @@ function buildBedrockBlocksResponse(
 
 // ─── Request handler ────────────────────────────────────────────────────────
 
+/**
+ * Signed thinking sent back on InvokeModel, checked as on the Messages API (thinking-binding.ts):
+ * strict refuses it as Bedrock does, a ValidationException carrying the model's message; strict
+ * off warns. On InvokeModel the beta goes in the body's `anthropic_beta`. Answers whether it
+ * refused.
+ */
+function refuseUnboundThinking(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  claudeReq: BedrockRequest & { model: string },
+  fixtures: Fixture[],
+  journal: Journal,
+  defaults: HandlerDefaults,
+): boolean {
+  if (defaults.record) return false;
+  const betas = (claudeReq as { anthropic_beta?: unknown }).anthropic_beta;
+  const check = checkThinkingBlocks(
+    claudeReq,
+    fixtureThinkingSignatures(fixtures),
+    hasThinkingBindingBeta(Array.isArray(betas) ? betas.map(String) : undefined),
+  );
+  if (check.ok) return false;
+  if (!resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
+    defaults.logger.warn(`THINKING: ${check.message} (strict off — replaying anyway)`);
+    return false;
+  }
+  defaults.logger.error(`THINKING: ${check.message}`);
+  journal.add({
+    method: req.method ?? "POST",
+    path: req.url ?? `/model/${claudeReq.model}/invoke`,
+    headers: flattenHeaders(req.headers),
+    body: null,
+    response: { status: 400, fixture: null, ...strictOverrideField(defaults.strict, req.headers) },
+  });
+  res.setHeader("x-amzn-ErrorType", "ValidationException");
+  writeErrorResponse(res, 400, JSON.stringify({ message: check.message }));
+  return true;
+}
+
 export async function handleBedrock(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -492,6 +538,12 @@ export async function handleBedrock(
         type: "invalid_request_error",
       }).body,
     );
+    return;
+  }
+
+  if (
+    refuseUnboundThinking(req, res, { ...bedrockReq, model: modelId }, fixtures, journal, defaults)
+  ) {
     return;
   }
 
@@ -747,6 +799,14 @@ export async function handleBedrock(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -773,7 +833,7 @@ export async function handleBedrock(
               overrides,
             ),
             effReasoning,
-            response,
+            signedResponse,
           ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
@@ -810,7 +870,7 @@ export async function handleBedrock(
             stop_reason: bedrockStopReason(overrides?.finishReason, "tool_use"),
           },
           effReasoning,
-          response,
+          signedResponse,
         );
       },
       jsonOpts(servedPayloadLength(response, effReasoning)),
@@ -831,6 +891,14 @@ export async function handleBedrock(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -846,7 +914,7 @@ export async function handleBedrock(
         withInvokeReasoningArtifactsBody(
           buildBedrockTextResponse(response.content, completionReq.model, effReasoning, overrides),
           effReasoning,
-          response,
+          signedResponse,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -866,6 +934,14 @@ export async function handleBedrock(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -888,7 +964,7 @@ export async function handleBedrock(
             overrides,
           ),
           effReasoning,
-          response,
+          signedResponse,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -1503,6 +1579,12 @@ export async function handleBedrockStream(
     return;
   }
 
+  if (
+    refuseUnboundThinking(req, res, { ...bedrockReq, model: modelId }, fixtures, journal, defaults)
+  ) {
+    return;
+  }
+
   const completionReq = bedrockToCompletionRequest(bedrockReq, modelId, logger);
   completionReq.stream = true;
   completionReq._endpointType = "chat";
@@ -1761,6 +1843,14 @@ export async function handleBedrockStream(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1781,9 +1871,16 @@ export async function handleBedrockStream(
         response.blocks,
       ),
       effReasoning,
-      response,
+      signedResponse,
     );
-    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
+    await deliverStream(
+      res,
+      journalEntry,
+      fixture,
+      bedrockInvokeCodec,
+      events,
+      streamTiming,
+    );
     return;
   }
 
@@ -1800,6 +1897,14 @@ export async function handleBedrockStream(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1816,9 +1921,16 @@ export async function handleBedrockStream(
         overrides,
       ),
       effReasoning,
-      response,
+      signedResponse,
     );
-    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
+    await deliverStream(
+      res,
+      journalEntry,
+      fixture,
+      bedrockInvokeCodec,
+      events,
+      streamTiming,
+    );
     return;
   }
 
@@ -1835,6 +1947,14 @@ export async function handleBedrockStream(
       logger,
       response.reasoningSignature,
     );
+    // The served thinking block's signature: the recorded one or one aimock issues, bound to this
+    // request (thinking-binding.ts). The builders write an empty one.
+    const servedSignature =
+      effReasoning !== undefined
+        ? signThinking({ ...bedrockReq, model: modelId }, effReasoning, response.reasoningSignature)
+        : undefined;
+    const signedResponse =
+      servedSignature !== undefined ? { ...response, reasoningSignature: servedSignature } : response;
     const journalEntry = addResponseEntry({
       method: req.method ?? "POST",
       path: urlPath,
@@ -1853,9 +1973,16 @@ export async function handleBedrockStream(
         overrides,
       ),
       effReasoning,
-      response,
+      signedResponse,
     );
-    await deliverStream(res, journalEntry, fixture, bedrockInvokeCodec, events, streamTiming);
+    await deliverStream(
+      res,
+      journalEntry,
+      fixture,
+      bedrockInvokeCodec,
+      events,
+      streamTiming,
+    );
     return;
   }
 

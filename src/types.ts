@@ -1454,6 +1454,20 @@ export interface JournalEntry {
   path: string;
   headers: Record<string, string>;
   body: JournalBody | null;
+  /**
+   * The request body exactly as the client sent it (parsed JSON), on the Anthropic Messages and
+   * OpenAI Responses endpoints. `body` is the request as fixtures match it, which leaves out what a
+   * test of the client must see: thinking blocks and their signatures, reasoning items and their
+   * encrypted content, `cache_control` marks, `thinking`, `store` and `include`.
+   */
+  requestBody?: unknown;
+  /**
+   * What aimock did to the request before answering it, as the Messages API reports it in
+   * `input_transformations` under the `thinking-binding-controls-2026-08-01` beta: each thinking
+   * block dropped for `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`. Set only
+   * when a block was dropped, so a test can tell that reasoning it sent back was not used.
+   */
+  inputTransformations?: { type: string; path: string; reason: string }[];
   service?: string;
   /**
    * Resolved test id of an MCP request (`"__default__"` when none), for an

@@ -248,6 +248,23 @@ export class Journal implements MisbehaviorCounters {
     return this.getFixtureMatchCountsForTest(DEFAULT_TEST_ID);
   }
 
+  /**
+   * @internal A view of this journal whose new entries carry `fields`, such as `requestBody`: the
+   * request body as the client sent it (see `JournalEntry.requestBody`).
+   */
+  withEntryFields(fields: Pick<JournalEntry, "requestBody" | "inputTransformations">): Journal {
+    return new Proxy(this, {
+      get(target, prop) {
+        if (prop === "add") {
+          return (entry: Omit<JournalEntry, "id" | "timestamp">, matchedFixture?: Fixture) =>
+            target.add({ ...entry, ...fields }, matchedFixture);
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+      },
+    });
+  }
+
   /** @internal matchedFixture preserves identity when Live supplies safe diagnostics. */
   add(entry: Omit<JournalEntry, "id" | "timestamp">, matchedFixture?: Fixture): JournalEntry {
     const full: JournalEntry = {
