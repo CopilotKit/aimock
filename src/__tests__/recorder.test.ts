@@ -576,7 +576,7 @@ describe("recorder integration", () => {
     });
 
     // The upstream returns 404 (no fixture match), which gets proxied
-    // The recorder should save an error fixture
+    // The recorder saves it as a raw fixture: the provider's status and body
     const files = fs.readdirSync(fixturePath);
     const fixtureFiles = files.filter((f) => f.endsWith(".json"));
     expect(fixtureFiles).toHaveLength(1);
@@ -585,11 +585,11 @@ describe("recorder integration", () => {
       fs.readFileSync(path.join(fixturePath, fixtureFiles[0]), "utf-8"),
     ) as FixtureFile;
     const savedResponse = fixtureContent.fixtures[0].response as {
-      error: { message: string };
-      status?: number;
+      raw: { wire: string; status: number; json: { error: { message: string } } };
     };
-    expect(savedResponse.error).toBeDefined();
-    expect(savedResponse.status).toBe(404);
+    expect(savedResponse.raw.wire).toBe("openai-chat");
+    expect(savedResponse.raw.status).toBe(404);
+    expect(savedResponse.raw.json.error).toBeDefined();
   });
 });
 
@@ -2238,10 +2238,11 @@ describe("recorder edge cases", () => {
       messages: [{ role: "user", content: "trigger error" }],
     });
 
-    // Proxy relay normalizes upstream errors to 502 (Bad Gateway)
-    expect(resp.status).toBe(502);
+    // The client gets the provider's real status and body.
+    expect(resp.status).toBe(500);
+    expect(JSON.parse(resp.body).error.message).toBe("Internal server error");
 
-    // Fixture file created with error response — preserves real upstream status
+    // Fixture file created as a raw fixture: the provider's status and its own body.
     const files = fs.readdirSync(tmpDir);
     const fixtureFiles = files.filter((f) => f.endsWith(".json"));
     expect(fixtureFiles).toHaveLength(1);
@@ -2250,19 +2251,29 @@ describe("recorder edge cases", () => {
       fs.readFileSync(path.join(tmpDir, fixtureFiles[0]), "utf-8"),
     ) as FixtureFile;
     const savedResponse = fixtureContent.fixtures[0].response as {
-      error: { message: string };
-      status?: number;
+      raw: { wire: string; status: number; json: { error: { message: string } } };
     };
-    expect(savedResponse.error).toBeDefined();
-    expect(savedResponse.status).toBe(500);
+    expect(savedResponse.raw.wire).toBe("openai-chat");
+    expect(savedResponse.raw.status).toBe(500);
+    expect(savedResponse.raw.json.error.message).toBe("Internal server error");
+    expect(fixtureContent.fixtures[0].match.sequenceIndex).toBe(0);
 
-    // Replay: second identical request matches the recorded error fixture
-    // (served by aimock's fixture serving logic, which uses the fixture's status field)
+    // A second identical request is not answered from memory: it reaches the
+    // provider again and is recorded after the first, next in sequence.
     const resp2 = await post(`${recorder.url}/v1/chat/completions`, {
       model: "gpt-4",
       messages: [{ role: "user", content: "trigger error" }],
     });
     expect(resp2.status).toBe(500);
+    const dir = tmpDir;
+    const allFixtures = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .sort()
+      .map(
+        (f) => (JSON.parse(fs.readFileSync(path.join(dir, f), "utf-8")) as FixtureFile).fixtures[0],
+      );
+    expect(allFixtures.map((f) => f.match.sequenceIndex)).toEqual([0, 1]);
   });
 
   it("empty match _warning field assertion: present in saved file, NOT in memory", async () => {
@@ -3400,11 +3411,11 @@ describe("recorder upstream connection failure", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Status code normalization — proxy relay normalizes upstream codes
+// Status relay — the client gets the provider's real status
 // ---------------------------------------------------------------------------
 
-describe("recorder status code normalization", () => {
-  it("normalizes upstream 201 to 200 for non-SSE responses", async () => {
+describe("recorder status relay", () => {
+  it("relays an upstream 201 as 201 for non-SSE responses", async () => {
     // Create a raw upstream that returns 201 (e.g. Anthropic messages API)
     const rawServer = http.createServer((_req, res) => {
       res.writeHead(201, { "Content-Type": "application/json" });
@@ -3433,14 +3444,13 @@ describe("recorder status code normalization", () => {
         max_tokens: 100,
       });
 
-      // Client sees 200, not 201
-      expect(resp.status).toBe(200);
+      expect(resp.status).toBe(201);
     } finally {
       await new Promise<void>((r) => rawServer.close(() => r()));
     }
   });
 
-  it("normalizes upstream 429 to 502 for non-SSE responses", async () => {
+  it("relays an upstream 429 as 429 for non-SSE responses", async () => {
     const rawServer = http.createServer((_req, res) => {
       res.writeHead(429, { "Content-Type": "application/json" });
       res.end(
@@ -3465,23 +3475,22 @@ describe("recorder status code normalization", () => {
         messages: [{ role: "user", content: "rate limit me" }],
       });
 
-      // Client sees 502, not 429
-      expect(resp.status).toBe(502);
+      expect(resp.status).toBe(429);
 
-      // Fixture preserves the real upstream 429 status
+      // Fixture preserves the real upstream 429 status and body
       const files = fs.readdirSync(tmpDir);
       const fixtureFiles = files.filter((f) => f.endsWith(".json"));
       expect(fixtureFiles).toHaveLength(1);
       const fixtureContent = JSON.parse(
         fs.readFileSync(path.join(tmpDir, fixtureFiles[0]), "utf-8"),
       );
-      expect(fixtureContent.fixtures[0].response.status).toBe(429);
+      expect(fixtureContent.fixtures[0].response.raw.status).toBe(429);
     } finally {
       await new Promise<void>((r) => rawServer.close(() => r()));
     }
   });
 
-  it("normalizes upstream 503 to 502 for non-SSE responses", async () => {
+  it("relays an upstream 503 as 503 for non-SSE responses", async () => {
     const rawServer = http.createServer((_req, res) => {
       res.writeHead(503, { "Content-Type": "application/json" });
       res.end(
@@ -3506,14 +3515,13 @@ describe("recorder status code normalization", () => {
         messages: [{ role: "user", content: "service unavailable" }],
       });
 
-      // Client sees 502, not 503
-      expect(resp.status).toBe(502);
+      expect(resp.status).toBe(503);
     } finally {
       await new Promise<void>((r) => rawServer.close(() => r()));
     }
   });
 
-  it("normalizes upstream 401 to 502 for non-SSE responses", async () => {
+  it("relays an upstream 401 as 401 for non-SSE responses", async () => {
     const rawServer = http.createServer((_req, res) => {
       res.writeHead(401, { "Content-Type": "application/json" });
       res.end(
@@ -3538,14 +3546,13 @@ describe("recorder status code normalization", () => {
         messages: [{ role: "user", content: "bad auth" }],
       });
 
-      // Client sees 502, not 401
-      expect(resp.status).toBe(502);
+      expect(resp.status).toBe(401);
     } finally {
       await new Promise<void>((r) => rawServer.close(() => r()));
     }
   });
 
-  it("normalizes SSE streaming upstream errors to 502", async () => {
+  it("relays an SSE streaming upstream error status as sent", async () => {
     // Upstream returns 429 with SSE content-type
     const rawServer = http.createServer((_req, res) => {
       res.writeHead(429, { "Content-Type": "text/event-stream" });
@@ -3568,8 +3575,7 @@ describe("recorder status code normalization", () => {
         stream: true,
       });
 
-      // Client sees 502, not 429 — even for SSE content-type
-      expect(resp.status).toBe(502);
+      expect(resp.status).toBe(429);
     } finally {
       await new Promise<void>((r) => rawServer.close(() => r()));
     }
@@ -4543,8 +4549,8 @@ describe("buildFixtureResponse format detection", () => {
       messages: [{ role: "user", content: "rate limit test" }],
     });
 
-    // Proxy relay normalizes upstream errors to 502 (Bad Gateway)
-    expect(resp.status).toBe(502);
+    // The client gets the provider's real status.
+    expect(resp.status).toBe(429);
 
     const files = fs.readdirSync(tmpDir);
     const fixtureFiles = files.filter((f) => f.endsWith(".json"));
@@ -4556,16 +4562,18 @@ describe("buildFixtureResponse format detection", () => {
     ) as {
       fixtures: Array<{
         response: {
-          error?: { message: string; type: string; code?: string };
-          status?: number;
+          raw: {
+            status: number;
+            json: { error: { message: string; type: string; code?: string } };
+          };
         };
       }>;
     };
-    expect(fixtureContent.fixtures[0].response.error).toBeDefined();
-    expect(fixtureContent.fixtures[0].response.error!.message).toBe("Rate limited");
-    expect(fixtureContent.fixtures[0].response.error!.type).toBe("rate_limit_error");
-    expect(fixtureContent.fixtures[0].response.error!.code).toBe("rate_limit");
-    expect(fixtureContent.fixtures[0].response.status).toBe(429);
+    // The provider's whole error body, code included, is kept as sent.
+    expect(fixtureContent.fixtures[0].response.raw.json).toEqual({
+      error: { message: "Rate limited", type: "rate_limit_error", code: "rate_limit" },
+    });
+    expect(fixtureContent.fixtures[0].response.raw.status).toBe(429);
   });
 });
 

@@ -4,11 +4,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
+import { isDeepStrictEqual } from "node:util";
 import type {
   ChatCompletionRequest,
   Fixture,
   FixtureMatch,
   FixtureResponse,
+  RawWireId,
   ResponsesToolsMode,
   RecordConfig,
   RecordedTimings,
@@ -18,12 +20,13 @@ import type {
 } from "./types.js";
 import { getLastMessageByRole, getTextContent, currentTurnHasToolResult } from "./router.js";
 import { normalizeModelName } from "./model-utils.js";
-import { computeRequestHash } from "./request-hash.js";
+import { computeRequestHash, systemPromptHash, toolDefinitionsHash } from "./request-hash.js";
 import type { Logger } from "./logger.js";
 import {
   collapseStreamingResponseWithResponsesTools,
   capturedRedactedData,
   collapseResponsesJSON,
+  geminiGeneratedFile,
   withoutResponsesToolFields,
   type CollapseResult,
 } from "./stream-collapse.js";
@@ -44,8 +47,10 @@ import {
   isPlainObject,
   decodeFloat32Base64,
   COHERE_INTEGER_EMBEDDING_TYPES,
+  exactRequestBody,
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
+import { holdRecordedError } from "./recorded-errors.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { renderError } from "./response/errors.js";
 import { getEmbeddingRequest } from "./embedding-request.js";
@@ -653,7 +658,10 @@ export async function proxyAndRecord(
     return "relayed";
   }
 
-  const requestBody = rawBody ?? JSON.stringify(request);
+  // The bytes the client sent, when the route passes on what it read: a
+  // multipart upload's picture or audio must reach the provider byte for byte
+  // (readBody's text would turn every non-UTF-8 byte into U+FFFD).
+  const requestBody = exactRequestBody(req, rawBody) ?? JSON.stringify(request);
 
   // Make upstream request
   let upstreamStatus: number;
@@ -728,10 +736,9 @@ export async function proxyAndRecord(
   //    nothing more to write — just end if still open.
   //  - NON-progressive response, UNDER the hard ceiling: makeUpstreamRequest
   //    kept the FULL body (bounded by PROXY_BUFFER_HARD_CEILING) precisely so we
-  //    can relay it here. Relay the real body so a large single-shot JSON
-  //    (embeddings / fal / image-b64) reaches the client intact — but NORMALIZE
-  //    the status (success→200 / error→502) exactly like every other relay path
-  //    so upstream provider details don't leak through this branch alone.
+  //    can relay it here. Relay the real status and body so a large single-shot
+  //    JSON (embeddings / fal / image-b64) reaches the client intact, exactly
+  //    like every other relay path.
   //  - NON-progressive response, OVER the hard ceiling: the retained buffer is
   //    PARTIAL (we stopped buffering at the ceiling and there is no live tee),
   //    so relaying it would present a truncated body as success. FAIL LOUD with
@@ -759,15 +766,13 @@ export async function proxyAndRecord(
       `Upstream response exceeded ${capDetail} (saw ${totalBytes} bytes) — relayed to client, recording skipped`,
     );
     if (!streamedToClient && !res.headersSent) {
-      // Normalize the relayed status like the under-cap relay paths
-      // (success→200, error→502) so this branch does not leak a raw upstream
-      // 429/503/etc. The full real body (under the hard ceiling) is relayed.
-      const clientStatus = upstreamStatus >= 200 && upstreamStatus < 300 ? 200 : 502;
+      // The provider's real status and full body (under the hard ceiling), as
+      // the under-cap relay paths send them.
       const relayHeaders: Record<string, string> = {};
       const ct = upstreamHeaders["content-type"];
       const ctStr = Array.isArray(ct) ? ct.join(", ") : (ct ?? "");
       relayHeaders["Content-Type"] = ctStr || "application/json";
-      res.writeHead(clientStatus, relayHeaders);
+      res.writeHead(upstreamStatus, relayHeaders);
       res.end(rawBuffer);
     } else if (!res.writableEnded) {
       res.end();
@@ -1004,6 +1009,15 @@ export async function proxyAndRecord(
         };
       }
     }
+    // Pictures the model generated (Gemini inlineData image parts, Responses
+    // image_generation_call items) ride on the text / tool-call shape as
+    // `files`, which replay as the same parts and items.
+    if (
+      collapsed.files?.length &&
+      ("content" in fixtureResponse || "toolCalls" in fixtureResponse)
+    ) {
+      fixtureResponse = { ...fixtureResponse, files: collapsed.files };
+    }
     // A cited turn is the shape above plus its citations, which ride on the
     // ordered `blocks` (or on `responsesBlocks`, which the custom-tool branch
     // above already took). Uncited turns never enter here.
@@ -1072,6 +1086,18 @@ export async function proxyAndRecord(
         defaults.responsesTools,
       );
     }
+    // A provider's JSON error on an LLM wire is recorded as the provider sent
+    // it: a raw fixture replays its status and its own error body as is
+    // (Anthropic's `request_id`, Gemini's `code`/`status`, OpenAI's `param`),
+    // where the typed `{ error, status }` shape would be re-rendered in
+    // aimock's words. Other endpoints keep the typed error shape.
+    const errorWire =
+      upstreamStatus >= 400 && parsedResponse !== null
+        ? rawWireForProxy(providerKey, pathname)
+        : undefined;
+    if (errorWire) {
+      fixtureResponse = { raw: { wire: errorWire, status: upstreamStatus, json: parsedResponse } };
+    }
   }
 
   // Client may have closed its socket before upstream fired `end`.
@@ -1110,14 +1136,24 @@ export async function proxyAndRecord(
   const matchRequest = defaults.requestTransform ? defaults.requestTransform(request) : request;
   const metadata = buildFixtureMetadata(request, matchRequest, defaults.logger);
   const embeddingRequest = getEmbeddingRequest(request);
+  const match: FixtureMatch = {
+    ...buildFixtureMatch(matchRequest, defaults.record, defaults.logger),
+    ...(embeddingRequest && {
+      embeddingRequest: structuredClone(embeddingRequest),
+      ...(matchRequest.model !== undefined && { model: matchRequest.model }),
+    }),
+  };
+  // A provider error is one answer in a sequence, never a cached answer: the
+  // same request sent again (a retry) goes to the provider and is recorded
+  // after it, and replay plays the recorded errors once each, in order, before
+  // the answer that followed them (as VCR-style recorders play each recorded
+  // interaction once). Successes stay unsequenced and keep answering repeats.
+  const upstreamError = upstreamStatus >= 400;
+  if (upstreamError && !record.proxyOnly) {
+    match.sequenceIndex = nextErrorSequenceIndex(fixtures, match);
+  }
   const fixture: Fixture = {
-    match: {
-      ...buildFixtureMatch(matchRequest, defaults.record),
-      ...(embeddingRequest && {
-        embeddingRequest: structuredClone(embeddingRequest),
-        ...(matchRequest.model !== undefined && { model: matchRequest.model }),
-      }),
-    },
+    match,
     response: fixtureResponse,
     ...(recordedTimings && { recordedTimings }),
     ...(metadata && { metadata }),
@@ -1127,6 +1163,8 @@ export async function proxyAndRecord(
   if (collapsed?.truncated) {
     persistWarnings.push("Stream response was truncated — fixture may be incomplete");
   }
+  // Held before it is registered, so no request can match it in between.
+  if (upstreamError) holdRecordedError(fixture);
   const persistResult = persistFixture({
     record,
     providerKey,
@@ -1185,24 +1223,18 @@ export async function proxyAndRecord(
       if (handled) return "handled_by_hook";
     }
 
-    // Normalize status codes for the client: aimock acts as a gateway, so
-    // upstream provider details (429 rate-limits, 503 outages, etc.) should
-    // not leak. Successes → 200, errors → 502 (Bad Gateway).
-    const clientStatus = upstreamStatus >= 200 && upstreamStatus < 300 ? 200 : 502;
-    const isAudioRelay = ctString.toLowerCase().startsWith("audio/");
-    // When an upstream error (non-2xx) is relayed for an audio endpoint, the
-    // body is typically a JSON error object — override the content-type so
-    // clients don't try to decode JSON as audio.
-    const relayHeaders: Record<string, string> = {};
-    const clientCt =
-      (clientStatus >= 200 && clientStatus < 300) || !isAudioRelay
-        ? ctString || "application/json"
-        : "application/json";
-    if (clientCt) {
-      relayHeaders["Content-Type"] = clientCt;
-    }
-    res.writeHead(clientStatus, relayHeaders);
-    res.end(isBinaryStream || isAudioRelay ? rawBuffer : upstreamBody);
+    // A mock answers as the provider did: the client gets the provider's real
+    // status, body and content type, success and error alike (a 201 stays
+    // 201, a 429 stays 429), as every record/replay tool relays them. Only
+    // aimock's OWN failures (upstream unreachable, invalid upstream URL, body
+    // over the hard ceiling, no credential) answer with aimock's own 502.
+    const relayHeaders: Record<string, string> = {
+      "Content-Type": ctString || "application/json",
+    };
+    res.writeHead(upstreamStatus, relayHeaders);
+    // The provider's bytes as sent: `upstreamBody` is their UTF-8 decoding,
+    // which would corrupt any binary answer (an image, a file, audio).
+    res.end(rawBuffer);
   }
 
   return "relayed";
@@ -1211,6 +1243,71 @@ export async function proxyAndRecord(
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The raw-fixture wire of a proxied LLM request, from its provider and path:
+ * the same wire the LLM handler passes the router, so a recorded raw fixture
+ * is offered back to that handler. `undefined` for every other endpoint
+ * (embeddings, images, audio, video, ...), which keep the typed error shape.
+ */
+function rawWireForProxy(providerKey: RecordProviderKey, pathname: string): RawWireId | undefined {
+  const p = new URL(pathname, "http://localhost").pathname;
+  switch (providerKey) {
+    case "openai":
+    case "azure":
+    case "openrouter":
+    case "byteplus":
+      if (p.endsWith("/chat/completions")) return "openai-chat";
+      if (p.endsWith("/responses")) return "openai-responses";
+      return undefined;
+    case "anthropic":
+      return p.endsWith("/messages") ? "anthropic" : undefined;
+    case "gemini":
+    case "vertexai":
+      return /:(stream)?generateContent$/i.test(p) ? "gemini" : undefined;
+    case "gemini-interactions":
+      return "gemini-interactions";
+    case "bedrock":
+      if (/\/converse(-stream)?$/.test(p)) return "bedrock-converse";
+      if (/\/invoke(-with-response-stream)?$/.test(p)) return "bedrock-invoke";
+      return undefined;
+    case "cohere":
+      return p.endsWith("/chat") ? "cohere" : undefined;
+    case "ollama":
+      if (p.endsWith("/api/chat")) return "ollama";
+      if (p.endsWith("/api/generate")) return "ollama-generate";
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** Whether two matches select the same requests, `sequenceIndex` aside. */
+function sameMatchCriteria(a: FixtureMatch, b: FixtureMatch): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete("sequenceIndex");
+  for (const key of keys) {
+    const k = key as keyof FixtureMatch;
+    if (!isDeepStrictEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
+
+/**
+ * The `sequenceIndex` for a newly recorded provider error: one past the
+ * highest index among sequenced fixtures with the same match (loaded or
+ * recorded earlier), or 0 for the first.
+ */
+function nextErrorSequenceIndex(fixtures: Fixture[], match: FixtureMatch): number {
+  let next = 0;
+  for (const f of fixtures) {
+    const index = f.match.sequenceIndex;
+    if (index !== undefined && index >= next && sameMatchCriteria(f.match, match)) {
+      next = index + 1;
+    }
+  }
+  return next;
+}
 
 /**
  * Decodes a sequence of byte chunks to UTF-8 text for SSE/NDJSON frame
@@ -1386,12 +1483,8 @@ function makeUpstreamRequest(
             "X-Accel-Buffering": "no",
           };
           if (ctStr) relayHeaders["Content-Type"] = ctStr;
-          // Normalize status codes for the client: aimock acts as a gateway,
-          // so upstream provider details should not leak.
-          // Successes → 200, errors → 502 (Bad Gateway).
-          const rawStatus = res.statusCode ?? 200;
-          const clientStatus = rawStatus >= 200 && rawStatus < 300 ? 200 : 502;
-          clientRes.writeHead(clientStatus, relayHeaders);
+          // The provider's real status, as on every relay path.
+          clientRes.writeHead(res.statusCode ?? 200, relayHeaders);
           // Flush headers immediately so the client starts parsing frames
           // before the first data chunk arrives.
           if (typeof clientRes.flushHeaders === "function") clientRes.flushHeaders();
@@ -2134,6 +2227,7 @@ function buildFixtureResponse(
     if (
       !shaped.content &&
       !hasTools &&
+      !shaped.files?.length &&
       ![...(shaped.blocks ?? []), ...(shaped.responsesBlocks ?? [])].some(hasNativeCitations)
     ) {
       logger?.warn("Responses JSON collapse produced empty content — fixture may be incomplete");
@@ -2147,6 +2241,7 @@ function buildFixtureResponse(
         : shaped.blocks
           ? { blocks: shaped.blocks }
           : {}),
+      ...(shaped.files?.length ? { files: shaped.files } : {}),
       ...(shaped.reasoning ? { reasoning: shaped.reasoning } : {}),
       ...(shaped.webSearches?.length ? { webSearches: shaped.webSearches } : {}),
       ...(shaped.usage ? { usage: shaped.usage } : {}),
@@ -2323,6 +2418,10 @@ function buildFixtureResponse(
     const fnCallParts = parts.filter((p) => p.functionCall);
     const textParts = parts.filter((p) => typeof p.text === "string" && !p.thought);
     const thoughtParts = parts.filter((p) => p.thought === true && typeof p.text === "string");
+    // Generated pictures (inlineData image parts) replay as the same parts
+    // from the fixture's `files`.
+    const files = parts.flatMap((p) => geminiGeneratedFile(p) ?? []);
+    const filesSpread = files.length > 0 ? { files } : {};
     const hasToolCalls = fnCallParts.length > 0;
     const joinedText = textParts.map((p) => String(p.text ?? "")).join("");
     const hasContent = joinedText.length > 0;
@@ -2342,19 +2441,22 @@ function buildFixtureResponse(
           ...usageSpread,
           content: joinedText,
           toolCalls,
+          ...filesSpread,
           ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
         };
       }
       return {
         ...usageSpread,
         toolCalls,
+        ...filesSpread,
         ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
       };
     }
-    if (hasContent) {
+    if (hasContent || files.length > 0) {
       return {
         ...usageSpread,
         content: joinedText,
+        ...filesSpread,
         ...(geminiReasoning ? { reasoning: geminiReasoning } : {}),
       };
     }
@@ -2612,6 +2714,20 @@ function buildFixtureResponse(
 }
 
 /**
+ * Throw on an unknown `record.matchOn`. A typo such as "Request" would
+ * otherwise record last-message fixtures silently, and the collision it was
+ * meant to prevent would only show at replay.
+ */
+export function assertRecordMatchOn(record: RecordConfig): void {
+  const matchOn: unknown = record.matchOn;
+  if (matchOn !== undefined && matchOn !== "lastMessage" && matchOn !== "request") {
+    throw new Error(
+      `record.matchOn must be "lastMessage" or "request", got ${JSON.stringify(matchOn)}`,
+    );
+  }
+}
+
+/**
  * Derive fixture match criteria from the original request.
  */
 type EndpointType = NonNullable<FixtureMatch["endpoint"]>;
@@ -2619,6 +2735,7 @@ type EndpointType = NonNullable<FixtureMatch["endpoint"]>;
 export function buildFixtureMatch(
   request: ChatCompletionRequest,
   recordConfig?: RecordConfig,
+  logger?: { warn(...args: unknown[]): void },
 ): {
   userMessage?: string;
   inputText?: string;
@@ -2626,6 +2743,7 @@ export function buildFixtureMatch(
   endpoint?: EndpointType;
   turnIndex?: number;
   hasToolResult?: boolean;
+  requestHash?: string;
   context?: string;
 } {
   const match: {
@@ -2635,6 +2753,7 @@ export function buildFixtureMatch(
     endpoint?: EndpointType;
     turnIndex?: number;
     hasToolResult?: boolean;
+    requestHash?: string;
     context?: string;
   } = {};
 
@@ -2685,6 +2804,15 @@ export function buildFixtureMatch(
   ) {
     match.turnIndex = messages.filter((m) => m.role === "assistant").length;
     match.hasToolResult = currentTurnHasToolResult(messages);
+    // Whole-request matching (opt-in): the router requires the same hash, so
+    // conversations that share a last message but differ earlier (or only in
+    // the system prompt or tools) each keep their own answer. `request` here
+    // is the request after `requestTransform`, as the router hashes it.
+    if (recordConfig?.matchOn === "request") {
+      const requestHash = computeRequestHash(request, logger);
+      if (requestHash !== undefined) match.requestHash = requestHash;
+      else logger?.warn("matchOn request: this recording matches on the last message only");
+    }
   }
 
   if (request._context) {
@@ -2710,22 +2838,10 @@ function buildFixtureMetadata(
 ): { systemHash?: string; toolsHash?: string; requestHash?: string } | undefined {
   const meta: { systemHash?: string; toolsHash?: string } = {};
 
-  const messages = request.messages ?? [];
-  const systemTexts = messages
-    .filter((m) => m.role === "system")
-    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
-    .join("\n");
-  if (systemTexts) {
-    meta.systemHash = crypto.createHash("sha256").update(systemTexts).digest("hex").slice(0, 8);
-  }
-
-  if (request.tools && request.tools.length > 0) {
-    meta.toolsHash = crypto
-      .createHash("sha256")
-      .update(JSON.stringify(request.tools))
-      .digest("hex")
-      .slice(0, 8);
-  }
+  const systemHash = systemPromptHash(request);
+  if (systemHash !== undefined) meta.systemHash = systemHash;
+  const toolsHash = toolDefinitionsHash(request);
+  if (toolsHash !== undefined) meta.toolsHash = toolsHash;
 
   if (Object.keys(meta).length === 0) return undefined;
   const requestHash = computeRequestHash(matchRequest, logger);

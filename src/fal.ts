@@ -870,6 +870,66 @@ export interface FalQueueWalkResult {
 }
 
 /**
+ * A fal queue step the provider answered with an error status. The caller
+ * relays `status`, `body` and `contentType` to the client as the provider sent
+ * them, instead of aimock's own 502.
+ */
+export class FalUpstreamError extends Error {
+  constructor(
+    step: string,
+    readonly status: number,
+    readonly body: string,
+    readonly contentType: string,
+  ) {
+    super(`${step} ${status}: ${body.slice(0, 200)}`);
+    this.name = "FalUpstreamError";
+  }
+}
+
+/**
+ * The error for a non-2xx queue step: a provider error (4xx/5xx) the caller
+ * relays as is, or (a 1xx/3xx, e.g. a redirect the walk never follows) a plain
+ * failure the caller answers with aimock's own 502.
+ */
+function upstreamStepError(step: string, res: Response, text: string): Error {
+  if (res.status >= 400) {
+    return new FalUpstreamError(
+      step,
+      res.status,
+      text,
+      res.headers.get("content-type") ?? "application/json",
+    );
+  }
+  return new Error(`${step} ${res.status}: ${text.slice(0, 200)}`);
+}
+
+/**
+ * Relay a provider error from a fal queue walk: journal and write the
+ * provider's own status, content type and body. Returns false when `err` is
+ * not a provider error (the caller answers with its own 502).
+ */
+export function relayFalUpstreamError(
+  err: unknown,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  journal: Journal,
+  path: string,
+  body: ChatCompletionRequest,
+): boolean {
+  if (!(err instanceof FalUpstreamError)) return false;
+  journal.add({
+    method: req.method ?? "POST",
+    path,
+    headers: flattenHeaders(req.headers),
+    body,
+    response: { status: err.status, fixture: null, source: "proxy" },
+  });
+  res.writeHead(err.status, { "Content-Type": err.contentType });
+  res.end(err.body);
+  return true;
+}
+
+/**
  * Walk a fal-shaped queue protocol upstream: POST submit, poll status until
  * COMPLETED, GET final result. Returns the parsed final body and the result
  * response's billed quantity so the caller can persist the fixture and seed
@@ -960,7 +1020,7 @@ export async function walkFalQueue(args: {
   });
   const submitText = await submitRes.text();
   if (!submitRes.ok) {
-    throw new Error(`Submit ${submitRes.status}: ${submitText.slice(0, 200)}`);
+    throw upstreamStepError("Submit", submitRes, submitText);
   }
   const submitJson = parseJsonOrThrow(submitText, "Submit");
   // JSON.parse admits null/arrays/scalars — reject non-object envelopes with
@@ -1022,7 +1082,7 @@ export async function walkFalQueue(args: {
     });
     const statusText = await statusRes.text();
     if (!statusRes.ok) {
-      throw new Error(`Status ${statusRes.status}: ${statusText.slice(0, 200)}`);
+      throw upstreamStepError("Status", statusRes, statusText);
     }
     const statusParsed = parseJsonOrThrow(statusText, "Status");
     // Same non-object guard as the submit envelope above.
@@ -1048,7 +1108,7 @@ export async function walkFalQueue(args: {
   const resultRes = await fetch(resultUrl, { headers, signal: fetchSignal(), redirect: "manual" });
   const resultText = await resultRes.text();
   if (!resultRes.ok) {
-    throw new Error(`Result ${resultRes.status}: ${resultText.slice(0, 200)}`);
+    throw upstreamStepError("Result", resultRes, resultText);
   }
   return {
     body: parseJsonOrThrow(resultText, "Result"),
@@ -1153,6 +1213,8 @@ async function proxyAndRecordFalQueueSubmit(args: {
     // disconnected during the multi-second walk gets neither a write nor a
     // journal entry.
     if (res.destroyed || res.writableEnded) return "handled";
+    // A provider error reaches the client as the provider sent it.
+    if (relayFalUpstreamError(err, req, res, journal, pathname, syntheticReq)) return "handled";
     journal.add({
       method: req.method ?? "POST",
       path: pathname,

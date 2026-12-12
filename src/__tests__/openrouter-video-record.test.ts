@@ -4556,7 +4556,7 @@ describe("OpenRouter video record — round 6 CR", () => {
     expect(line).toContain("stub content error");
   });
 
-  test("a proxy-only content-fetch failure 502s with the upstream status AND a body sample", async () => {
+  test("a proxy-only content-fetch failure relays the provider's status and body", async () => {
     upstream = await startOpenRouterVideoUpstream({ contentStatus: 500 });
     const m = await startMock(upstream.url, { proxyOnly: true });
     const envelope = await submitJob(m, "proxy content failure sample");
@@ -4565,10 +4565,8 @@ describe("OpenRouter video record — round 6 CR", () => {
     };
 
     const dl = await fetch(poll.unsigned_urls[0], { headers: auth });
-    expect(dl.status).toBe(502);
-    const body = (await dl.json()) as { error: { message: string } };
-    expect(body.error.message).toContain("Content 500");
-    expect(body.error.message).toContain("stub content error");
+    expect(dl.status).toBe(500);
+    expect(await dl.text()).toContain("stub content error");
   });
 
   test("the non-array unsigned_urls warn fires once per job, not once per poll", async () => {

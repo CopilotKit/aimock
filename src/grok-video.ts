@@ -802,7 +802,7 @@ async function proxyGrokVideoSubmit(args: {
     return proxyError(msg);
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     defaults.logger.warn(
       `Upstream rejected the video submit (${fetched.status}) — relaying the upstream status`,
     );
@@ -987,7 +987,7 @@ async function proxyGrokVideoRecordPoll(args: {
     return;
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     logger.warn(
       `Upstream rejected the status poll for job ${job.upstreamRequestId} (${fetched.status}) — relaying the upstream status`,
     );

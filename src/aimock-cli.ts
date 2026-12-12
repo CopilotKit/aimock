@@ -9,6 +9,7 @@ import {
 } from "./config-loader.js";
 import { runConvertCli, type ConvertCliDeps } from "./convert.js";
 import { runValidateCli } from "./validate-cli.js";
+import { parseNormalizeFlag, type NormalizeRule } from "./normalize.js";
 
 const HELP = `
 Usage: aimock [options]
@@ -34,7 +35,9 @@ Options:
                         allowCrossOrigin). No flag turns it off; edit the config instead.
       --allowed-hosts <list>  Extra Host names the control API accepts (comma-separated,
                         repeatable; added to allowedHosts; env AIMOCK_ALLOWED_HOSTS)
-  -h, --help            Show this help message
+      --normalize <regex>   Remove what matches <regex> (or /regex/flags) from message text
+                        before matching and recording (repeatable; added to llm.normalize)
+  -h, --help           Show this help message
 
 Subcommands:
   convert               Convert third-party mock configs to aimock format
@@ -113,6 +116,7 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
         policy: { type: "string", multiple: true },
         "allow-cross-origin": { type: "boolean", default: false },
         "allowed-hosts": { type: "string", multiple: true },
+        normalize: { type: "string", multiple: true },
         help: { type: "boolean", short: "h", default: false },
       },
       strict: true,
@@ -174,6 +178,15 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
     allowedHosts.push(...entries);
   }
 
+  let normalize: NormalizeRule[];
+  try {
+    normalize = (values.normalize ?? []).map(parseNormalizeFlag);
+  } catch (err) {
+    logError(`Error: ${err instanceof Error ? err.message : String(err)}\n\n${HELP}`);
+    exit(1);
+    return;
+  }
+
   const configPath = resolve(values.config);
   let config;
   try {
@@ -225,6 +238,7 @@ export function runAimockCli(deps: AimockCliDeps = {}): void {
     ...(values.policy !== undefined ? { policy: parsedPolicy.policy } : {}),
     ...(values["allow-cross-origin"] ? { allowCrossOrigin: true } : {}),
     ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
+    ...(normalize.length > 0 ? { normalize } : {}),
   };
 
   async function main() {

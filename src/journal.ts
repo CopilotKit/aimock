@@ -37,16 +37,20 @@ const JOURNAL_BODY_CAP_BYTES = 64 * 1024; // 64 KB
  * content (e.g. CJK/emoji) whose code-unit count falls under the threshold
  * but whose byte size does not.
  */
-function capBody(body: JournalBody | null): JournalBody | null {
+function capBody(
+  body: JournalBody | null,
+  capBytes: number = JOURNAL_BODY_CAP_BYTES,
+): JournalBody | null {
   if (body === null) return null;
+  if (capBytes === 0) return body;
   const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") <= JOURNAL_BODY_CAP_BYTES) return body;
+  if (Buffer.byteLength(serialized, "utf8") <= capBytes) return body;
   // The marker is not a chat request, and `JournalBody` no longer claims it is
   // — downstream consumers (e.g. GET /journal) treat the body as opaque JSON.
   return {
     __aimock_truncated: true,
     originalByteSize: Buffer.byteLength(serialized, "utf8"),
-    note: "body truncated by aimock journal cap (64 KB limit)",
+    note: `body truncated by aimock journal cap (${capBytes} byte limit; journalBodyMaxBytes raises it)`,
   };
 }
 
@@ -121,6 +125,7 @@ function matchCriteriaEqual(a: FixtureMatch, b: FixtureMatch): boolean {
     fieldEqual(a.endpoint, b.endpoint) &&
     fieldEqual(a.turnIndex, b.turnIndex) &&
     fieldEqual(a.hasToolResult, b.hasToolResult) &&
+    fieldEqual(a.requestHash, b.requestHash) &&
     fieldEqual(a.toolResultContains, b.toolResultContains) &&
     fieldEqual(a.context, b.context)
   );
@@ -174,6 +179,12 @@ export interface JournalOptions {
    */
   fixtureCountsMaxTestIds?: number;
   /**
+   * Largest request body (UTF-8 bytes of its JSON) an entry keeps whole;
+   * larger bodies become a truncation marker. 0 keeps every body whole.
+   * Omitted, negative or not a finite number: 64 KB.
+   */
+  maxBodyBytes?: number;
+  /**
    * Called with every entry {@link Journal.add} creates, right after it is
    * recorded. The hook exists so an embedder can attribute an entry to the
    * request that produced it WITHOUT touching each of the ~100 `journal.add`
@@ -211,9 +222,15 @@ export class Journal implements MisbehaviorCounters {
   private readonly maxEntries: number;
   private readonly fixtureCountsMaxTestIds: number;
   private readonly onAdd?: (entry: JournalEntry) => void;
+  private readonly maxBodyBytes: number;
 
   constructor(options: JournalOptions = {}) {
     this.onAdd = options.onAdd;
+    const bodyCap = options.maxBodyBytes;
+    this.maxBodyBytes =
+      bodyCap !== undefined && Number.isFinite(bodyCap) && bodyCap >= 0
+        ? Math.floor(bodyCap)
+        : JOURNAL_BODY_CAP_BYTES;
     // Treat 0 or negative as "unbounded" to preserve prior behavior when
     // the option is omitted or explicitly disabled.
     const cap = options.maxEntries;
@@ -257,7 +274,7 @@ export class Journal implements MisbehaviorCounters {
       // Credential query values never reach the stored path (headers are
       // masked upstream by flattenHeaders).
       path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
-      body: capBody(entry.body),
+      body: capBody(entry.body, this.maxBodyBytes),
     };
     // Stale-fixture check (#638): the matcher marked this request object when
     // the fixture it served was recorded on a different request.

@@ -88,6 +88,7 @@ describe("timing-aware replay through handleCompletions", () => {
     instance = await createServer(fixtures, {
       port: 0,
       chunkSize: 5, // small chunks to generate multiple SSE frames
+      replaySpeed: 1, // opt in to the recorded pace
     });
 
     const start = Date.now();
@@ -163,6 +164,7 @@ describe("timing-aware replay through handleCompletions", () => {
     instance = await createServer(fixtures, {
       port: 0,
       chunkSize: 5,
+      replaySpeed: 1, // opt in to the recorded pace
     });
 
     const start = Date.now();
@@ -250,4 +252,153 @@ describe("timing-aware replay through handleCompletions", () => {
     const content = chunks.map((c) => c.choices?.[0]?.delta?.content ?? "").join("");
     expect(content).toContain("Hello backward compat");
   });
+});
+
+// A recording replays at once unless a replay speed opts in to its pace, as
+// VCR-style recorders replay (Polly.JS `timing: Timing.fixed(0)` by default,
+// `Timing.relative(n)` to replay the recorded timing; vcrpy, Ruby VCR, Nock,
+// WireMock and Hoverfly replay instantly). Each wire below would wait 1.2 s
+// at the recorded pace.
+describe("recorded timings replay at once unless a replay speed is set", () => {
+  const timings: RecordedTimings = {
+    ttftMs: 400,
+    interChunkDelaysMs: [200, 200, 200, 200],
+    totalDurationMs: 1200,
+  };
+  const wires: Array<{
+    name: string;
+    path: string;
+    body: (text: string) => Record<string, unknown>;
+    headers?: Record<string, string>;
+  }> = [
+    {
+      name: "OpenAI chat (SSE)",
+      path: "/v1/chat/completions",
+      body: (text) => ({
+        model: "gpt-4",
+        stream: true,
+        messages: [{ role: "user", content: text }],
+      }),
+    },
+    {
+      name: "OpenAI Responses (SSE)",
+      path: "/v1/responses",
+      body: (text) => ({ model: "gpt-5", stream: true, input: text }),
+    },
+    {
+      name: "Anthropic messages (SSE)",
+      path: "/v1/messages",
+      headers: { "x-api-key": "k", "anthropic-version": "2023-06-01" },
+      body: (text) => ({
+        model: "claude-sonnet-4-5",
+        max_tokens: 100,
+        stream: true,
+        messages: [{ role: "user", content: text }],
+      }),
+    },
+    {
+      name: "Gemini (SSE)",
+      path: "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      body: (text) => ({ contents: [{ role: "user", parts: [{ text }] }] }),
+    },
+    {
+      name: "Ollama (NDJSON)",
+      path: "/api/chat",
+      body: (text) => ({
+        model: "llama3",
+        stream: true,
+        messages: [{ role: "user", content: text }],
+      }),
+    },
+    {
+      name: "Cohere (SSE)",
+      path: "/v2/chat",
+      body: (text) => ({
+        model: "command-r-plus",
+        stream: true,
+        messages: [{ role: "user", content: text }],
+      }),
+    },
+    {
+      name: "Bedrock (event stream)",
+      path: "/model/anthropic.claude-3-haiku/invoke-with-response-stream",
+      body: (text) => ({
+        anthropic_version: "bedrock-2023-05-31",
+        max_tokens: 100,
+        messages: [{ role: "user", content: text }],
+      }),
+    },
+  ];
+
+  async function timed(
+    url: string,
+    wire: (typeof wires)[number],
+    text: string,
+  ): Promise<{ status: number; ms: number; bytes: number }> {
+    const started = Date.now();
+    const res = await fetch(`${url}${wire.path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...wire.headers },
+      body: JSON.stringify(wire.body(text)),
+    });
+    const body = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, ms: Date.now() - started, bytes: body.length };
+  }
+
+  it.each(wires)(
+    "$name: instant by default, recorded pace with replaySpeed 1",
+    async (wire) => {
+      const fixtures: Fixture[] = [
+        {
+          match: { userMessage: "default-pace" },
+          response: { content: "Hello world, replayed from a recording" },
+          recordedTimings: timings,
+        },
+        {
+          match: { userMessage: "fixture-pace" },
+          response: { content: "Hello world, replayed from a recording" },
+          recordedTimings: timings,
+          replaySpeed: 1,
+        },
+      ];
+      instance = await createServer(fixtures, { port: 0, chunkSize: 8 });
+      const instant = await timed(instance.url, wire, "default-pace");
+      expect(instant.status).toBe(200);
+      expect(instant.bytes).toBeGreaterThan(0);
+      expect(instant.ms).toBeLessThan(400);
+      const paced = await timed(instance.url, wire, "fixture-pace");
+      expect(paced.status).toBe(200);
+      expect(paced.ms).toBeGreaterThanOrEqual(1000);
+    },
+    15000,
+  );
+
+  it("a server-level replaySpeed opts every recorded fixture in", async () => {
+    const fixtures: Fixture[] = [
+      {
+        match: { userMessage: "server-pace" },
+        response: { content: "Hello world, replayed from a recording" },
+        recordedTimings: timings,
+      },
+    ];
+    instance = await createServer(fixtures, { port: 0, chunkSize: 8, replaySpeed: 2 });
+    const paced = await timed(instance.url, wires[0], "server-pace");
+    expect(paced.status).toBe(200);
+    // 1.2 s recorded at 2x: about 600 ms.
+    expect(paced.ms).toBeGreaterThanOrEqual(500);
+  }, 15000);
+
+  it("an explicit streamingProfile still paces by default", async () => {
+    const fixtures: Fixture[] = [
+      {
+        match: { userMessage: "profile-pace" },
+        response: { content: "Hello world" },
+        streamingProfile: { ttft: 500, tps: 1000 },
+      },
+    ];
+    instance = await createServer(fixtures, { port: 0, chunkSize: 8 });
+    const paced = await timed(instance.url, wires[0], "profile-pace");
+    expect(paced.status).toBe(200);
+    expect(paced.ms).toBeGreaterThanOrEqual(450);
+  }, 15000);
 });

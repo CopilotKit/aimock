@@ -133,7 +133,9 @@
           A client that ignores <code>nextPageToken</code> sees only the first page. Negative,
           noninteger, or nonnumeric sizes and invalid tokens return 400
           <code>INVALID_ARGUMENT</code>. aimock uses base64 offset tokens. Exact error details are
-          local contracts. Authenticated upstream catalog errors were not measured.
+          local contracts. To serve Google's own answers, including its 400
+          <code>API_KEY_INVALID</code> for a wrong key, record them once in record mode (see
+          <a href="/record-replay#catalog-and-count-routes">Record &amp; Replay</a>).
         </p>
         <p>
           Model metadata is synthetic: <code>name</code> is <code>models/&lt;id&gt;</code>,
@@ -190,8 +192,9 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           Missing or invalid contents return 400 <code>INVALID_ARGUMENT</code>.
         </p>
         <p>
-          Catalog and count routes never proxy or record. Count POSTs create internal journal
-          entries. Catalog GETs do not. See
+          Count routes never proxy or record, and their POSTs create internal journal entries.
+          Catalog GETs are recorded in record mode and replayed from recorded fixtures; without a
+          recording they answer locally and create no journal entry. See
           <a href="/record-replay#catalog-and-count-routes">Record &amp; Replay</a>.
         </p>
 

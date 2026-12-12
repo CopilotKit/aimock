@@ -1043,10 +1043,10 @@ async function proxyOpenRouterVideoRecordContent(args: {
     proxyError(err instanceof Error ? err.message : "Unknown proxy error");
     return;
   }
-  if (contentRes.status === 401 || contentRes.status === 403) {
-    // Real-API fidelity: an upstream auth rejection is the client's
-    // problem (bad or expired Bearer) — relay the upstream status and body
-    // instead of wrapping them in a generic 502 proxy_error. The body read
+  if (contentRes.status >= 400) {
+    // Real-API fidelity: a provider error (any 4xx/5xx: a bad Bearer, a
+    // rate limit, an outage) is the provider's answer — relay the upstream
+    // status and body instead of wrapping them in a generic 502 proxy_error. The body read
     // is bounded like every other upstream body on this surface (the header
     // timer was cleared when the head arrived, so a bare arrayBuffer() here
     // could hang forever): idle semantics from `record.bodyTimeoutMs` plus a
@@ -1874,12 +1874,11 @@ async function proxyOpenRouterVideoSubmit(args: {
     return proxyError(msg);
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
-    // Real-API fidelity (mirrors the poll and content paths): an upstream
-    // auth rejection is the client's problem (bad or expired Bearer) — relay
-    // the upstream status and body verbatim instead of wrapping them in a
-    // generic 502 proxy_error. No job is created; a retried submit with
-    // fixed credentials proxies again.
+  if (fetched.status >= 400) {
+    // Real-API fidelity (mirrors the poll and content paths): a provider
+    // error (any 4xx/5xx) is the provider's answer — relay the upstream
+    // status and body verbatim instead of wrapping them in a generic 502
+    // proxy_error. No job is created; a retried submit proxies again.
     defaults.logger.warn(
       `Upstream rejected the video submit (${fetched.status}) — relaying the upstream status`,
     );
@@ -2139,12 +2138,11 @@ async function proxyOpenRouterVideoRecordPoll(args: {
     return;
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
-    // Real-API fidelity (mirrors the content path): an upstream auth
-    // rejection is the client's problem (bad or expired Bearer) — relay the
-    // upstream status and body verbatim instead of wrapping them in a
-    // generic 502 proxy_error. The job is untouched: a later poll with fixed
-    // credentials proxies again.
+  if (fetched.status >= 400) {
+    // Real-API fidelity (mirrors the content path): a provider error (any
+    // 4xx/5xx) is the provider's answer — relay the upstream status and body
+    // verbatim instead of wrapping them in a generic 502 proxy_error. The job
+    // is untouched: a later poll proxies again.
     logger.warn(
       `Upstream rejected the status poll for job ${job.upstreamJobId} (${fetched.status}) — relaying the upstream status`,
     );

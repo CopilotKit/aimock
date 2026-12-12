@@ -55,6 +55,7 @@ test("a K4 duplicate-id reply extends the recorded gaps before sizing the non-st
     misbehavior: "tool-call-id-duplicate",
     response: { toolCalls: [{ name: "weather", arguments: '{"city":"Paris"}' }] },
     recordedTimings: timings,
+    replaySpeed: 1,
     nonStreamingTimingAllProviders: true,
     chunkSize: 10,
   });

@@ -132,11 +132,14 @@ export function keepAuthoredToolArguments(): void {
 
 /**
  * The fixture tool-call arguments a wire serves on its normal (no misbehavior)
- * path. Valid JSON gives the parsed value, its re-serialized text, and the
- * authored text. Invalid JSON logs one warning and, by default, is served as
- * `{}` / `"{}"`, as in 1.44.0. With `strictToolArguments`, an object wire
- * (`"object"`) throws {@link InvalidToolArgumentsError} and a string wire
- * (`"string"`) serves the authored text unchanged.
+ * path. Valid JSON gives the parsed value, the text to serve, and the authored
+ * text. An object wire (`"object"`) serves `value`; a string wire (`"string"`)
+ * serves `text`, which is the authored string byte for byte (a recorded
+ * provider's own spacing included), never a re-serialization of `value`.
+ * Invalid JSON logs one warning and, by default, is served as `{}` / `"{}"`, as
+ * in 1.44.0. With `strictToolArguments`, an object wire throws
+ * {@link InvalidToolArgumentsError} and a string wire serves the authored text
+ * unchanged.
  */
 export function servedToolArgs(
   tc: Pick<ToolCall, "name" | "arguments">,
@@ -144,7 +147,7 @@ export function servedToolArgs(
   logger?: Logger,
 ): { value: unknown; text: string; raw: string } {
   const args = toolArgsForWire(tc);
-  if (args.kind === "parsed") return args;
+  if (args.kind === "parsed") return wire === "string" ? { ...args, text: args.raw } : args;
   const scope = toolArgumentsScope.getStore();
   (logger ?? scope?.logger)?.warn(
     `Malformed JSON in fixture tool call arguments for "${tc.name}": ${tc.arguments}`,
@@ -3097,6 +3100,34 @@ export class RequestBodyTooLargeError extends Error {
 }
 
 /**
+ * The exact bytes each request's body arrived as, kept by every body read
+ * ({@link readBodyBuffer}, and so {@link readBody}; {@link readBodyBufferBounded}
+ * when it kept the body). A route that hands the recorder the body as text
+ * (`readBody`'s UTF-8 decoding) would otherwise forward a binary upload with
+ * every invalid byte turned into U+FFFD; {@link exactRequestBody} lets the
+ * recorder forward what the client sent instead, whatever the route.
+ */
+const requestBodyBytes = new WeakMap<http.IncomingMessage, Buffer>();
+
+/**
+ * The body to forward upstream for `req`: the bytes the client sent when
+ * `body` is exactly their UTF-8 decoding (what `readBody` returned), else
+ * `body` unchanged. A route that rewrote the body before forwarding it keeps
+ * its rewrite; one that forwards what it read forwards the original bytes, so
+ * a multipart upload (an image edit's picture, an audio file) reaches the
+ * provider byte for byte.
+ */
+export function exactRequestBody(
+  req: http.IncomingMessage,
+  body: string | Buffer | undefined,
+): string | Buffer | undefined {
+  if (typeof body !== "string") return body;
+  const bytes = requestBodyBytes.get(req);
+  if (bytes === undefined || bytes.length < body.length) return body;
+  return bytes.toString() === body ? bytes : body;
+}
+
+/**
  * Read a request body as raw bytes, preserving every octet.
  *
  * This is the byte-level primitive {@link readBody} is built on: routes that
@@ -3127,7 +3158,9 @@ export function readBodyBuffer(
     req.on("end", () => {
       if (!settled) {
         settled = true;
-        resolve(Buffer.concat(chunks));
+        const body = Buffer.concat(chunks);
+        requestBodyBytes.set(req, body);
+        resolve(body);
       }
     });
     req.on("error", (err) => {
@@ -3199,7 +3232,9 @@ export function readBodyBufferBounded(
     req.on("end", () => {
       if (settled) return;
       settled = true;
-      resolve({ buffer: chunks === null ? null : Buffer.concat(chunks), bytesRead: totalBytes });
+      const buffer = chunks === null ? null : Buffer.concat(chunks);
+      if (buffer !== null) requestBodyBytes.set(req, buffer);
+      resolve({ buffer, bytesRead: totalBytes });
     });
     req.on("error", (err) => {
       if (!settled) {
