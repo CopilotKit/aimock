@@ -256,6 +256,7 @@ type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -494,6 +495,7 @@ interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxBodyBytes?: number;
     maxEntries?: number;
@@ -1085,6 +1087,7 @@ interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)

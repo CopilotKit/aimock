@@ -87,7 +87,8 @@ Options:
                             authErrors=legacy|native (default: legacy),
                             modelCatalog=legacy|native (default: legacy)
       --journal-max <n>     Max request entries retained in memory (default: 1000, 0 = unbounded)
-      --journal-body-max <bytes>  Largest request body a journal entry keeps whole (default: 65536, 0 = never truncate)
+      --journal-body-cap <bytes>  Max size of each request body a journal entry keeps; bigger ones
+                            are kept as a truncation marker (default: 65536, 0 = keep whole)
       --fixture-counts-max <n>  Max unique testIds retained in fixture match-count map (default: 500, 0 = unbounded)
       --provider-openai <url>     Upstream URL for OpenAI (used with --record)
       --provider-anthropic <url>  Upstream URL for Anthropic
@@ -174,7 +175,7 @@ const { values } = parseArgs({
     "chaos-seed": { type: "string" },
     "chaos-keys-max": { type: "string" },
     "journal-max": { type: "string", default: "1000" },
-    "journal-body-max": { type: "string" },
+    "journal-body-cap": { type: "string", default: "65536" },
     "fixture-counts-max": { type: "string", default: "500" },
     help: { type: "boolean", default: false },
   },
@@ -190,7 +191,14 @@ if (values.help) {
 // so a blank --port bound a random port, a blank --journal-max / --fixture-counts-max
 // meant "unbounded", and a blank --host reached listen() as "", which binds every
 // interface instead of the documented 127.0.0.1. (aimock-cli.ts refuses the same.)
-for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"] as const) {
+for (const name of [
+  "port",
+  "host",
+  "latency",
+  "journal-max",
+  "journal-body-cap",
+  "fixture-counts-max",
+] as const) {
   const value = values[name];
   if (value !== undefined && value.trim() === "") {
     console.error(`Error: --${name} requires a non-empty value.\n\n${HELP}`);
@@ -294,14 +302,10 @@ if (Number.isNaN(journalMax) || !Number.isInteger(journalMax) || journalMax < 0)
   process.exit(1);
 }
 
-const journalBodyMaxStr = values["journal-body-max"];
-const journalBodyMax = journalBodyMaxStr === undefined ? undefined : Number(journalBodyMaxStr);
-if (
-  journalBodyMax !== undefined &&
-  (journalBodyMaxStr === "" || !Number.isInteger(journalBodyMax) || journalBodyMax < 0)
-) {
+const journalBodyCap = Number(values["journal-body-cap"]);
+if (!Number.isInteger(journalBodyCap) || journalBodyCap < 0) {
   console.error(
-    `Invalid journal-body-max: ${journalBodyMaxStr} (must be a non-negative integer of bytes; 0 = never truncate)`,
+    `Invalid journal-body-cap: ${values["journal-body-cap"]} (must be a non-negative integer of bytes; 0 = keep whole)`,
   );
   process.exit(1);
 }
@@ -851,7 +855,7 @@ async function main() {
       enableMisbehavior: values.misbehavior,
       ...(responsesTools !== undefined ? { responsesTools } : {}),
       journalMaxEntries: journalMax,
-      ...(journalBodyMax !== undefined && { journalBodyMaxBytes: journalBodyMax }),
+      journalBodyCapBytes: journalBodyCap,
       fixtureCountsMaxTestIds: fixtureCountsMax,
       ...(chaosKeysMax !== undefined ? { chaosKeysMax } : {}),
       auth: resolveInboundAuth(selectInboundAuthSource(undefined)).publicConfig,

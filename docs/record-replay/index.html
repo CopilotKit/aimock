@@ -332,12 +332,14 @@
               </td>
             </tr>
             <tr>
-              <td><code>--journal-body-max &lt;bytes&gt;</code></td>
+              <td><code>--journal-body-cap &lt;bytes&gt;</code></td>
               <td>
-                Largest request body a journal entry keeps whole (default: <code>65536</code>;
-                <code>0</code> = never truncate). Programmatic: <code>journalBodyMaxBytes</code>.
-                Raise it when a test reads an agent's requests back from the journal: a long system
-                prompt and many tools pass 64 KB.
+                Max size of each copy of a request a journal entry keeps (<code>body</code> and
+                <code>requestBody</code>); a bigger one is kept as the
+                <code>__aimock_truncated</code> marker (default: <code>65536</code>;
+                <code>0</code> = keep every body whole; programmatic:
+                <code>journalBodyCapBytes</code>). Raise it only on a short-lived test server whose
+                tests read large requests back from the journal.
               </td>
             </tr>
             <tr>
@@ -455,7 +457,8 @@
         </table>
         <p>
           A blank value for <code>--port</code>, <code>--host</code>, <code>--latency</code>,
-          <code>--journal-max</code> or <code>--fixture-counts-max</code> is a usage error (<code
+          <code>--journal-max</code>, <code>--journal-body-cap</code> or
+          <code>--fixture-counts-max</code> is a usage error (<code
             >Error: --port requires a non-empty value.</code
           >), not a silent default.
         </p>

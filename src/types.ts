@@ -614,6 +614,14 @@ export interface ToolCall {
    * every other wire.
    */
   namespace?: string;
+  /**
+   * Gemini 3 and later only: the thought signature served on this call when it is the first call
+   * of the reply (a recorded real one). Without it aimock issues its own. Served as the
+   * `functionCall` part's `thoughtSignature` (native API, Vertex AI) or the tool call's
+   * `extra_content.google.thought_signature` (Google's OpenAI-compatible Chat Completions), and
+   * accepted when a request sends it back. Ignored by every other model and wire.
+   */
+  thoughtSignature?: string;
 }
 
 /**
@@ -663,7 +671,15 @@ export type FixtureBlock =
        */
       continuesMessage?: boolean;
     }
-  | { type: "toolCall"; name: string; arguments: string; id?: string; namespace?: string };
+  | {
+      type: "toolCall";
+      name: string;
+      arguments: string;
+      id?: string;
+      namespace?: string;
+      /** Gemini 3 and later: see {@link ToolCall.thoughtSignature}. */
+      thoughtSignature?: string;
+    };
 
 /**
  * An ordered block for {@link ContentWithToolCallsResponse.responsesBlocks}:
@@ -1253,6 +1269,8 @@ export interface FixtureFileToolCall {
   id?: string;
   /** OpenAI Responses namespace; see {@link ToolCall.namespace}. */
   namespace?: string;
+  /** Gemini 3 and later; see {@link ToolCall.thoughtSignature}. */
+  thoughtSignature?: string;
 }
 
 /** On-disk counterpart of {@link CustomToolCall} (`customToolCalls` entries). */
@@ -1293,6 +1311,8 @@ export type FixtureFileBlock =
       arguments: string | Record<string, unknown> | unknown[];
       id?: string;
       namespace?: string;
+      /** Gemini 3 and later; see {@link ToolCall.thoughtSignature}. */
+      thoughtSignature?: string;
     };
 
 /** On-disk counterpart of {@link ResponsesFixtureBlock} (`responsesBlocks` entries). */
@@ -1501,10 +1521,12 @@ export interface JournalEntry {
   headers: Record<string, string>;
   body: JournalBody | null;
   /**
-   * The request body exactly as the client sent it (parsed JSON), on the Anthropic Messages and
-   * OpenAI Responses endpoints. `body` is the request as fixtures match it, which leaves out what a
-   * test of the client must see: thinking blocks and their signatures, reasoning items and their
-   * encrypted content, `cache_control` marks, `thinking`, `store` and `include`.
+   * The request body exactly as the client sent it (parsed JSON), on the Anthropic Messages,
+   * OpenAI Responses, Chat Completions (OpenAI, Google's OpenAI-compatible endpoint, OpenRouter,
+   * Azure OpenAI, BytePlus) and native Gemini / Vertex AI endpoints. `body` is the request as
+   * fixtures match it, which leaves out what a test of the client must see: thinking blocks and
+   * their signatures, reasoning items and their encrypted content, Gemini thought signatures,
+   * `cache_control` marks, `thinking`, `store` and `include`.
    *
    * Capped like `body`: a request whose JSON is over 64 KB is kept as the truncation marker
    * `{ __aimock_truncated: true, originalByteSize, note }`, so a long session does not hold every
@@ -2014,15 +2036,16 @@ export interface MockServerOptions {
    */
   journalMaxEntries?: number;
   /**
-   * Largest request body, in UTF-8 bytes of its JSON, that a journal entry
-   * keeps whole. A larger body is replaced by a truncation marker. 0 keeps
-   * every body whole.
+   * Maximum UTF-8 byte size of each copy of a request a journal entry keeps (`body` and
+   * `requestBody`). A bigger one is kept as the truncation marker
+   * `{ __aimock_truncated: true, originalByteSize, note }`.
    *
-   * Default: 65536 (64 KB). An agent's request (a long system prompt, many
-   * tool definitions, a long conversation) often exceeds that; a harness that
-   * reads requests back from the journal raises it.
+   * Default: 65536 (64 KB). 0 keeps every body whole, for a short-lived test server whose tests
+   * read requests over 64 KB back from the journal; a long-running server should keep a cap, as
+   * each request of a tool loop carries the whole conversation so far. CLI:
+   * `--journal-body-cap <bytes>`.
    */
-  journalBodyMaxBytes?: number;
+  journalBodyCapBytes?: number;
   /**
    * Maximum number of unique testIds retained in the journal's fixture
    * match-count map. Oldest testIds are dropped FIFO when the cap is
