@@ -31,7 +31,12 @@ export function offeredClaudeTools(
   const declared = new Map<string, Record<string, unknown>>();
   const offered = new Map<string | number, Record<string, unknown>>();
   for (const [index, tool] of (Array.isArray(tools) ? tools : []).entries()) {
-    if (!isObject(tool)) continue;
+    // An entry that is not a named tool passes through as offered, as before: a non-object one as
+    // a tool with no fields.
+    if (!isObject(tool)) {
+      offered.set(index, {});
+      continue;
+    }
     const name = typeof tool.name === "string" ? tool.name : undefined;
     if (name === undefined) {
       offered.set(index, tool);
