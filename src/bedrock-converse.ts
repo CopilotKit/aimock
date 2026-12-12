@@ -112,6 +112,110 @@ function parseConverseToolArgumentsForStream(toolCall: ToolCall, logger: Logger)
   return servedToolArgs(toolCall, "string", logger).text;
 }
 
+type ConverseStreamEvent = { eventType: string; payload: object };
+
+/** The recorded reasoning artifacts a fixture response may carry (see TextResponse). */
+function reasoningArtifactsOf(response: object): {
+  signature?: string;
+  redacted: string[];
+} {
+  const { reasoningSignature, redactedThinking } = response as {
+    reasoningSignature?: unknown;
+    redactedThinking?: unknown;
+  };
+  return {
+    ...(typeof reasoningSignature === "string" && reasoningSignature
+      ? { signature: reasoningSignature }
+      : {}),
+    redacted: Array.isArray(redactedThinking)
+      ? redactedThinking.filter((one): one is string => typeof one === "string" && !!one)
+      : [],
+  };
+}
+
+/**
+ * A Converse stream with a recorded reasoning signature and redacted reasoning put back, as Bedrock
+ * streams them: the signature as a `reasoningContent.signature` delta closing the reasoning block,
+ * each redacted block as a `reasoningContent.redactedContent` delta in a block of its own right after
+ * it (xAI Grok's shape), later blocks' indices moved up to make room. No artifacts: unchanged.
+ */
+function withConverseReasoningArtifacts(
+  events: ConverseStreamEvent[],
+  reasoning: string | undefined,
+  response: object,
+): ConverseStreamEvent[] {
+  const { signature, redacted } = reasoningArtifactsOf(response);
+  if (!(reasoning && signature) && redacted.length === 0) return events;
+  const indexOf = (event: ConverseStreamEvent) =>
+    (event.payload as { contentBlockIndex?: unknown }).contentBlockIndex;
+  const base = reasoning ? 1 : 0;
+  const out: ConverseStreamEvent[] = events.map((event) => {
+    const index = indexOf(event);
+    return typeof index === "number" && index >= base && redacted.length > 0
+      ? { ...event, payload: { ...event.payload, contentBlockIndex: index + redacted.length } }
+      : event;
+  });
+  const reasoningStop = reasoning
+    ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0)
+    : -1;
+  if (reasoning && signature && reasoningStop >= 0)
+    out.splice(reasoningStop, 0, {
+      eventType: "contentBlockDelta",
+      payload: { contentBlockIndex: 0, delta: { reasoningContent: { signature } } },
+    });
+  const after = reasoning
+    ? out.findIndex((event) => event.eventType === "contentBlockStop" && indexOf(event) === 0) + 1
+    : out.findIndex((event) => event.eventType === "messageStart") + 1;
+  out.splice(
+    after,
+    0,
+    ...redacted.flatMap((data, at): ConverseStreamEvent[] => [
+      {
+        eventType: "contentBlockDelta",
+        payload: {
+          contentBlockIndex: base + at,
+          delta: { reasoningContent: { redactedContent: data } },
+        },
+      },
+      { eventType: "contentBlockStop", payload: { contentBlockIndex: base + at } },
+    ]),
+  );
+  return out;
+}
+
+/** The same for a non-streaming Converse answer's content blocks. */
+function withConverseReasoningArtifactsBody(
+  body: object,
+  reasoning: string | undefined,
+  response: object,
+): object {
+  const { signature, redacted } = reasoningArtifactsOf(response);
+  if (!(reasoning && signature) && redacted.length === 0) return body;
+  const message = (body as { output?: { message?: { content?: unknown } } }).output?.message;
+  if (!message || !Array.isArray(message.content)) return body;
+  const content = [...(message.content as Array<Record<string, unknown>>)];
+  const at = content.findIndex(
+    (block) =>
+      typeof block.reasoningContent === "object" &&
+      block.reasoningContent !== null &&
+      "reasoningText" in (block.reasoningContent as object),
+  );
+  if (at >= 0 && reasoning && signature) {
+    const inner = (content[at] as { reasoningContent: { reasoningText: object } }).reasoningContent
+      .reasoningText;
+    content[at] = { reasoningContent: { reasoningText: { ...inner, signature } } };
+  }
+  content.splice(
+    at + 1,
+    0,
+    ...redacted.map((data) => ({ reasoningContent: { redactedContent: data } })),
+  );
+  return {
+    ...body,
+    output: { ...(body as { output: object }).output, message: { ...message, content } },
+  };
+}
+
 function buildBedrockStreamTextEvents(
   content: string,
   chunkSize: number,
@@ -1231,13 +1335,17 @@ export async function handleConverse(
       journalEntry,
       fixture,
       () =>
-        buildConverseContentWithToolCallsResponse(
-          response.content ?? "",
-          functionToolCalls,
-          logger,
+        withConverseReasoningArtifactsBody(
+          buildConverseContentWithToolCallsResponse(
+            response.content ?? "",
+            functionToolCalls,
+            logger,
+            effReasoning,
+            overrides,
+            response.blocks,
+          ),
           effReasoning,
-          overrides,
-          response.blocks,
+          response,
         ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
@@ -1269,7 +1377,12 @@ export async function handleConverse(
       res,
       journalEntry,
       fixture,
-      () => buildConverseTextResponse(response.content, effReasoning, overrides),
+      () =>
+        withConverseReasoningArtifactsBody(
+          buildConverseTextResponse(response.content, effReasoning, overrides),
+          effReasoning,
+          response,
+        ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
     return;
@@ -1301,7 +1414,12 @@ export async function handleConverse(
       res,
       journalEntry,
       fixture,
-      () => buildConverseToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
+      () =>
+        withConverseReasoningArtifactsBody(
+          buildConverseToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
+          effReasoning,
+          response,
+        ),
       jsonOpts(servedPayloadLength(response, effReasoning)),
     );
     return;
@@ -1658,14 +1776,18 @@ export async function handleConverseStream(
       response: { status: 200, fixture },
     });
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Bedrock Converse");
-    const events = buildBedrockStreamContentWithToolCallsEvents(
-      response.content ?? "",
-      functionToolCalls,
-      chunkSize,
-      logger,
+    const events = withConverseReasoningArtifacts(
+      buildBedrockStreamContentWithToolCallsEvents(
+        response.content ?? "",
+        functionToolCalls,
+        chunkSize,
+        logger,
+        effReasoning,
+        overrides,
+        response.blocks,
+      ),
       effReasoning,
-      overrides,
-      response.blocks,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;
@@ -1692,11 +1814,10 @@ export async function handleConverseStream(
       body: completionReq,
       response: { status: 200, fixture },
     });
-    const events = buildBedrockStreamTextEvents(
-      response.content,
-      chunkSize,
+    const events = withConverseReasoningArtifacts(
+      buildBedrockStreamTextEvents(response.content, chunkSize, effReasoning, overrides),
       effReasoning,
-      overrides,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;
@@ -1724,12 +1845,16 @@ export async function handleConverseStream(
       response: { status: 200, fixture },
     });
     const functionToolCalls = requireEmittedFunctionToolCalls(response, "Bedrock Converse");
-    const events = buildBedrockStreamToolCallEvents(
-      functionToolCalls,
-      chunkSize,
-      logger,
+    const events = withConverseReasoningArtifacts(
+      buildBedrockStreamToolCallEvents(
+        functionToolCalls,
+        chunkSize,
+        logger,
+        effReasoning,
+        overrides,
+      ),
       effReasoning,
-      overrides,
+      response,
     );
     await deliverStream(res, journalEntry, fixture, eventStreamCodec(), events, streamTiming);
     return;
