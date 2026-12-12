@@ -319,6 +319,14 @@ export function renderError(
         }),
       };
     case "thinking":
+      // Bedrock refuses the model's thinking errors as a ValidationException carrying the
+      // model's message (InvokeModel and Converse alike).
+      if (wire === "bedrock" || wire === "bedrock-converse") {
+        return {
+          body: JSON.stringify({ message: details.message }),
+          headers: { "x-amzn-errortype": "ValidationException" },
+        };
+      }
       return {
         body: JSON.stringify({
           type: "error",

@@ -18,7 +18,8 @@ export { DEFAULT_TEST_ID } from "./constants.js";
  * journal entry. Bodies whose JSON serialization exceeds this byte size are
  * replaced with a truncation marker.
  *
- * Only the request `body` field is capped here. `headers` and `path` are
+ * Every copy of the request body an entry keeps is capped here: `body` and
+ * `requestBody` (see {@link capRequestJson}). `headers` and `path` are
  * retained uncapped, but they are naturally bounded by Node's default ~16 KB
  * maximum HTTP header size, so the per-entry overhead beyond the body cap
  * remains small. Combined with the journal's maxEntries limit (default 1000),
@@ -42,9 +43,23 @@ function capBody(
   capBytes: number = JOURNAL_BODY_CAP_BYTES,
 ): JournalBody | null {
   if (body === null) return null;
-  if (capBytes === 0) return body;
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") <= capBytes) return body;
+  return capRequestJson(body, capBytes) as JournalBody;
+}
+
+/**
+ * The cap every copy of the request a journal entry keeps goes through:
+ * `body` (the request as fixtures match it) and `requestBody` (the request as
+ * the client sent it). A long session's requests carry the whole conversation
+ * each turn, so an entry that kept either uncapped would hold every prompt
+ * the server ever answered. `capBytes` 0 (`journalBodyMaxBytes: 0`) keeps
+ * both whole.
+ */
+function capRequestJson(value: unknown, capBytes: number = JOURNAL_BODY_CAP_BYTES): unknown {
+  if (value === undefined || value === null) return value;
+  if (capBytes === 0) return value;
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  if (Buffer.byteLength(serialized, "utf8") <= capBytes) return value;
   // The marker is not a chat request, and `JournalBody` no longer claims it is
   // — downstream consumers (e.g. GET /journal) treat the body as opaque JSON.
   return {
@@ -265,6 +280,23 @@ export class Journal implements MisbehaviorCounters {
     return this.getFixtureMatchCountsForTest(DEFAULT_TEST_ID);
   }
 
+  /**
+   * @internal A view of this journal whose new entries carry `fields`, such as `requestBody`: the
+   * request body as the client sent it (see `JournalEntry.requestBody`).
+   */
+  withEntryFields(fields: Pick<JournalEntry, "requestBody" | "inputTransformations">): Journal {
+    return new Proxy(this, {
+      get(target, prop) {
+        if (prop === "add") {
+          return (entry: Omit<JournalEntry, "id" | "timestamp">, matchedFixture?: Fixture) =>
+            target.add({ ...entry, ...fields }, matchedFixture);
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+      },
+    });
+  }
+
   /** @internal matchedFixture preserves identity when Live supplies safe diagnostics. */
   add(entry: Omit<JournalEntry, "id" | "timestamp">, matchedFixture?: Fixture): JournalEntry {
     const full: JournalEntry = {
@@ -275,6 +307,9 @@ export class Journal implements MisbehaviorCounters {
       // masked upstream by flattenHeaders).
       path: typeof entry.path === "string" ? redactJournalPath(entry.path) : entry.path,
       body: capBody(entry.body, this.maxBodyBytes),
+      ...("requestBody" in entry
+        ? { requestBody: capRequestJson(entry.requestBody, this.maxBodyBytes) }
+        : {}),
     };
     // Stale-fixture check (#638): the matcher marked this request object when
     // the fixture it served was recorded on a different request.

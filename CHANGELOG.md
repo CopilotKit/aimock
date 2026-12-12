@@ -1,12 +1,12 @@
 # @copilotkit/aimock
 
-## [1.52.0] - 2026-12-12
+## [1.53.0] - 2026-12-12
 
 ### Changed
 
 - **Replay is instant by default.** Recorded timings replay at once unless `replaySpeed` is set; `replaySpeed: 1` replays the provider's recorded pace, as before. (Live WebSocket captures keep their own `liveTiming` switch.) Polly.JS and the VCR family replay at once by default too
 - Recording relays a provider's real status, body and content type, errors and successes alike; only aimock's own failures (unreachable upstream, invalid upstream URL, body over the hard ceiling, missing credential) answer 502. fal and the video proxies (Veo, Grok, OpenRouter, BytePlus) relay every provider 4xx/5xx as sent
-- `aimock-pytest` 0.7.20 defaults to `@copilotkit/aimock` 1.52.0
+- `aimock-pytest` 0.7.24 defaults to `@copilotkit/aimock` 1.53.0
 
 ### Added
 
@@ -17,7 +17,7 @@
 - `record.matchOn: "request"` (CLI `--record-match-on request`, config `llm.record.matchOn`) saves `match.requestHash`, so two conversations that end on the same words each replay their own answer without a context label. The default is unchanged
 - Tool tapes: `llm.tapeTool(name, fn)` (or the standalone `tapeTool`) records what an in-process tool answered beside the model fixtures of the same test id and replays it in call order without running the tool; a different call, or a tape that runs out, throws `ToolTapeMismatchError`
 - Gemini's OpenAI-compatible endpoint: with a Gemini upstream configured, chat completions, embeddings and image generations under `/v1beta/openai/` record against Gemini (Bearer auth), beside OpenAI's own `/v1/...` in the same aimock
-- `journalBodyMaxBytes` (CLI `--journal-body-max`) keeps request bodies over 64 KB whole in the journal; `0` never truncates
+- `journalBodyMaxBytes` (CLI `--journal-body-max`) keeps request bodies over 64 KB whole in the journal (`body` and `requestBody`); `0` never truncates
 
 ### Fixed
 
@@ -26,6 +26,39 @@
 - A recorded tool call's arguments replay byte for byte, spacing included, on Anthropic and Bedrock streams, Bedrock ConverseStream and Gemini Interactions, so a next turn that quotes the call matches its recording. A hand-written fixture's `arguments` string is streamed as written on these wires too, as on OpenAI and Cohere; it parses to the same value, but a test that compares the streamed text sees the fixture's own spacing instead of compact JSON
 - In record mode the OpenRouter video model listing follows the other catalog GETs: it is recorded, a provider error is relayed and recorded as sent, and an unreachable, hung or over-cap upstream answers aimock's 502 instead of the synthesized listing
 - Answers recorded within the same millisecond are saved to files that sort, and so load, in the order they were recorded, so a provider error and the retry's success replay in that order
+
+## [1.52.3] - 2026-12-12
+
+### Fixed
+
+- A journal entry's `requestBody` (the request as the client sent it, on the Messages and Responses endpoints) is capped at 64 KB like `body`, kept as the `__aimock_truncated` marker above it. Since 1.52.0 it was kept whole, so a long tool-using session held every conversation it answered: a 40-step loop of 50,000-character tool results held about 50 MB more than on 1.51.x
+
+### Changed
+
+- `aimock-pytest` 0.7.23 defaults to `@copilotkit/aimock` 1.52.3
+
+## [1.52.1] - 2026-12-12
+
+### Fixed
+
+- Estimated usage counts the whole request a provider bills as input: the system prompt or instructions, every message's text, tool calls' names and arguments, tool results, and the tool definitions offered. It counted only message text before, so a request carrying tools or tool calls reported far fewer prompt tokens than a real provider would. Applies wherever aimock estimates: Chat Completions (direct and OpenRouter, streamed and not) when a fixture gives no usage, the token-count routes (Anthropic `count_tokens`, Gemini `countTokens`), and the usage every wire reports when a misbehavior fault rewrites the answer. A fixture's or recording's own usage is still served as given
+
+### Changed
+
+- `aimock-pytest` 0.7.21 defaults to `@copilotkit/aimock` 1.52.1
+
+## [1.52.0] - 2026-12-12
+
+### Changed
+
+- Thinking sent back is checked as the API checks it (strict; strict off warns), on the Messages API, Bedrock InvokeModel and Bedrock Converse. Every served thinking block carries a signature aimock issued, bound to its model, its conversation so far and its text; a recorded real signature is honoured and bound the same way. A block aimock never signed is refused with "Invalid `signature` in `thinking` block", a changed one with "cannot be modified", and on a model with preserved thinking (Claude Opus, Sonnet and Haiku 5.5, Fable and Mythos 5.1 and 5.2) one whose `system`, `tools` or earlier messages changed, or that left out a thinking block between others, with "bound to a different conversation", unless the request sets `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the `thinking-binding-controls-2026-08-01` beta, which drops it and lists it in `input_transformations`. Hand-written histories with made-up signatures now need `strict` off or a signature aimock served
+- Responses API: a stateless (`store: false`) request that sends a reasoning item back without its encrypted content gets OpenAI's 404 ("Item with id ... not found"), and encrypted content aimock never issued gets 400 `invalid_encrypted_content` (strict; strict off warns)
+- `aimock-pytest` 0.7.20 defaults to `@copilotkit/aimock` 1.52.0
+
+### Added
+
+- The Messages API is served behind a gateway's path prefix (`<gateway>/anthropic/v1/messages`), as the OpenAI-compatible paths already are
+- Journal entries on the Messages and Responses endpoints carry `requestBody`, the request as the client sent it (thinking blocks, signatures, reasoning items and `cache_control` marks that `body` leaves out), and `inputTransformations` when thinking was dropped
 
 ## [1.51.6] - 2026-12-12
 

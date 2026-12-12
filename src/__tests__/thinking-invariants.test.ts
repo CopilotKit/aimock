@@ -10,6 +10,7 @@ import {
 import { Journal } from "../journal.js";
 import { Logger } from "../logger.js";
 import { createMockRes, createDefaults } from "./helpers/mock-res.js";
+import { isIssuedThinkingSignature } from "../thinking-binding.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -381,7 +382,9 @@ describe("thinking invariants — strict ON integration", () => {
   // A fixture that answers any continuation (matches the tool_result turn).
   const continuationFixture: Fixture = {
     match: { toolCallId: "tu_1" },
-    response: { content: "It is sunny." },
+    // `sig-abc` stands for a recorded real signature: one a loaded fixture carries is authentic
+    // to the signed-thinking check (thinking-binding.ts), which these invariant tests are not about.
+    response: { content: "It is sunny.", reasoningSignature: validThinkingBlock.signature },
   };
   const textFixture: Fixture = {
     match: { userMessage: "Final answer please" },
@@ -628,7 +631,7 @@ describe("emit-side placeholder signature round-trip", () => {
         (e.delta as { type?: string } | undefined)?.type === "signature_delta",
     );
     const signature = (sigDelta?.delta as { signature?: string } | undefined)?.signature;
-    expect(signature).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(signature)).toBe(true);
 
     // Replay the captured thinking block back into a strict continuation.
     const cont = await post(`${server.url}/v1/messages`, {
@@ -661,7 +664,7 @@ describe("emit-side placeholder signature round-trip", () => {
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body) as { content: Array<{ type: string; signature?: string }> };
     const thinkingBlock = body.content.find((b) => b.type === "thinking");
-    expect(thinkingBlock?.signature).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(thinkingBlock?.signature)).toBe(true);
   });
 });
 
@@ -724,9 +727,9 @@ describe("tool-call-only thinking emission", () => {
         e.type === "content_block_delta" &&
         (e.delta as { type?: string } | undefined)?.type === "signature_delta",
     );
-    expect((sigDelta?.delta as { signature?: string } | undefined)?.signature).toBe(
-      "aimock-placeholder-signature",
-    );
+    expect(
+      isIssuedThinkingSignature((sigDelta?.delta as { signature?: string } | undefined)?.signature),
+    ).toBe(true);
 
     // tool_use block intact, shifted to index 1 by the prepended thinking block.
     const toolStart = events.find(
@@ -752,7 +755,7 @@ describe("tool-call-only thinking emission", () => {
       content: Array<{ type: string; signature?: string; name?: string }>;
     };
     expect(body.content[0].type).toBe("thinking");
-    expect(body.content[0].signature).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(body.content[0].signature)).toBe(true);
     expect(body.content[1].type).toBe("tool_use");
     expect(body.content[1].name).toBe("get_weather");
   });
@@ -779,7 +782,7 @@ describe("tool-call-only thinking emission", () => {
         (e.delta as { type?: string } | undefined)?.type === "signature_delta",
     );
     const signature = (sigDelta?.delta as { signature?: string } | undefined)?.signature;
-    expect(signature).toBe("aimock-placeholder-signature");
+    expect(isIssuedThinkingSignature(signature)).toBe(true);
 
     // Replay the emitted tool-only-with-thinking turn into a strict continuation.
     const cont = await post(`${server.url}/v1/messages`, {

@@ -53,8 +53,10 @@ function boundCalls(file: ts.SourceFile, checker: ts.TypeChecker, owner: string,
 
 describe("A1 source ownership", () => {
   for (const [relative, expectedDecisions, expectedErrors] of [
-    ["messages.ts", { thinkingRejection: 1, fixtureMiss: 1, reasoningSuppression: 4 }, 11],
-    ["bedrock.ts", { fixtureMiss: 2, reasoningSuppression: 8 }, 16],
+    // thinkingRejection: the leading-block invariants and, since 1.52.0, the signed-thinking check
+    // (thinking-binding.ts), whose strict refusal is journalled like the others.
+    ["messages.ts", { thinkingRejection: 2, fixtureMiss: 1, reasoningSuppression: 4 }, 12],
+    ["bedrock.ts", { thinkingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 }, 17],
   ] as const) {
     it(`${relative} uses bound policy and error owners at every adopted read`, () => {
       const path = join(sourceRoot, relative);
@@ -83,7 +85,7 @@ describe("A1 source ownership", () => {
       for (const [property, count] of Object.entries(expectedDecisions))
         expect(properties.filter((value) => value === property)).toHaveLength(count);
       expect(boundCalls(file, checker, "response/policy.ts", "strictOverrideField")).toHaveLength(
-        4,
+        5,
       );
       expect(boundCalls(file, checker, "response/errors.ts", "renderError")).toHaveLength(
         expectedErrors,

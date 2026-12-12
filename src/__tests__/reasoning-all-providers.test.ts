@@ -4,6 +4,7 @@ import { crc32 } from "node:zlib";
 import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { buildBedrockStreamTextEvents } from "../bedrock.js";
+import { isIssuedThinkingSignature } from "../thinking-binding.js";
 
 // --- helpers ---
 
@@ -376,7 +377,7 @@ describe("POST /model/{id}/invoke (reasoning non-streaming)", () => {
     expect(body.content).toHaveLength(2);
     expect(body.content[0].type).toBe("thinking");
     expect(body.content[0].thinking).toBe("Let me think step by step about this problem.");
-    expect(body.content[0].signature).toBe("");
+    expect(isIssuedThinkingSignature(body.content[0].signature)).toBe(true);
     expect(body.content[1].type).toBe("text");
     expect(body.content[1].text).toBe("The answer is 42.");
   });
@@ -485,9 +486,13 @@ describe("POST /model/{id}/invoke-with-response-stream (reasoning streaming)", (
         (f.payload as { delta?: { type?: string } }).delta?.type === "signature_delta",
     );
     expect(signatureDeltas).toHaveLength(1);
-    expect((signatureDeltas[0].payload as { delta: { signature: string } }).delta.signature).toBe(
-      "",
-    );
+    // The signature arrives in the delta, issued by aimock (thinking-binding.ts), as Bedrock
+    // sends the model's own.
+    expect(
+      isIssuedThinkingSignature(
+        (signatureDeltas[0].payload as { delta: { signature: string } }).delta.signature,
+      ),
+    ).toBe(true);
 
     // Verify text content
     const textDeltas = frames.filter(

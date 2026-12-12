@@ -173,10 +173,10 @@ const finishes = [
 ] as const;
 const faults = ["empty-response", "refusal", "reasoning-only", "stop-length-mid-tool"] as const;
 const faultUsage = {
-  "empty-response": [4, 1, 5],
-  refusal: [2, 6, 8],
-  "reasoning-only": [4, 3, 7],
-  "stop-length-mid-tool": [5, 4, 9],
+  "empty-response": [24, 1, 25],
+  refusal: [22, 6, 28],
+  "reasoning-only": [24, 3, 27],
+  "stop-length-mid-tool": [26, 4, 30],
 } as const;
 const wires = ["http", "http-stream", "ws"] as const;
 type Wire = (typeof wires)[number];

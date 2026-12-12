@@ -4,6 +4,7 @@ import { withClaudeFault } from "./helpers/misbehavior-claude-stage3.js";
 import type { FixtureFileResponse, MisbehaviorFault } from "../types.js";
 import * as deliver from "../response/deliver.js";
 import * as timing from "../response/timing.js";
+import { isIssuedThinkingSignature } from "../thinking-binding.js";
 
 const request: Anthropic.MessageCreateParamsNonStreaming = {
   model: "claude-sonnet-4-20250514",
@@ -279,7 +280,7 @@ test.each([false, true])(
         const usage =
           result.message?.usage ??
           (start?.type === "message_start" ? start.message.usage : undefined);
-        expect(usage?.input_tokens).toBe(2);
+        expect(usage?.input_tokens).toBe(49); // the user message and the tool definition
         expect(usage?.output_tokens).toBe(13);
         expect(usage?.output_tokens).not.toBe(654);
         expect(
@@ -545,12 +546,16 @@ test.each(k9Cells)(
         expect(result.stop).toBe("max_tokens");
         expect(result.tools).toEqual([]);
         const expectedUsage = {
-          input_tokens: 2,
+          input_tokens: 49, // the user message and the tool definition
           output_tokens: Math.max(1, Math.ceil(expected.length / 4)),
         };
         if (!stream) {
           expect(result.message?.content).toEqual([
-            { type: "thinking", thinking: expected, signature: "aimock-placeholder-signature" },
+            {
+              type: "thinking",
+              thinking: expected,
+              signature: expect.toSatisfy(isIssuedThinkingSignature),
+            },
           ]);
           expect(result.message?.usage).toMatchObject(expectedUsage);
         } else {
@@ -572,14 +577,16 @@ test.each(k9Cells)(
               .join(""),
           ).toBe(expected);
           expect(
-            result.events
-              .flatMap((event) =>
-                event.type === "content_block_delta" && event.delta.type === "signature_delta"
-                  ? [event.delta.signature]
-                  : [],
-              )
-              .join(""),
-          ).toBe("aimock-placeholder-signature");
+            isIssuedThinkingSignature(
+              result.events
+                .flatMap((event) =>
+                  event.type === "content_block_delta" && event.delta.type === "signature_delta"
+                    ? [event.delta.signature]
+                    : [],
+                )
+                .join(""),
+            ),
+          ).toBe(true);
           expect(
             result.events.some(
               (event) =>
@@ -648,7 +655,11 @@ test("modeled K9 high-level SDK preserves timing and final thinking-only output"
       expect(times.at(-1)! - times[0]).toBeGreaterThanOrEqual(60);
       expect(message.stop_reason).toBe("max_tokens");
       expect(message.content).toEqual([
-        { type: "thinking", thinking: "Thought", signature: "aimock-placeholder-signature" },
+        {
+          type: "thinking",
+          thinking: "Thought",
+          signature: expect.toSatisfy(isIssuedThinkingSignature),
+        },
       ]);
     },
   );
