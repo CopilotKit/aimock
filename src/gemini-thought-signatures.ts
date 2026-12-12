@@ -27,6 +27,7 @@
  */
 
 import { createHmac, randomUUID } from "node:crypto";
+import { recordedReasoning } from "./response/recorded-reasoning.js";
 
 /** Google's documented values for a call whose signature is not available. */
 export const GEMINI_PLACEHOLDER_SIGNATURES: readonly string[] = [
@@ -82,21 +83,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Recorded thought signatures the loaded fixtures carry: authentic by construction. */
-export function fixtureThoughtSignatures(fixtures: readonly { response: unknown }[]): Set<string> {
-  const known = new Set<string>();
-  const add = (call: unknown) => {
-    if (isObject(call) && typeof call.thoughtSignature === "string" && call.thoughtSignature) {
-      known.add(call.thoughtSignature);
-    }
-  };
-  for (const fixture of fixtures) {
-    const response = fixture.response;
-    if (!isObject(response)) continue;
-    if (Array.isArray(response.toolCalls)) response.toolCalls.forEach(add);
-    if (Array.isArray(response.blocks)) response.blocks.forEach(add);
-  }
-  return known;
+/** Recorded signatures a check accepts as authentic. */
+export interface KnownSignatures {
+  has(value: string): boolean;
+}
+
+/**
+ * Recorded thought signatures: authentic by construction. Every one a loaded fixture carries,
+ * structured (`thoughtSignature` on a tool call or `toolCall` block) or recorded raw (a part's
+ * `thoughtSignature`, a Chat Completions tool call's `extra_content.google.thought_signature`),
+ * and every one aimock served from a reply made at request time.
+ */
+export function fixtureThoughtSignatures(
+  fixtures: readonly { response: unknown }[],
+): KnownSignatures {
+  return recordedReasoning(fixtures);
 }
 
 /**
@@ -161,7 +162,7 @@ function checkCall(
   signature: unknown,
   name: string,
   position: number,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService,
 ): ThoughtSignatureRefusal | undefined {
   if (typeof signature !== "string" || signature === "") {
@@ -209,7 +210,7 @@ function startsTurn(content: unknown): boolean {
 /** Check a native request's `contents` as Gemini 3 does. */
 export function checkGeminiContents(
   contents: unknown,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService,
 ): ThoughtSignatureRefusal | undefined {
   if (!Array.isArray(contents)) return undefined;
@@ -297,7 +298,7 @@ function chatSignature(call: Record<string, unknown>): unknown {
 /** Check a Chat Completions request's `messages` as Google's OpenAI-compatible endpoint does. */
 export function checkChatMessages(
   messages: unknown,
-  known: Set<string>,
+  known: KnownSignatures,
   service: GeminiService = "gemini",
 ): ThoughtSignatureRefusal | undefined {
   if (!Array.isArray(messages)) return undefined;
