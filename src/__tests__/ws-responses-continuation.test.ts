@@ -235,6 +235,27 @@ describe("WebSocket /v1/responses continuation", () => {
     }
   });
 
+  it("takes a string input as before, and continues from it", async () => {
+    instance = await createServer(fixtures);
+    const ws = await connectWebSocket(instance.url, "/v1/responses");
+    try {
+      ws.send(create({ input: "What's the weather in Paris?" }));
+      const first = await nextTurn(ws, 0);
+      const answered = completedOf(first);
+      expect(answered.output.some((item) => item.type === "function_call")).toBe(true);
+      ws.send(
+        create({
+          previous_response_id: answered.id,
+          input: [{ type: "function_call_output", call_id: "call_paris", output: "{}" }],
+        }),
+      );
+      completedOf(await nextTurn(ws, first.length));
+    } finally {
+      ws.close();
+      await ws.waitForClose();
+    }
+  });
+
   it("refuses a stream_id OpenAI would refuse", async () => {
     instance = await createServer(fixtures);
     const ws = await connectWebSocket(instance.url, "/v1/responses");

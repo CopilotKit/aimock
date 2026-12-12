@@ -110,10 +110,19 @@ function buildErrorEvent(
   message: string,
   type = "invalid_request_error",
   code?: string,
+  /** The parameter at fault and the HTTP status, as OpenAI's WebSocket errors carry them. */
+  detail?: { param: string; status: number },
 ): ResponsesSSEEvent {
+  // Keys in the order the real API writes them: type, error, status (then stream_id).
   return {
     type: "error",
-    error: buildOpenAIError({ message, type, code }),
+    error: buildOpenAIError({
+      message,
+      type,
+      code,
+      ...(detail ? { param: detail.param, includeParam: true as const } : {}),
+    }),
+    ...(detail ? { status: detail.status } : {}),
   };
 }
 
@@ -211,17 +220,14 @@ async function processMessage(
     (typeof rawStreamId !== "string" || !STREAM_ID_RE.test(rawStreamId))
   ) {
     ws.send(
-      JSON.stringify({
-        type: "error",
-        error: buildOpenAIError({
-          message: "Invalid stream_id: 1 to 256 letters, digits, '_', '-' or '.'.",
-          type: "invalid_request_error",
-          code: "invalid_stream_id",
-          param: "stream_id",
-          includeParam: true,
-        }),
-        status: 400,
-      }),
+      JSON.stringify(
+        buildErrorEvent(
+          "Invalid stream_id: 1 to 256 letters, digits, '_', '-' or '.'.",
+          "invalid_request_error",
+          "invalid_stream_id",
+          { param: "stream_id", status: 400 },
+        ),
+      ),
     );
     return;
   }
@@ -246,25 +252,29 @@ async function processMessage(
         body: { previous_response_id: previousId, ...(streamId ? { stream_id: streamId } : {}) },
         response: { status: 400, fixture: null },
       });
-      // Keys in the order the real API writes them: type, error, status, stream_id.
-      send({
-        type: "error",
-        error: buildOpenAIError({
-          message: `Previous response with id '${previousId}' not found.`,
-          type: "invalid_request_error",
-          code: "previous_response_not_found",
-          param: "previous_response_id",
-          includeParam: true,
-        }),
-        status: 400,
-      });
+      send(
+        buildErrorEvent(
+          `Previous response with id '${previousId}' not found.`,
+          "invalid_request_error",
+          "previous_response_not_found",
+          { param: "previous_response_id", status: 400 },
+        ),
+      );
       return;
     }
   }
-  const conversation: ResponsesInputItem[] = [
-    ...(continuedFrom?.latest?.context ?? []),
-    ...((parsed.input ?? []) as ResponsesInputItem[]),
-  ];
+  // `input` as the request sent it (a string included) where it continues nothing.
+  const sent = (parsed.input ?? []) as ResponsesInputItem[];
+  const conversation: ResponsesInputItem[] = continuedFrom?.latest
+    ? [
+        ...continuedFrom.latest.context,
+        ...(typeof sent === "string"
+          ? [{ role: "user", content: sent } as ResponsesInputItem]
+          : Array.isArray(sent)
+            ? sent
+            : []),
+      ]
+    : sent;
   // A failed turn evicts the response it continued from, as the real API does.
   const evict = () => {
     if (continuedFrom && previousId !== undefined && continuedFrom.latest?.id === previousId)
@@ -277,8 +287,14 @@ async function processMessage(
       | undefined;
     const id = completed?.response?.id;
     const output = completed?.response?.output;
+    const asItems: ResponsesInputItem[] =
+      typeof conversation === "string"
+        ? [{ role: "user", content: conversation } as ResponsesInputItem]
+        : Array.isArray(conversation)
+          ? conversation
+          : [];
     if (typeof id === "string" && Array.isArray(output))
-      lane.latest = { id, context: [...conversation, ...(output as ResponsesInputItem[])] };
+      lane.latest = { id, context: [...asItems, ...(output as ResponsesInputItem[])] };
   };
 
   const responsesReq = {
