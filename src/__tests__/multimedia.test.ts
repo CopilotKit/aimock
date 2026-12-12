@@ -815,3 +815,48 @@ describe("text-to-speech", () => {
     await mock.stop();
   });
 });
+
+describe("transcription plain-text formats", () => {
+  async function transcribe(mock: LLMock, responseFormat: string): Promise<Response> {
+    const formData = new FormData();
+    formData.append("file", new Blob(["fake audio"]), "test.wav");
+    formData.append("model", "whisper-1");
+    formData.append("response_format", responseFormat);
+    return fetch(`${mock.url}/v1/audio/transcriptions`, { method: "POST", body: formData });
+  }
+
+  test("text, srt and vtt are returned as plain text, not JSON", async () => {
+    const mock = new LLMock({ port: 0 });
+    mock.addFixture({
+      match: { endpoint: "transcription" },
+      response: {
+        transcription: {
+          text: "Hello there. General Kenobi.",
+          segments: [
+            { id: 0, text: " Hello there.", start: 0, end: 1.5 },
+            { id: 1, text: " General Kenobi.", start: 1.5, end: 3661.25 },
+          ],
+        },
+      },
+    });
+    await mock.start();
+
+    const text = await transcribe(mock, "text");
+    expect(text.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await text.text()).toBe("Hello there. General Kenobi.");
+
+    const srt = await transcribe(mock, "srt");
+    expect(srt.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await srt.text()).toBe(
+      "1\n00:00:00,000 --> 00:00:01,500\nHello there.\n\n" +
+        "2\n00:00:01,500 --> 01:01:01,250\nGeneral Kenobi.\n",
+    );
+
+    const vtt = await transcribe(mock, "vtt");
+    expect(await vtt.text()).toBe(
+      "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello there.\n\n" +
+        "00:00:01.500 --> 01:01:01.250\nGeneral Kenobi.\n",
+    );
+    await mock.stop();
+  });
+});
