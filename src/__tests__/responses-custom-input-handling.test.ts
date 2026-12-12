@@ -202,6 +202,7 @@ describe("WebSocket builder failure journals status and message", () => {
           type: "server_error",
           code: "aimock_invalid_fixture_tool_call",
         },
+        status: 500,
       });
       expect(msgs.join("\n")).not.toContain('"response.completed"');
       const entries = m.getRequests();

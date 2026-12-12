@@ -256,6 +256,41 @@ describe("WebSocket /v1/responses continuation", () => {
     }
   });
 
+  it("carries on every error event the status the same request gets over HTTP, as OpenAI's does", async () => {
+    instance = await createServer([
+      ...fixtures,
+      {
+        match: { userMessage: "rate limited" },
+        response: {
+          error: { message: "Rate limited", type: "rate_limit_error", code: "rate_limit" },
+          status: 429,
+        },
+      },
+    ]);
+    const ws = await connectWebSocket(instance.url, "/v1/responses");
+    try {
+      ws.send(create({ input: [{ role: "user", content: "rate limited" }] }));
+      const [limited] = await nextTurn(ws, 0);
+      ws.send(create({ input: [{ role: "user", content: "nothing recorded for this" }] }));
+      const [unmatched] = await nextTurn(ws, 1);
+      ws.send("{not json");
+      const [malformed] = await nextTurn(ws, 2);
+      const statuses = [limited, unmatched, malformed].map(
+        (raw) => (JSON.parse(raw!) as { status?: number }).status,
+      );
+      // The same requests over HTTP: 429 (the fixture's), 404 (no fixture matched), 400.
+      expect(statuses).toEqual([429, 404, 400]);
+      // In the order the real API writes an error event (recorded).
+      const recorded = JSON.parse(
+        readFileSync(join(RECORDED, "new-connection-previous-response-not-found.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect(Object.keys(JSON.parse(limited!))).toEqual(Object.keys(recorded));
+    } finally {
+      ws.close();
+      await ws.waitForClose();
+    }
+  });
+
   it("refuses a stream_id OpenAI would refuse", async () => {
     instance = await createServer(fixtures);
     const ws = await connectWebSocket(instance.url, "/v1/responses");
