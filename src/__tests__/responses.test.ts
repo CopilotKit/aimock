@@ -2315,6 +2315,38 @@ describe("reasoning.encrypted_content emission", () => {
     });
   }
 
+  // --- xAI's shape: a Grok model's reasoning items carry `status` -------------
+  //
+  // xAI serves the Responses API on OpenAI's paths, and its reasoning items carry
+  // `status` on every event, `output_item.added` included. `@ai-sdk/xai` (the AI
+  // SDK's xAI provider) requires it and refuses the stream without it ("Type
+  // validation failed ... item.status"), so a Grok replay without it could not be
+  // read by xAI's own client. OpenAI's reasoning items carry none (the recorded
+  // k9 drift streams), so nothing changes for any other model.
+  const GROK = { model: "grok-4.7", ...OPT_IN };
+  for (const [label, fixture, msg] of streamingCases) {
+    it(`streaming ${label} gives a Grok model's reasoning items xAI's status`, async () => {
+      const events = await streamReasoning(fixture, msg, GROK);
+      expect(reasoningItem(events, "added")).toHaveProperty("status", "in_progress");
+      expect(reasoningItem(events, "done")).toHaveProperty("status", "completed");
+    });
+    it(`streaming ${label} leaves OpenAI's reasoning items without a status`, async () => {
+      const events = await streamReasoning(fixture, msg, OPT_IN);
+      expect(reasoningItem(events, "added")!).not.toHaveProperty("status");
+      expect(reasoningItem(events, "done")!).not.toHaveProperty("status");
+    });
+  }
+  for (const [label, fixture, msg] of nonStreamingCases) {
+    it(`non-streaming ${label} gives a Grok model's reasoning item xAI's status`, async () => {
+      const output = await nonStreamReasoning(fixture, msg, GROK);
+      expect(output.find((o) => o.type === "reasoning")).toHaveProperty("status", "completed");
+    });
+    it(`non-streaming ${label} leaves OpenAI's reasoning item without a status`, async () => {
+      const output = await nonStreamReasoning(fixture, msg);
+      expect(output.find((o) => o.type === "reasoning")!).not.toHaveProperty("status");
+    });
+  }
+
   // --- Summary-LESS fixtures: the blob must still reach an opted-in client ----
   //
   // The cases above all declare a `reasoning` summary in the fixture, which is
