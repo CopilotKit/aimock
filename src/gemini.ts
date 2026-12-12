@@ -1359,11 +1359,7 @@ export async function handleGemini(
         writeErrorResponse(
           res,
           400,
-          renderError("gemini", "validation", {
-            message: refusal.message,
-            bodyCode: 400,
-            status: "INVALID_ARGUMENT",
-          }).body,
+          renderError("gemini", "thinking", { message: refusal.message }).body,
         );
         return;
       }

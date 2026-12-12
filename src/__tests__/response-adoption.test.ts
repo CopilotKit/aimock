@@ -689,10 +689,13 @@ describe("A8 complete strict adoption", () => {
       // the thinking-rejection decision once per entry point, and journal a strict refusal.
       const addedThinkingBinding =
         { messages: 2, bedrock: 2, "bedrock-converse": 1, responses: 1 }[file as string] ?? 0;
+      // 1.53.0's Gemini thought-signature check (gemini-thought-signatures.ts) reads the same
+      // decision and journals a strict refusal, on the native API and on Chat Completions.
+      const addedThoughtSignatures = { gemini: 2, server: 2 }[file as string] ?? 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
-      ).toBe(expected + addedRequiredHeaderJournal + addedThinkingBinding);
+      ).toBe(expected + addedRequiredHeaderJournal + addedThinkingBinding + addedThoughtSignatures);
       for (const statement of node.statements) {
         if (
           !ts.isImportDeclaration(statement) ||

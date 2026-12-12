@@ -53,7 +53,8 @@ function boundCalls(file: ts.SourceFile, checker: ts.TypeChecker, owner: string,
 
 describe("A3 compiler-bound policy ownership", () => {
   it.each([
-    ["gemini.ts", 6, 2],
+    // 1.53.0: + the thought-signature check's decision and its journalled strict refusal.
+    ["gemini.ts", 7, 3],
     ["gemini-interactions.ts", 1, 2],
     ["ws-gemini-live.ts", 1, 2],
     ["ws-live.ts", 1, 2],
@@ -93,11 +94,14 @@ describe("A3 compiler-bound common error ownership", () => {
       const program = ts.createProgram([path], { noResolve: true, noLib: true });
       const file = program.getSourceFile(path)!;
       const calls = boundCalls(file, program.getTypeChecker(), "response/errors.ts", "renderError");
-      expect(calls).toHaveLength(8);
+      // 1.53.0: gemini.ts also refuses a Gemini 3 thought signature (`thinking`).
+      const thinking = name === "gemini.ts" ? ['"thinking"'] : [];
+      expect(calls).toHaveLength(8 + thinking.length);
       expect(calls.map((call) => call.arguments[1]?.getText(file))).toEqual([
         '"validation"',
         '"validation"',
         '"validation"',
+        ...thinking,
         '"strict-miss"',
         '"fixture-miss"',
         '"misbehavior"',

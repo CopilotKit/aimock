@@ -325,11 +325,6 @@ export function checkChatMessages(
   return undefined;
 }
 
-/** Google's OpenAI-compatible error body: a JSON list holding one Google error. */
-export function chatRefusalBody(message: string): string {
-  return JSON.stringify([{ error: { code: 400, message, status: "INVALID_ARGUMENT" } }]);
-}
-
 interface ChatToolCall {
   id?: string;
   type?: string;
