@@ -499,12 +499,8 @@ describe("custom_tool_call", () => {
   it("interrupts mid custom input when truncateAfterChunks is set", async () => {
     // PATCH is 61 chars, so chunkSize 5 gives 13 input deltas. The 5 counted
     // chunks are created, in_progress, output_item.added and the first 2
-    // deltas. `latency` paces the writes so each one reaches the client before
-    // the next (with no latency the socket is destroyed before anything
-    // flushes). The 5th chunk is written in the same tick as the cut, so Node
-    // discards it with the socket: the client receives exactly the first 4
-    // counted chunks, that is 1 delta. Cutting one chunk earlier or later
-    // would deliver 0 or 2 deltas.
+    // deltas, and the client receives all 5 before the connection drops: 2
+    // deltas. Cutting one chunk earlier or later would deliver 1 or 3 deltas.
     expect(PATCH.length).toBe(61);
     mock = new LLMock({ port: 0, chunkSize: 5, responsesTools: "extended" });
     mock.addFixture({
@@ -557,11 +553,14 @@ describe("custom_tool_call", () => {
       "response.output_item.added",
     ]);
     expect((events[2].item as Item).type).toBe("custom_tool_call");
-    // The cut lands inside the custom input: exactly one delta arrived, and it
-    // is the first 5 characters of PATCH.
-    expect(deltas.length, text).toBe(1);
-    expect(events.slice(3).map((e) => e.type)).toEqual(["response.custom_tool_call_input.delta"]);
-    expect(deltas[0].delta).toBe(PATCH.slice(0, 5));
+    // The cut lands inside the custom input: exactly two deltas arrived, the
+    // first 10 characters of PATCH.
+    expect(deltas.length, text).toBe(2);
+    expect(events.slice(3).map((e) => e.type)).toEqual([
+      "response.custom_tool_call_input.delta",
+      "response.custom_tool_call_input.delta",
+    ]);
+    expect(deltas.map((d) => d.delta).join("")).toBe(PATCH.slice(0, 10));
     expect(text).not.toContain("response.completed");
     expect(text).not.toContain("response.custom_tool_call_input.done");
     const entry = mock.getLastRequest();

@@ -39,6 +39,11 @@ function post(
             body: Buffer.concat(chunks).toString(),
           });
         });
+        // A stream cut part way (truncateAfterChunks) never ends: it closes incomplete.
+        res.on("error", reject);
+        res.on("close", () => {
+          if (!res.complete) reject(new Error("response closed before it ended"));
+        });
       },
     );
     req.on("error", reject);

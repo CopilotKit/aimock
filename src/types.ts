@@ -565,6 +565,14 @@ export interface TextResponse extends ResponseOverrides {
    * preserved (see the CHANGELOG fidelity caveat).
    */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -669,6 +677,14 @@ export interface ToolCallResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -709,6 +725,14 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1313,6 +1337,14 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1324,6 +1356,14 @@ export interface FixtureFileTextResponse extends ResponseOverrides {
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
@@ -1356,6 +1396,14 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
   reasoningSignature?: string;
   /** Anthropic redacted_thinking block data; see {@link TextResponse.redactedThinking}. */
   redactedThinking?: string[];
+  /**
+   * Anthropic Messages only: further thinking blocks served ahead of the answer's own thinking
+   * block (`reasoning`), in order, as a reply with several thinking blocks gives them (interleaved
+   * thinking, progress updates under `thinking.display: "updates"`). Each carries its recorded
+   * `signature`, or one aimock issues, and is checked when a request sends it back. Other wires
+   * ignore it.
+   */
+  thinkingBlocks?: { thinking: string; signature?: string }[];
   webSearches?: string[];
 }
 
