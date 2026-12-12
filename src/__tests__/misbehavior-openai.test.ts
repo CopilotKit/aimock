@@ -58,6 +58,10 @@ const request = {
   ],
 } satisfies OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 
+// The prompt estimate counts the whole request a provider bills: the user
+// message and the tool definition (ceil((7 + 142) / 4)).
+const REQUEST_PROMPT_TOKENS = 38;
+
 type ObservedCall = { id: string; name: string; arguments: string };
 
 function assertOutput(
@@ -1087,9 +1091,9 @@ for (const stream of [false, true]) {
                 !applied && explicit
                   ? authoredUsage
                   : {
-                      prompt_tokens: 2,
+                      prompt_tokens: REQUEST_PROMPT_TOKENS,
                       completion_tokens: applied ? completion : 6,
-                      total_tokens: 2 + (applied ? completion : 6),
+                      total_tokens: REQUEST_PROMPT_TOKENS + (applied ? completion : 6),
                     };
               expect(usage).toEqual(expected);
             },
@@ -1120,9 +1124,9 @@ test("OpenAI applied usage ignores all stored usage fields without changing othe
   if (!("toolCalls" in prepared.response)) throw new Error("Expected prepared tool calls");
   expect(extractOverrides(prepared.response)).toEqual({ model: "scripted", finishReason: "stop" });
   expect(resolveOpenAIChatMisbehaviorUsage(prepared, request)).toEqual({
-    prompt_tokens: 2,
+    prompt_tokens: REQUEST_PROMPT_TOKENS,
     completion_tokens: 6,
-    total_tokens: 8,
+    total_tokens: REQUEST_PROMPT_TOKENS + 6,
   });
   expect(
     buildToolCallCompletion([weatherCall], "gpt-4o", undefined, extractOverrides(response)).usage,
@@ -1155,9 +1159,9 @@ test("OpenAI applied usage estimates full authoritative prepared output and orig
   };
   const before = structuredClone({ prepared, input });
   expect(resolveOpenAIChatMisbehaviorUsage(prepared, input)).toEqual({
-    prompt_tokens: 3,
+    prompt_tokens: 38,
     completion_tokens: 4,
-    total_tokens: 7,
+    total_tokens: 42,
   });
   expect({ prepared, input }).toEqual(before);
 });
@@ -1177,9 +1181,9 @@ test.each([
     summary: { applied: true, evaluations: [] },
   };
   expect(resolveOpenAIChatMisbehaviorUsage(prepareOpenAIChatMisbehavior(plan), request)).toEqual({
-    prompt_tokens: 2,
+    prompt_tokens: REQUEST_PROMPT_TOKENS,
     completion_tokens: completion,
-    total_tokens: 2 + completion,
+    total_tokens: REQUEST_PROMPT_TOKENS + completion,
   });
 });
 
@@ -1261,7 +1265,11 @@ test("real OpenAI K5 raw length precedes requested usage and clean DONE", async 
     ).toBe("data: [DONE]");
     expect(chunks.at(-1)).toMatchObject({
       choices: [],
-      usage: { prompt_tokens: 2, completion_tokens: 4, total_tokens: 6 },
+      usage: {
+        prompt_tokens: REQUEST_PROMPT_TOKENS,
+        completion_tokens: 4,
+        total_tokens: REQUEST_PROMPT_TOKENS + 4,
+      },
     });
     expect(chunks.at(-2)?.choices[0]).toMatchObject({ delta: {}, finish_reason: "length" });
     expect(
@@ -1347,7 +1355,7 @@ for (const blocks of [false, true]) {
         "gpt-4o",
         undefined,
         overrides,
-        request.messages,
+        request,
       );
       expect(completion.choices[0].finish_reason).toBe("length");
       expect(
@@ -1515,7 +1523,7 @@ test.each([
       model: "scripted-model",
       system_fingerprint: "fp_refusal",
     });
-  const completion = buildOpenAIRefusalCompletion(refusal, "gpt-4o", overrides, request.messages);
+  const completion = buildOpenAIRefusalCompletion(refusal, "gpt-4o", overrides, request);
   expect(completion.choices[0].message).toEqual({ role: "assistant", content: null, refusal });
   expect(completion.choices[0].finish_reason).toBe("stop");
   expect(completion.usage).toEqual(resolveOpenAIChatMisbehaviorUsage(prepared, request));
@@ -1592,7 +1600,11 @@ test("real OpenAI K8 raw role then content_filter then usage and clean DONE", as
       });
       expect(chunks[2]).toMatchObject({
         choices: [],
-        usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+        usage: {
+          prompt_tokens: REQUEST_PROMPT_TOKENS,
+          completion_tokens: 1,
+          total_tokens: REQUEST_PROMPT_TOKENS + 1,
+        },
       });
     },
     { response: authoritativeResponse },
@@ -1641,14 +1653,18 @@ test.each(filterResponses)("OpenAI K8 filter builders withhold $cell", ({ respon
       model: "scripted-model",
       system_fingerprint: "fp_filter",
     });
-  const completion = buildOpenAIContentFilterCompletion("gpt-4o", overrides, request.messages);
+  const completion = buildOpenAIContentFilterCompletion("gpt-4o", overrides, request);
   expect(completion.choices[0].message).toEqual({
     role: "assistant",
     content: null,
     refusal: null,
   });
   expect(completion.choices[0].finish_reason).toBe("content_filter");
-  expect(completion.usage).toEqual({ prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 });
+  expect(completion.usage).toEqual({
+    prompt_tokens: REQUEST_PROMPT_TOKENS,
+    completion_tokens: 1,
+    total_tokens: REQUEST_PROMPT_TOKENS + 1,
+  });
   expect(completion.usage).toEqual(resolveOpenAIChatMisbehaviorUsage(prepared, request));
   const withUsage = [
     ...chunks,
@@ -1769,9 +1785,9 @@ for (const stream of [false, true])
             expect.soft(finish).toBe("length");
             const completion = mode.expose ? Math.max(1, Math.ceil(selected.length / 4)) : 1;
             expect(usage).toMatchObject({
-              prompt_tokens: 2,
+              prompt_tokens: REQUEST_PROMPT_TOKENS,
               completion_tokens: completion,
-              total_tokens: 2 + completion,
+              total_tokens: REQUEST_PROMPT_TOKENS + completion,
             });
           },
           {
@@ -1814,9 +1830,9 @@ for (const mode of reasoningModes) {
       const completionTokens = mode.expose ? Math.max(1, Math.ceil(selected.length / 4)) : 1;
       const usage = resolveOpenAIChatMisbehaviorUsage(prepared, request, mode.expose);
       expect(usage).toEqual({
-        prompt_tokens: 2,
+        prompt_tokens: REQUEST_PROMPT_TOKENS,
         completion_tokens: completionTokens,
-        total_tokens: 2 + completionTokens,
+        total_tokens: REQUEST_PROMPT_TOKENS + completionTokens,
       });
       const overrides = {
         id: "chatcmpl_reasoning",
@@ -1864,7 +1880,7 @@ for (const mode of reasoningModes) {
         mode.model,
         mode.expose,
         overrides,
-        request.messages,
+        request,
       );
       expect(completion.choices[0].message).toEqual({
         role: "assistant",
@@ -2300,7 +2316,7 @@ for (const stream of [false, true]) {
                 }),
               );
               expect(reasoningOutput).toBe(strict ? "" : reasoning);
-              expect(usage?.prompt_tokens).toBe(2);
+              expect(usage?.prompt_tokens).toBe(REQUEST_PROMPT_TOKENS);
               const emitted = 'weather{"city":' + (strict ? "" : reasoning);
               expectedUsages.push(Math.max(1, Math.ceil(emitted.length / 4)));
               expect(diagnostic).toHaveBeenCalledTimes(1);

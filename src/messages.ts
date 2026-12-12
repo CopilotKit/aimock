@@ -25,7 +25,6 @@ import type {
 import {
   toolArgsForWire,
   servedToolArgs,
-  estimatePromptTokens,
   estimateTokens,
   generateMessageId,
   generateToolUseId,
@@ -50,6 +49,7 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
 } from "./helpers.js";
+import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
@@ -1360,7 +1360,7 @@ export function prepareClaudeMisbehavior(
       : resolvedArtifacts;
   const content = outcome?.content ?? ("content" in response ? (response.content ?? "") : "");
   const resolvedUsage = resolveAnthropicUsage(undefined, {
-    inputTokens: estimatePromptTokens(context.request.messages),
+    inputTokens: estimateRequestPromptTokens(context.request),
     outputTokens: estimateTokens(
       content +
         servedToolCalls.map((call) => call.name + call.arguments).join("") +

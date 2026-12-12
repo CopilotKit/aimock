@@ -8,5 +8,5 @@
     "content-type": "application/json",
     "x-request-id": "req-<#0>"
   },
-  "body": "{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Before\"},{\"type\":\"tool_use\",\"id\":\"toolu_fixed_1\",\"name\":\"lookup\",\"input\":{}}],\"model\":\"claude-sonnet-4-20250514\",\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":4,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}"
+  "body": "{\"id\":\"msg_<#1>\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Before\"},{\"type\":\"tool_use\",\"id\":\"toolu_fixed_1\",\"name\":\"lookup\",\"input\":{}}],\"model\":\"claude-sonnet-4-20250514\",\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":45,\"output_tokens\":4,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}"
 }

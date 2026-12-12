@@ -270,7 +270,7 @@ for (const fault of ["empty-response", "reasoning-only"] as const) {
           fault === "reasoning-only" ? "length" : "stop",
         );
         expect(result.wire.body).not.toContain("reasoning_content");
-        expect(result.chunks.at(-1)?.prompt_eval_count).toBe(2);
+        expect(result.chunks.at(-1)?.prompt_eval_count).toBe(79); // the user message and the tool definition
         expect(result.chunks.at(-1)?.eval_count).toBe(fault === "reasoning-only" ? 4 : 1);
         expect(mock.getFixtures()[0]?.response).toMatchObject({
           usage: { prompt_tokens: 901, completion_tokens: 902 },
@@ -411,7 +411,7 @@ test.each([false, true])(
         const result = await observe(mock, stream);
         expectPrepared(result);
         const completion = "Before." + 'clock{"zone":"UTC"}' + 'missing_weather{"city":"Paris"}';
-        expect(result.chunks.at(-1)?.prompt_eval_count).toBe(2);
+        expect(result.chunks.at(-1)?.prompt_eval_count).toBe(79); // the user message and the tool definition
         expect(result.chunks.at(-1)?.eval_count).toBe(Math.ceil(completion.length / 4));
         expect(mock.getFixtures()[0]?.response).toMatchObject({
           usage: { prompt_tokens: 777, completion_tokens: 888 },
