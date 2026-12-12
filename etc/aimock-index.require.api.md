@@ -1721,6 +1721,10 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
     // (undocumented)
     webSearches?: string[];
@@ -2260,6 +2264,10 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: FixtureFileResponsesBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: FixtureFileToolCall[];
     // (undocumented)
     webSearches?: string[];
@@ -2348,6 +2356,10 @@ export interface FixtureFileTextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2370,6 +2382,10 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
     // (undocumented)
@@ -2454,8 +2470,7 @@ export interface FixtureMatch {
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
     // (undocumented)
     responseFormat?: string;
     sequenceIndex?: number;
@@ -4916,7 +4931,7 @@ export function resolveResponsesBlocks(blocks: readonly (FixtureFileResponsesBlo
 export function resolveUpstreamUrl(base: string, pathname: string): URL;
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+export type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 export interface ResponseOverrides {
@@ -5031,6 +5046,14 @@ export interface SearchResult {
     title: string;
     // (undocumented)
     url: string;
+}
+
+// @public
+export interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
 }
 
 // @public (undocumented)
@@ -5354,6 +5377,10 @@ export interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5391,6 +5418,10 @@ export interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
     // (undocumented)
