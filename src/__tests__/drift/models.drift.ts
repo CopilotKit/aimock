@@ -1050,6 +1050,11 @@ describe("recorded /models family waves are classified", () => {
       "gpt-6.1-sol-healthcare",
       "gpt-6.2-astra-healthcare",
       "gpt-6.2-sol-healthcare",
+      // 2026-12-12 wave (drift run 48940034673; probe-verified text chat, run 49069930838)
+      "gpt-6.3-astra",
+      "gpt-6-luna-healthcare",
+      "gpt-6.1-terra-healthcare",
+      "gpt-6.3-astra-healthcare",
       // o-series reasoning
       "o1",
       "o1-pro",
@@ -1183,6 +1188,7 @@ describe("recorded /models family waves are classified", () => {
       // conversational video-generation tier — all explicit excludes
       "gemini-3.5-transcribe",
       "gemini-3.5-transcribe-live",
+      "gemini-transcribe-1", // 2026-12-12 (drift run 48940034673): speech-to-text successor
       "gemini-omni-1.1-flash",
       "gemini-omni-1.2-flash", // 2026-11-05 (Fix Drift run 42174168128): stable successor
       "gemini-2.5-flash-preview-tts", // explicit exclude (-preview-tts)

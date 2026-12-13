@@ -112,7 +112,7 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("Ollama /api/chat content+tool reasoning gating — capable model", () => {
-  it("non-streaming: emits reasoning_content alongside content + tool_calls", async () => {
+  it("non-streaming: emits thinking alongside content + tool_calls", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -123,12 +123,12 @@ describe("Ollama /api/chat content+tool reasoning gating — capable model", () 
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.message.content).toBe("Calling the tool now.");
-    expect(body.message.reasoning_content).toBe(REASONING);
+    expect(body.message.thinking).toBe(REASONING);
     expect(body.message.tool_calls).toHaveLength(1);
     expect(body.message.tool_calls[0].function.name).toBe("get_weather");
   });
 
-  it("streaming: emits reasoning_content chunks alongside content + tool_calls", async () => {
+  it("streaming: emits thinking chunks alongside content + tool_calls", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -140,16 +140,14 @@ describe("Ollama /api/chat content+tool reasoning gating — capable model", () 
     const chunks = parseNDJSON(res.body) as Array<{
       message: {
         content?: string;
-        reasoning_content?: string;
+        thinking?: string;
         tool_calls?: Array<{ function: { name: string } }>;
       };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBeGreaterThan(0);
-    expect(reasoningChunks.map((c) => c.message.reasoning_content).join("")).toBe(REASONING);
+    expect(reasoningChunks.map((c) => c.message.thinking).join("")).toBe(REASONING);
 
     const toolChunk = chunks.find((c) => c.message?.tool_calls !== undefined);
     expect(toolChunk).toBeDefined();
@@ -158,7 +156,7 @@ describe("Ollama /api/chat content+tool reasoning gating — capable model", () 
 });
 
 describe("Ollama /api/chat content+tool reasoning gating — non-reasoning model", () => {
-  it("strict ON: suppresses reasoning_content but keeps content + tool_calls (non-streaming)", async () => {
+  it("strict ON: suppresses thinking but keeps content + tool_calls (non-streaming)", async () => {
     vi.stubEnv("AIMOCK_NONREASONING_MODELS", "no-think-model");
     instance = await createServer(fixtures);
     const res = await httpPost(
@@ -174,11 +172,11 @@ describe("Ollama /api/chat content+tool reasoning gating — non-reasoning model
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.message.content).toBe("Calling the tool now.");
-    expect(body.message.reasoning_content).toBeUndefined();
+    expect(body.message.thinking).toBeUndefined();
     expect(body.message.tool_calls).toHaveLength(1);
   });
 
-  it("strict ON: suppresses reasoning_content chunks but keeps tool_calls (streaming)", async () => {
+  it("strict ON: suppresses thinking chunks but keeps tool_calls (streaming)", async () => {
     vi.stubEnv("AIMOCK_NONREASONING_MODELS", "no-think-model");
     instance = await createServer(fixtures);
     const res = await httpPost(
@@ -193,18 +191,16 @@ describe("Ollama /api/chat content+tool reasoning gating — non-reasoning model
 
     expect(res.status).toBe(200);
     const chunks = parseNDJSON(res.body) as Array<{
-      message: { reasoning_content?: string; tool_calls?: unknown[] };
+      message: { thinking?: string; tool_calls?: unknown[] };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBe(0);
     const toolChunk = chunks.find((c) => c.message?.tool_calls !== undefined);
     expect(toolChunk).toBeDefined();
   });
 
-  it("strict OFF: still emits reasoning_content (warn-by-default)", async () => {
+  it("strict OFF: still emits thinking (warn-by-default)", async () => {
     vi.stubEnv("AIMOCK_NONREASONING_MODELS", "no-think-model");
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
@@ -215,12 +211,12 @@ describe("Ollama /api/chat content+tool reasoning gating — non-reasoning model
 
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body.message.reasoning_content).toBe(REASONING);
+    expect(body.message.thinking).toBe(REASONING);
   });
 });
 
 describe("Ollama /api/chat content+tool reasoning gating — no fixture reasoning", () => {
-  it("no reasoning_content when fixture has no reasoning (non-streaming)", async () => {
+  it("no thinking when fixture has no reasoning (non-streaming)", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -231,11 +227,11 @@ describe("Ollama /api/chat content+tool reasoning gating — no fixture reasonin
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.message.content).toBe("Calling the tool now.");
-    expect(body.message.reasoning_content).toBeUndefined();
+    expect(body.message.thinking).toBeUndefined();
     expect(body.message.tool_calls).toHaveLength(1);
   });
 
-  it("no reasoning_content when fixture has no reasoning (streaming)", async () => {
+  it("no thinking when fixture has no reasoning (streaming)", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -245,12 +241,10 @@ describe("Ollama /api/chat content+tool reasoning gating — no fixture reasonin
 
     expect(res.status).toBe(200);
     const chunks = parseNDJSON(res.body) as Array<{
-      message: { reasoning_content?: string };
+      message: { thinking?: string };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBe(0);
   });
 });
@@ -260,7 +254,7 @@ describe("Ollama /api/chat content+tool reasoning gating — no fixture reasonin
 // ---------------------------------------------------------------------------
 
 describe("Ollama /api/chat tool-only reasoning gating — capable model", () => {
-  it("non-streaming: emits reasoning_content alongside tool_calls", async () => {
+  it("non-streaming: emits thinking alongside tool_calls", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -270,12 +264,12 @@ describe("Ollama /api/chat tool-only reasoning gating — capable model", () => 
 
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body.message.reasoning_content).toBe(REASONING);
+    expect(body.message.thinking).toBe(REASONING);
     expect(body.message.tool_calls).toHaveLength(1);
     expect(body.message.tool_calls[0].function.name).toBe("get_weather");
   });
 
-  it("streaming: emits reasoning_content chunks alongside tool_calls", async () => {
+  it("streaming: emits thinking chunks alongside tool_calls", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -286,16 +280,14 @@ describe("Ollama /api/chat tool-only reasoning gating — capable model", () => 
     expect(res.status).toBe(200);
     const chunks = parseNDJSON(res.body) as Array<{
       message: {
-        reasoning_content?: string;
+        thinking?: string;
         tool_calls?: Array<{ function: { name: string } }>;
       };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBeGreaterThan(0);
-    expect(reasoningChunks.map((c) => c.message.reasoning_content).join("")).toBe(REASONING);
+    expect(reasoningChunks.map((c) => c.message.thinking).join("")).toBe(REASONING);
 
     const toolChunk = chunks.find((c) => c.message?.tool_calls !== undefined);
     expect(toolChunk).toBeDefined();
@@ -304,7 +296,7 @@ describe("Ollama /api/chat tool-only reasoning gating — capable model", () => 
 });
 
 describe("Ollama /api/chat tool-only reasoning gating — non-reasoning model", () => {
-  it("strict ON: suppresses reasoning_content but keeps tool_calls (non-streaming)", async () => {
+  it("strict ON: suppresses thinking but keeps tool_calls (non-streaming)", async () => {
     vi.stubEnv("AIMOCK_NONREASONING_MODELS", "no-think-model");
     instance = await createServer(fixtures);
     const res = await httpPost(
@@ -319,11 +311,11 @@ describe("Ollama /api/chat tool-only reasoning gating — non-reasoning model", 
 
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body.message.reasoning_content).toBeUndefined();
+    expect(body.message.thinking).toBeUndefined();
     expect(body.message.tool_calls).toHaveLength(1);
   });
 
-  it("strict ON: suppresses reasoning_content chunks but keeps tool_calls (streaming)", async () => {
+  it("strict ON: suppresses thinking chunks but keeps tool_calls (streaming)", async () => {
     vi.stubEnv("AIMOCK_NONREASONING_MODELS", "no-think-model");
     instance = await createServer(fixtures);
     const res = await httpPost(
@@ -338,12 +330,10 @@ describe("Ollama /api/chat tool-only reasoning gating — non-reasoning model", 
 
     expect(res.status).toBe(200);
     const chunks = parseNDJSON(res.body) as Array<{
-      message: { reasoning_content?: string; tool_calls?: unknown[] };
+      message: { thinking?: string; tool_calls?: unknown[] };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBe(0);
     const toolChunk = chunks.find((c) => c.message?.tool_calls !== undefined);
     expect(toolChunk).toBeDefined();
@@ -351,7 +341,7 @@ describe("Ollama /api/chat tool-only reasoning gating — non-reasoning model", 
 });
 
 describe("Ollama /api/chat tool-only reasoning gating — no fixture reasoning", () => {
-  it("no reasoning_content when fixture has no reasoning (non-streaming)", async () => {
+  it("no thinking when fixture has no reasoning (non-streaming)", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -361,11 +351,11 @@ describe("Ollama /api/chat tool-only reasoning gating — no fixture reasoning",
 
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body.message.reasoning_content).toBeUndefined();
+    expect(body.message.thinking).toBeUndefined();
     expect(body.message.tool_calls).toHaveLength(1);
   });
 
-  it("no reasoning_content when fixture has no reasoning (streaming)", async () => {
+  it("no thinking when fixture has no reasoning (streaming)", async () => {
     instance = await createServer(fixtures);
     const res = await httpPost(`${instance.url}/api/chat`, {
       model: "deepseek-r1",
@@ -375,12 +365,10 @@ describe("Ollama /api/chat tool-only reasoning gating — no fixture reasoning",
 
     expect(res.status).toBe(200);
     const chunks = parseNDJSON(res.body) as Array<{
-      message: { reasoning_content?: string };
+      message: { thinking?: string };
       done: boolean;
     }>;
-    const reasoningChunks = chunks.filter(
-      (c) => !c.done && c.message?.reasoning_content !== undefined,
-    );
+    const reasoningChunks = chunks.filter((c) => !c.done && c.message?.thinking !== undefined);
     expect(reasoningChunks.length).toBe(0);
   });
 });

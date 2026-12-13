@@ -1707,6 +1707,10 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
     // /api/chat format
     const message = parsed.message as Record<string, unknown> | undefined;
     if (message) {
+      // Thinking models stream their reasoning in `message.thinking`.
+      if (typeof message.thinking === "string") {
+        reasoning += message.thinking;
+      }
       if (typeof message.content === "string") {
         content += message.content;
         if (message.content.length > 0) {
@@ -1738,6 +1742,10 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
 
     // /api/generate format
     else if (typeof parsed.response === "string") {
+      // /api/generate puts reasoning in the top-level `thinking` field.
+      if (typeof parsed.thinking === "string") {
+        reasoning += parsed.thinking;
+      }
       content += parsed.response;
       if (parsed.response.length > 0) {
         orderAtoms.push({ kind: "text", text: parsed.response });
