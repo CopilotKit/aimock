@@ -226,3 +226,115 @@ describe("responseFormat does not match a request without JSON mode", () => {
     expect(status).toBe(404);
   });
 });
+
+// onJsonOutput matches any JSON-mode request (json_object or json_schema), on
+// every provider; an explicit responseFormat fixture keeps its exact match.
+describe("onJsonOutput matches any JSON mode; explicit responseFormat stays exact", () => {
+  let jsonMock: LLMock;
+
+  beforeAll(async () => {
+    jsonMock = new LLMock({ port: 0 });
+    jsonMock.onJsonOutput("any", { via: "onJsonOutput" });
+    jsonMock.on(
+      { userMessage: "exact", responseFormat: "json_object" },
+      { content: '{"via":"explicit"}' },
+    );
+    await jsonMock.start();
+  });
+
+  afterAll(async () => {
+    await jsonMock.stop();
+  });
+
+  async function send(path: string, body: object): Promise<{ status: number; text: string }> {
+    const res = await fetch(jsonMock.url + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, text: await res.text() };
+  }
+
+  const jsonSchemaFormat = { type: "json_schema", json_schema: { name: "c", schema } };
+
+  it.each<[string, string, object]>([
+    [
+      "OpenAI json_object",
+      "/v1/chat/completions",
+      { model: "gpt-4o", messages: msgs("any"), response_format: { type: "json_object" } },
+    ],
+    [
+      "OpenAI json_schema",
+      "/v1/chat/completions",
+      { model: "gpt-4o", messages: msgs("any"), response_format: jsonSchemaFormat },
+    ],
+    [
+      "Anthropic output_config.format",
+      "/v1/messages",
+      claude("any", { output_config: { format: { type: "json_schema", schema } } }),
+    ],
+    [
+      "Bedrock Converse outputConfig.textFormat",
+      "/model/anthropic.claude-sonnet-4-5/converse",
+      converse("any", {
+        outputConfig: {
+          textFormat: {
+            type: "json_schema",
+            structure: { jsonSchema: { schema: JSON.stringify(schema), name: "c" } },
+          },
+        },
+      }),
+    ],
+    [
+      "Gemini responseSchema",
+      geminiPath,
+      {
+        contents: gemini("any"),
+        generationConfig: { responseMimeType: "application/json", responseSchema: schema },
+      },
+    ],
+    [
+      "Ollama format schema",
+      "/api/chat",
+      { model: "llama3", messages: msgs("any"), stream: false, format: schema },
+    ],
+  ])("onJsonOutput matches %s", async (_label, path, body) => {
+    const { status, text } = await send(path, body);
+    expect(status).toBe(200);
+    expect(text).toContain("onJsonOutput");
+  });
+
+  it.each<[string, object]>([
+    ["no response_format", { model: "gpt-4o", messages: msgs("any") }],
+    ["type text", { model: "gpt-4o", messages: msgs("any"), response_format: { type: "text" } }],
+  ])("onJsonOutput does not match %s", async (_label, body) => {
+    const { status } = await send("/v1/chat/completions", body);
+    expect(status).toBe(404);
+  });
+
+  it("explicit responseFormat json_object matches a json_object request", async () => {
+    const { status, text } = await send("/v1/chat/completions", {
+      model: "gpt-4o",
+      messages: msgs("exact"),
+      response_format: { type: "json_object" },
+    });
+    expect(status).toBe(200);
+    expect(text).toContain("explicit");
+  });
+
+  it.each<[string, string, object]>([
+    [
+      "an OpenAI json_schema request",
+      "/v1/chat/completions",
+      { model: "gpt-4o", messages: msgs("exact"), response_format: jsonSchemaFormat },
+    ],
+    [
+      "an Anthropic output_config.format request",
+      "/v1/messages",
+      claude("exact", { output_config: { format: { type: "json_schema", schema } } }),
+    ],
+  ])("explicit responseFormat json_object does not match %s", async (_label, path, body) => {
+    const { status } = await send(path, body);
+    expect(status).toBe(404);
+  });
+});
