@@ -78,7 +78,9 @@
           </li>
           <li>
             The fixture <code>onJsonOutput()</code> registers matches any JSON mode request, both
-            <code>json_object</code> and <code>json_schema</code>, on every provider
+            <code>json_object</code> and <code>json_schema</code>, on every provider. It still shows
+            <code>responseFormat: "json_object"</code> in <code>getFixtures()</code>; only the
+            fixture <code>onJsonOutput()</code> builds widens that to any JSON mode
           </li>
           <li>
             Regular fixtures (without responseFormat) still match JSON mode requests if no specific

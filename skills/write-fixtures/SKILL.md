@@ -399,7 +399,9 @@ mock.onEmbedding(/product.*description/, {
 
 ```typescript
 // onJsonOutput matches ANY JSON-mode request (response_format.type "json_object"
-// or "json_schema", from every provider's JSON-mode field) and stringifies objects
+// or "json_schema", from every provider's JSON-mode field) and stringifies objects.
+// Its fixture still shows match.responseFormat: "json_object" in getFixtures();
+// only the fixture onJsonOutput builds widens that to any JSON mode.
 mock.onJsonOutput("extract entities", {
   entities: [
     { name: "Acme Corp", type: "company" },
