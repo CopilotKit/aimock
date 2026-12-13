@@ -85,12 +85,8 @@ type ResponsesWebSocketDefaults = Omit<HandlerDefaults, "replaySpeed"> & {
   beforeProcessMessage?: () => void;
   /**
    * False for the ChatGPT plan's Codex backend (`/backend-api/codex/responses`): a connection runs
-   * one response at a time with no named lanes. Codex's own client sends no `stream_id` and holds
-   * the connection for the whole of each response (openai/codex
-   * codex-rs/codex-api/src/endpoint/responses_websocket.rs). A `stream_id` a request names anyway is
-   * not echoed: every frame goes out on the connection's one lane, as a client that sent lanes to
-   * the backend saw on 12 Dec 2026 (the first frame of every answer came on no lane). Default:
-   * lanes, as OpenAI's API runs them.
+   * one response at a time on one lane, and a request's `stream_id` is not echoed. Default: true,
+   * named lanes as OpenAI's API runs them.
    */
   lanes?: boolean;
 };
@@ -231,8 +227,8 @@ async function processMessage(
     return;
   }
 
-  // The lane this request runs on, and every frame it answers with carries. A backend without lanes
-  // (the Codex backend) runs every request on the connection's one lane, whatever it names.
+  // The lane this request runs on, and every frame it answers with carries. Without lanes (the Codex
+  // backend), every request runs on the connection's one lane, whatever it names.
   const rawStreamId = defaults.lanes === false ? undefined : parsed.stream_id;
   if (
     rawStreamId !== undefined &&
