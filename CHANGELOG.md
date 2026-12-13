@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Codex backend WebSocket: one response per connection, no lanes or `stream_id` echo, as the real one (#729)
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
