@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Transcription and translation `text`, `srt` and `vtt` formats return plain text (#721)
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
