@@ -54,6 +54,7 @@ import {
   validateToolsField,
   servedToolArgs,
 } from "./helpers.js";
+import { claudeResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { encodeEventStreamMessage, eventStreamCodec } from "./aws-event-stream.js";
@@ -285,6 +286,7 @@ export function bedrockToCompletionRequest(
     temperature: req.temperature,
     max_tokens: req.max_tokens,
     tools,
+    ...responseFormatField(claudeResponseFormat(req)),
   };
 }
 

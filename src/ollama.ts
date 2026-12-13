@@ -54,6 +54,7 @@ import {
   servedToolArgs,
   extractOverrides,
 } from "./helpers.js";
+import { ollamaResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { ndjsonCodec } from "./ndjson-writer.js";
@@ -97,6 +98,7 @@ interface OllamaRequest {
   stream?: boolean; // default true!
   options?: { temperature?: number; num_predict?: number };
   tools?: OllamaToolDef[];
+  format?: unknown;
 }
 
 interface OllamaGenerateRequest {
@@ -106,6 +108,7 @@ interface OllamaGenerateRequest {
   options?: { temperature?: number; num_predict?: number };
   system?: string;
   images?: string[];
+  format?: unknown;
 }
 
 // ─── Duration fields (zeroed, required on final/non-streaming responses) ────
@@ -197,6 +200,7 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
     temperature: req.options?.temperature,
     max_tokens: req.options?.num_predict,
     tools,
+    ...responseFormatField(ollamaResponseFormat(req.format)),
   };
 }
 
@@ -223,6 +227,7 @@ function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatComp
     stream: req.stream ?? true,
     temperature: req.options?.temperature,
     max_tokens: req.options?.num_predict,
+    ...responseFormatField(ollamaResponseFormat(req.format)),
   };
 }
 

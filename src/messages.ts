@@ -58,6 +58,7 @@ import {
   strictNoMatchLogLine,
   attachSentRequest,
 } from "./helpers.js";
+import { claudeResponseFormat, responseFormatField } from "./response-format.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { withEstimatedUsage } from "./response/usage/default-usage.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -339,6 +340,7 @@ export function claudeToCompletionRequest(req: ClaudeRequest): ChatCompletionReq
     temperature: req.temperature,
     max_tokens: req.max_tokens,
     tools,
+    ...responseFormatField(claudeResponseFormat(req)),
     _endpointType: "chat",
   };
 }
