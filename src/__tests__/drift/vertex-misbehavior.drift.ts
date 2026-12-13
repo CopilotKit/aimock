@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { FinishReason, GoogleGenAI, type GenerateContentResponse } from "@google/genai";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withFaultFixture } from "../helpers/misbehavior-server.js";
+import { geminiToCompletionRequest } from "../../gemini.js";
+import { estimateRequestPromptTokens } from "../../response/usage/estimate.js";
 import type { MisbehaviorFault } from "../../types.js";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -1217,6 +1219,7 @@ function compareModeledVertex(
   observation: Observation,
   decoded: GenerateContentResponse[],
   expectedText: string,
+  promptTokens: number,
 ) {
   const result = compareVertexObservation(cell, observation, decoded, "modeled");
   assert.equal(
@@ -1235,7 +1238,6 @@ function compareModeledVertex(
     })
     .join("");
   assert.equal(text, expectedText, "modeled authored text mismatch");
-  const promptTokens = Math.ceil("weather".length / 4);
   const outputTokens = Math.max(1, Math.ceil(expectedText.length / 4));
   assert.deepEqual(
     result.usage,
@@ -1328,7 +1330,20 @@ async function probeModeledVertex(cell: ModeledCase) {
             journal: mock.getRequests().map((entry) => entry.response),
           }),
         );
-        compareModeledVertex(identity, observation, decoded, cell.expectedText);
+        // Since #719 the faulted usage bills the whole request the SDK sent: the
+        // "weather" text plus, on K5 cells, the archive tool definition. Ask the
+        // same estimator so this drift contract tracks the wire, not the rule.
+        const promptTokens = estimateRequestPromptTokens(
+          geminiToCompletionRequest(
+            JSON.parse(requestBodies[0]) as Parameters<typeof geminiToCompletionRequest>[0],
+            MODEL,
+            cell.stream,
+          ),
+        );
+        const textOnly = Math.ceil("weather".length / 4);
+        if (tools) expect(promptTokens).toBeGreaterThan(textOnly);
+        else expect(promptTokens).toBe(textOnly);
+        compareModeledVertex(identity, observation, decoded, cell.expectedText, promptTokens);
         const entries = mock.getRequests();
         expect(entries).toHaveLength(1);
         expect(entries[0].response.status).toBe(200);
