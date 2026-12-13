@@ -54,6 +54,7 @@ import {
   servedToolArgs,
   extractOverrides,
 } from "./helpers.js";
+import { ollamaResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { ndjsonCodec } from "./ndjson-writer.js";
@@ -97,6 +98,7 @@ interface OllamaRequest {
   stream?: boolean; // default true!
   options?: { temperature?: number; num_predict?: number };
   tools?: OllamaToolDef[];
+  format?: unknown;
 }
 
 interface OllamaGenerateRequest {
@@ -106,6 +108,7 @@ interface OllamaGenerateRequest {
   options?: { temperature?: number; num_predict?: number };
   system?: string;
   images?: string[];
+  format?: unknown;
 }
 
 // ─── Duration fields (zeroed, required on final/non-streaming responses) ────
@@ -197,6 +200,7 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
     temperature: req.options?.temperature,
     max_tokens: req.options?.num_predict,
     tools,
+    ...responseFormatField(ollamaResponseFormat(req.format)),
   };
 }
 
@@ -223,10 +227,14 @@ function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatComp
     stream: req.stream ?? true,
     temperature: req.options?.temperature,
     max_tokens: req.options?.num_predict,
+    ...responseFormatField(ollamaResponseFormat(req.format)),
   };
 }
 
 // ─── Response builders: /api/chat ────────────────────────────────────────────
+
+// Ollama carries reasoning in its native `thinking` field (`message.thinking` on
+// /api/chat, top-level `thinking` on /api/generate), never `reasoning_content`.
 
 function buildOllamaChatTextChunks(
   content: string,
@@ -244,7 +252,7 @@ function buildOllamaChatTextChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -279,7 +287,7 @@ function buildOllamaChatTextResponse(content: string, model: string, reasoning?:
     message: {
       role: "assistant",
       content,
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
     },
     done: true,
     ...DURATION_FIELDS,
@@ -305,7 +313,7 @@ function buildOllamaChatToolCallChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -347,7 +355,7 @@ function buildOllamaChatToolCallResponse(
     message: {
       role: "assistant",
       content: "",
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
       tool_calls: ollamaToolCalls,
     },
     done: true,
@@ -395,7 +403,7 @@ function buildOllamaChatContentWithToolCallsChunks(
         chunks.push({
           model,
           created_at: createdAt,
-          message: { role: "assistant", content: "", reasoning_content: slice },
+          message: { role: "assistant", content: "", thinking: slice },
           done: false,
         });
       }
@@ -446,7 +454,7 @@ function buildOllamaChatContentWithToolCallsChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -533,7 +541,7 @@ function buildOllamaChatContentWithToolCallsResponse(
     message: {
       role: "assistant",
       content,
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
       tool_calls: ollamaToolCalls,
     },
     done: true,
@@ -704,7 +712,7 @@ function buildOllamaGenerateTextChunks(
         model,
         created_at: createdAt,
         response: "",
-        reasoning_content: slice,
+        thinking: slice,
         done: false,
       });
     }
@@ -742,7 +750,7 @@ function buildOllamaGenerateTextResponse(
     model,
     created_at: new Date().toISOString(),
     response: content,
-    ...(reasoning ? { reasoning_content: reasoning } : {}),
+    ...(reasoning ? { thinking: reasoning } : {}),
     done: true,
     ...DURATION_FIELDS,
     context: [],

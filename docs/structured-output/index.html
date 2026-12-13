@@ -51,10 +51,12 @@
         <h1>Structured Output / JSON Mode</h1>
         <p class="lead">
           aimock supports matching on the requested output format so you can return different
-          responses for JSON mode requests versus regular text requests. Chat Completions requests
-          set it with <code>response_format.type</code>; Responses API requests set it with
-          <code>text.format.type</code>. Use <code>match.responseFormat</code> in fixtures or the
-          <code>onJsonOutput()</code> convenience method.
+          responses for JSON mode requests versus regular text requests. Every provider endpoint
+          maps its own JSON mode field onto the Chat Completions
+          <code>response_format.type</code> (see
+          <a href="#provider-json-mode">JSON mode by provider</a>). Use
+          <code>match.responseFormat</code> in fixtures or the <code>onJsonOutput()</code>
+          convenience method.
         </p>
 
         <h2>How It Works</h2>
@@ -70,13 +72,88 @@
             <code>response_format</code> wins
           </li>
           <li>
-            Fixtures with <code>responseFormat: "json_object"</code> only match JSON mode requests
+            A fixture with <code>responseFormat</code> matches the type exactly:
+            <code>responseFormat: "json_object"</code> matches only
+            <code>json_object</code> requests, not <code>json_schema</code> ones
+          </li>
+          <li>
+            The fixture <code>onJsonOutput()</code> registers matches any JSON mode request, both
+            <code>json_object</code> and <code>json_schema</code>, on every provider. It still shows
+            <code>responseFormat: "json_object"</code> in <code>getFixtures()</code>; only the
+            fixture <code>onJsonOutput()</code> builds widens that to any JSON mode
           </li>
           <li>
             Regular fixtures (without responseFormat) still match JSON mode requests if no specific
             JSON fixture matches first
           </li>
         </ul>
+
+        <h2 id="provider-json-mode">JSON Mode by Provider</h2>
+        <p>
+          Each provider request field below becomes <code>json_object</code> (JSON output without a
+          schema) or <code>json_schema</code> (JSON output with a schema).
+          <code>onJsonOutput()</code> matches both. A <code>responseFormat</code> fixture matches
+          only the type it names, so use <code>responseFormat: "json_schema"</code> to serve a reply
+          only to requests that send a schema.
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Request field</th>
+              <th>responseFormat</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>OpenAI Chat Completions, Cohere v2</td>
+              <td><code>response_format.type</code></td>
+              <td>the type as sent</td>
+            </tr>
+            <tr>
+              <td>OpenAI Responses (HTTP and WebSocket)</td>
+              <td><code>text.format.type</code> (a top-level <code>response_format</code> wins)</td>
+              <td>the type as sent</td>
+            </tr>
+            <tr>
+              <td>Gemini generateContent / streamGenerateContent</td>
+              <td>
+                <code>generationConfig.responseMimeType: "application/json"</code>, with
+                <code>responseSchema</code> or <code>responseJsonSchema</code> for a schema
+                (snake_case too)
+              </td>
+              <td><code>json_object</code>, or <code>json_schema</code> with a schema</td>
+            </tr>
+            <tr>
+              <td>Gemini Interactions</td>
+              <td>
+                <code
+                  >response_format: { type: "text", mime_type: "application/json", schema? }</code
+                >
+                (also inside an array), or <code>response_mime_type: "application/json"</code>
+              </td>
+              <td><code>json_object</code>, or <code>json_schema</code> with a schema</td>
+            </tr>
+            <tr>
+              <td>Ollama <code>/api/chat</code>, <code>/api/generate</code></td>
+              <td><code>format: "json"</code>, or <code>format</code> set to a JSON schema</td>
+              <td><code>json_object</code> / <code>json_schema</code></td>
+            </tr>
+            <tr>
+              <td>Anthropic Messages, Bedrock InvokeModel (Claude)</td>
+              <td>
+                <code>output_config.format: { type: "json_schema" }</code>, or the earlier
+                <code>output_format</code>
+              </td>
+              <td><code>json_schema</code></td>
+            </tr>
+            <tr>
+              <td>Bedrock Converse</td>
+              <td><code>outputConfig.textFormat: { type: "json_schema" }</code></td>
+              <td><code>json_schema</code></td>
+            </tr>
+          </tbody>
+        </table>
 
         <h2>Unit Test: Programmatic API</h2>
 
@@ -170,6 +247,21 @@
               <td>(not set)</td>
               <td>(not set)</td>
               <td>Yes</td>
+            </tr>
+            <tr>
+              <td>{ type: "json_schema" }</td>
+              <td>"json_object"</td>
+              <td>No (exact type)</td>
+            </tr>
+            <tr>
+              <td>{ type: "json_object" } or { type: "json_schema" }</td>
+              <td>(onJsonOutput)</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <td>(not set) or { type: "text" }</td>
+              <td>(onJsonOutput)</td>
+              <td>No</td>
             </tr>
           </tbody>
         </table>

@@ -1,7 +1,8 @@
 /**
  * WebSocket handler for Gemini Live BidiGenerateContent API.
  *
- * Accepts setup, clientContent, and toolResponse messages over WebSocket
+ * Accepts setup, clientContent, and toolResponse messages (camelCase or
+ * snake_case, see normalizeGeminiLiveMessage) over WebSocket
  * and responds with setupComplete, serverContent, toolCall, and error
  * messages in the Gemini Live streaming format.
  */
@@ -20,7 +21,7 @@ import type {
 } from "./types.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { matchFixtureDiagnostic } from "./router.js";
-import { geminiSystemText, normalizeGeminiRequest } from "./gemini.js";
+import { geminiSystemText, normalizeGeminiLiveMessage } from "./gemini.js";
 import {
   fixtureToolCallErrorCode,
   googleFixtureToolCallErrorDetails,
@@ -96,7 +97,6 @@ interface GeminiLiveSetup {
   generationConfig?: Record<string, unknown>;
   tools?: GeminiLiveToolDef[];
   systemInstruction?: { parts?: GeminiLivePart[] | null } | null;
-  system_instruction?: GeminiLiveSetup["systemInstruction"];
 }
 
 interface GeminiLiveClientContent {
@@ -525,7 +525,8 @@ async function processMessage(
 ): Promise<void> {
   let parsed: GeminiLiveMessage;
   try {
-    parsed = JSON.parse(raw) as GeminiLiveMessage;
+    // Snake_case frames are read as camelCase from here on (#736).
+    parsed = normalizeGeminiLiveMessage(JSON.parse(raw) as GeminiLiveMessage);
   } catch (parseErr) {
     const detail = parseErr instanceof Error ? parseErr.message : "unknown";
     ws.send(
@@ -539,16 +540,15 @@ async function processMessage(
   // Handle setup message (accept both `setup` and `config` as aliases)
   const setupMsg = parsed.setup ?? parsed.config;
   if (setupMsg) {
-    const { systemInstruction } = normalizeGeminiRequest(setupMsg);
     session.setupDone = true;
     session.model = setupMsg.model ?? defaults.model;
     session.tools = convertTools(setupMsg.tools);
     // A malformed systemInstruction is ignored, not rejected: setup accepted
     // it before it reached matching, and those sessions must keep working.
     session.systemText =
-      isJsonObject(systemInstruction) &&
-      (systemInstruction.parts == null || Array.isArray(systemInstruction.parts))
-        ? geminiSystemText(systemInstruction)
+      isJsonObject(setupMsg.systemInstruction) &&
+      (setupMsg.systemInstruction.parts == null || Array.isArray(setupMsg.systemInstruction.parts))
+        ? geminiSystemText(setupMsg.systemInstruction)
         : "";
     ws.send(JSON.stringify({ setupComplete: {} }));
     return;

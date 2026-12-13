@@ -1796,6 +1796,8 @@ interface ConverseRequest {
     // (undocumented)
     messages: ConverseMessage[];
     // (undocumented)
+    outputConfig?: unknown;
+    // (undocumented)
     system?: {
         text: string;
     }[];
@@ -4682,6 +4684,8 @@ interface OllamaMessage {
 
 // @public (undocumented)
 interface OllamaRequest {
+    // (undocumented)
+    format?: unknown;
     // (undocumented)
     messages: OllamaMessage[];
     // (undocumented)

@@ -209,6 +209,34 @@ export const includeFamilies: Record<Provider, Set<string>> = {
     "gpt-6.1-sol-healthcare",
     "gpt-6.2-astra-healthcare",
     "gpt-6.2-sol-healthcare",
+    // The 2026-12-12 wave: the gpt-6.3-astra point release (6 -> 6.2 -> 6.3) and
+    // three more `-healthcare` variants. All four were first flagged by Drift
+    // Tests run 48940034673 (2026-12-11, 10:09 PM PST) and routed to
+    // needs-human PR #707. The normalizer keeps the `-healthcare` token and the
+    // point-release number, so each is its own family and must be enumerated.
+    //
+    // Classified on a LIVE PROBE (2026-12-12, 9:09 PM PST, drift-live-pr run
+    // 49069930838), not on the name. Each listing entry and
+    // `GET /v1/models/<id>` returns only `id` / `object` / `created` /
+    // `owned_by: "system"` / `shutdown_date: null`, the same shape as
+    // `gpt-6.2-astra`, with no preview or early-access marker. A minimal
+    // /v1/chat/completions call to each returned 200, `object: "chat.completion"`,
+    // `finish_reason: "stop"` and a real assistant text turn, and /v1/responses
+    // returned 200, `status: "completed"` with an `output_text` part: the same
+    // shape the control `gpt-6.2-astra` returned in the same run. The response
+    // `model` field of each `-healthcare` id echoes its base line (for example
+    // `gpt-6-luna`). Not voice/audio families, so no knownVoiceModelFamilies
+    // pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/openai-gpt-6.3-astra-new-family.md,
+    // drift-proposals/openai-gpt-6-luna-healthcare-new-family.md,
+    // drift-proposals/openai-gpt-6.1-terra-healthcare-new-family.md and
+    // drift-proposals/openai-gpt-6.3-astra-healthcare-new-family.md.
+    "gpt-6.3-astra",
+    "gpt-6-luna-healthcare",
+    "gpt-6.1-terra-healthcare",
+    "gpt-6.3-astra-healthcare",
     // Codex line (coding chat; text output)
     "gpt-5-codex",
     "gpt-5.1-codex",
@@ -652,6 +680,23 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // drift-proposals/gemini-gemini-3.5-transcribe-live-new-family.md.
     "gemini-3.5-transcribe",
     "gemini-3.5-transcribe-live",
+    // Gemini Transcribe 1, first listed by the daily /models canary in Drift
+    // Tests run 48940034673 (2026-12-11, 10:09 PM PST) and routed to
+    // needs-human PR #707. Google model card published 2026-12-10: the
+    // successor to Gemini 3.5 Transcribe, input audio -> output text
+    // (speech-to-text). It emits no chat completion of its own; the text it
+    // returns is a transcript of the caller's audio.
+    //
+    // Classified on DECLARED CAPABILITY, not on the "transcribe" substring, and
+    // excluded for the same reason as `gemini-3.5-transcribe` above: a
+    // voice/audio surface, classified only here (the realtime canary reads
+    // only the OpenAI listing), that can never be TEXT-GENERATION drift. Its
+    // streaming sibling `gemini-transcribe-live-1` is a distinct family and is
+    // not listed yet; classify it on its own flag.
+    //
+    // Decision: EXCLUDE, recorded in
+    // drift-proposals/gemini-gemini-transcribe-1-new-family.md.
+    "gemini-transcribe-1",
     // Gemini Omni Flash, GA 2026-08-27. Non-text generative media, in the same
     // category as the veo-* / lyria-* / imagen-* entries.
     //
@@ -835,6 +880,12 @@ export const deprecatedFamilies: Record<Provider, Set<string>> = {
     "o1-pro", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
     "o3-mini", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
     "o4-mini", // DEPRECATED 2026-11-07 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5-mini", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "gpt-5-nano", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
+    "gpt-5-pro", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
+    "o3", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; still referenced in aimock source — mock retained
+    "o3-pro", // DEPRECATED 2026-12-12 (drift-sync): absent from live /models; no remaining aimock reference — droppable from includeFamilies in a reviewed re-pin
   ]),
   anthropic: familySet("anthropic", [
     // drift-sync appends recorded deprecations here.

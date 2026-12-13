@@ -456,7 +456,7 @@ describe("classification-logic checksum freeze (Phase-0 anti-silence guard)", ()
 const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   "includeFamilies.openai": {
     members: () => [...includeFamilies.openai].sort(),
-    pin: "bc0400a70e0ce5eaf53cef49ad6564cdc624e217dbc1168c95a4a9073763a064",
+    pin: "6c1473a33b55c29f0276ccf9d84c701d7b1076d4cb96328d75563d595adaad39",
   },
   "includeFamilies.anthropic": {
     members: () => [...includeFamilies.anthropic].sort(),
@@ -476,7 +476,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "excludeFamilies.gemini": {
     members: () => [...excludeFamilies.gemini].sort(),
-    pin: "d51279975ba925595b7a58499da574088b967be9dc9575454c1056636b84690e",
+    pin: "a0f74648480e3019b55eaac3f3efa0d6e014d4be8ca06c2b3da8a02d9e8d0cc5",
   },
   // The realtime canary's seed sets, previously pinned NOWHERE. An edit to
   // either one was invisible to every guard in the repo: adding a family to
