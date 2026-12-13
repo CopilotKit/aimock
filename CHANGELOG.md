@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini Live accepts snake_case client frames (`client_content`, `tool_response`, setup) (#741)
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
