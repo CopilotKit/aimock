@@ -1,5 +1,16 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Changed
+
+- `onJsonOutput` matches any JSON mode, including `json_schema` (#743)
+- Re-record JSON-mode fixtures recorded with `matchOn: "request"` on those four providers (#743)
+
+### Fixed
+
+- `responseFormat` fixtures match Gemini, Ollama, Anthropic and Bedrock JSON-mode requests (#743)
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
