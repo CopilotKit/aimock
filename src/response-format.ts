@@ -1,12 +1,11 @@
 import { isJsonObject } from "./helpers.js";
-import type { ChatCompletionRequest } from "./types.js";
+import type { ChatCompletionRequest, FixtureMatch } from "./types.js";
 
 /**
  * The normalized JSON-mode request field (#706). Every provider converter maps
  * its own JSON-mode field onto this one Chat Completions shape, so a fixture's
- * `match.responseFormat` compares one value, and `onJsonOutput` (through
- * {@link isJsonModeRequest}) reads one value, whatever provider the request
- * came from:
+ * `match.responseFormat` (see {@link responseFormatMatches}) compares one
+ * value, whatever provider the request came from:
  *
  * - JSON output without a schema becomes `{ type: "json_object" }`.
  * - JSON output with a schema becomes
@@ -40,15 +39,29 @@ export function jsonResponseFormat(schema?: unknown, name?: unknown): ResponseFo
 const JSON_MODE_TYPES: ReadonlySet<string> = new Set(["json_object", "json_schema"]);
 
 /**
- * True when the request asks for JSON output of any kind: its normalized
- * `response_format.type` is `json_object` or `json_schema`. The fixture
- * `onJsonOutput` registers matches with this predicate, so it serves any
- * JSON-mode request; an explicit `match.responseFormat` still compares the
- * type exactly.
+ * The matches `onJsonOutput` built. Kept outside the match object, so the
+ * fixture `getFixtures()` returns (and any serialization of it) shows only
+ * `responseFormat: "json_object"`, as before.
  */
-export function isJsonModeRequest(req: ChatCompletionRequest): boolean {
+const anyJsonModeMatches = new WeakSet<FixtureMatch>();
+
+/** Mark `match` so its `responseFormat` matches any JSON-mode request. */
+export function matchAnyJsonMode(match: FixtureMatch): FixtureMatch {
+  anyJsonModeMatches.add(match);
+  return match;
+}
+
+/**
+ * The fixture's `responseFormat` check. An explicit `responseFormat` matches
+ * the request's normalized `response_format.type` exactly. The match
+ * `onJsonOutput` built matches any JSON-mode request: `json_object` or
+ * `json_schema`.
+ */
+export function responseFormatMatches(match: FixtureMatch, req: ChatCompletionRequest): boolean {
+  if (match.responseFormat === undefined) return true;
   const type = req.response_format?.type;
-  return type !== undefined && JSON_MODE_TYPES.has(type);
+  if (anyJsonModeMatches.has(match)) return type !== undefined && JSON_MODE_TYPES.has(type);
+  return type === match.responseFormat;
 }
 
 const JSON_MIME = "application/json";

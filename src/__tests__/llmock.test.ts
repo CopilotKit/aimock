@@ -5,7 +5,6 @@ import { resolve, join } from "node:path";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { LLMock } from "../llmock.js";
-import { isJsonModeRequest } from "../response-format.js";
 import { Journal, isChatCompletionBody } from "../journal.js";
 import { createServer } from "../server.js";
 import { loadFixtureFile } from "../fixture-loader.js";
@@ -723,15 +722,14 @@ describe("LLMock", () => {
   });
 
   describe("onJsonOutput convenience", () => {
-    it("registers a fixture that matches any JSON mode, with stringified content", () => {
+    it("registers a fixture with responseFormat json_object and stringified content", () => {
       mock = new LLMock();
       mock.onJsonOutput("json-test", { name: "Alice", age: 30 });
 
       const fixtures = mock.getFixtures();
       expect(fixtures).toHaveLength(1);
       expect(fixtures[0].match.userMessage).toBe("json-test");
-      expect(fixtures[0].match.responseFormat).toBeUndefined();
-      expect(fixtures[0].match.predicate).toBe(isJsonModeRequest);
+      expect(fixtures[0].match.responseFormat).toBe("json_object");
       expect((fixtures[0].response as { content: string }).content).toBe(
         JSON.stringify({ name: "Alice", age: 30 }),
       );

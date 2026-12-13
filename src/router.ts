@@ -7,6 +7,7 @@ import {
   noteStaleFixture,
 } from "./request-hash.js";
 import { isHeldRecordedError } from "./recorded-errors.js";
+import { responseFormatMatches } from "./response-format.js";
 import type {
   ChatCompletionRequest,
   ChatMessage,
@@ -643,11 +644,9 @@ export function matchFixtureDiagnostic(
       }
     }
 
-    // responseFormat — exact string match against request response_format.type
-    if (match.responseFormat !== undefined) {
-      const reqType = effective.response_format?.type;
-      if (reqType !== match.responseFormat) continue;
-    }
+    // responseFormat — exact match against request response_format.type (the
+    // onJsonOutput match takes any JSON mode)
+    if (!responseFormatMatches(match, effective)) continue;
 
     // model — exact match or prefix + dash-digit boundary for strings (so that
     // "claude-opus-4" matches "claude-opus-4-20250514" but "gpt-4" does NOT

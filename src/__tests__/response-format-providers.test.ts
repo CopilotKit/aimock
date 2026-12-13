@@ -338,3 +338,18 @@ describe("onJsonOutput matches any JSON mode; explicit responseFormat stays exac
     expect(status).toBe(404);
   });
 });
+
+describe("onJsonOutput fixture shape", () => {
+  it("getFixtures() shows the same match as before: responseFormat json_object, no marker", () => {
+    const shapeMock = new LLMock();
+    shapeMock.onJsonOutput("shape", { a: 1 });
+    const [fixture] = shapeMock.getFixtures();
+    expect(fixture.match).toEqual({ userMessage: "shape", responseFormat: "json_object" });
+    expect(Object.keys(fixture.match).sort()).toEqual(["responseFormat", "userMessage"]);
+    expect(Object.getOwnPropertySymbols(fixture.match)).toEqual([]);
+    expect(JSON.parse(JSON.stringify(fixture.match))).toEqual({
+      userMessage: "shape",
+      responseFormat: "json_object",
+    });
+  });
+});
