@@ -738,3 +738,63 @@ describe("the 2026-11-24 model-family wave is classified", () => {
     expect(unclassifiedFamilies(["gpt-6.2-sol-legal"], "openai")).toEqual(["gpt-6.2-sol-legal"]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The 2026-12-12 wave — BEHAVIOURAL coverage of gpt-6.3-astra and three more
+// gpt-6.x `-healthcare` variants (INCLUDE), and of gemini-transcribe-1
+// (EXCLUDE), in the same shape as the blocks above. Evidence sits beside the
+// entries in model-registry.ts and in drift-proposals/.
+// ---------------------------------------------------------------------------
+
+describe("the 2026-12-12 model-family wave is classified", () => {
+  const openaiIncludes = [
+    "gpt-6.3-astra",
+    "gpt-6-luna-healthcare",
+    "gpt-6.1-terra-healthcare",
+    "gpt-6.3-astra-healthcare",
+  ];
+
+  it("the four OpenAI families are INCLUDED in a /models-shaped payload", () => {
+    for (const id of openaiIncludes) {
+      expect(includeFamilies.openai.has(id)).toBe(true);
+      expect(isClassifiedFamily(id, "openai")).toBe(true);
+      expect(excludeFamilies.openai.has(id)).toBe(false);
+    }
+    expect(
+      unclassifiedFamilies(
+        ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-astra", ...openaiIncludes],
+        "openai",
+      ),
+    ).toEqual([]);
+  });
+
+  it("gemini-transcribe-1 is EXCLUDED in a /models-shaped payload", () => {
+    expect(excludeFamilies.gemini.has("gemini-transcribe-1")).toBe(true);
+    expect(isClassifiedFamily("gemini-transcribe-1", "gemini")).toBe(true);
+    expect(
+      unclassifiedFamilies(
+        ["gemini-3.5-flash", "gemini-3.5-transcribe", "gemini-transcribe-1"],
+        "gemini",
+      ),
+    ).toEqual([]);
+  });
+
+  it("the new keys do not classify a neighbouring family", () => {
+    // NEGATIVE CONTROLS: without these, `toEqual([])` above is also what a
+    // neutered `unclassifiedFamilies` would produce.
+    for (const id of openaiIncludes) expect(normalizeModelFamily(id, "openai")).toBe(id);
+    expect(normalizeModelFamily("gemini-transcribe-1", "gemini")).toBe("gemini-transcribe-1");
+    expect(unclassifiedFamilies(["gpt-6.3-sol"], "openai")).toEqual(["gpt-6.3-sol"]);
+    expect(unclassifiedFamilies(["gpt-6-terra-healthcare"], "openai")).toEqual([
+      "gpt-6-terra-healthcare",
+    ]);
+    expect(unclassifiedFamilies(["gpt-6.3-astra-legal"], "openai")).toEqual([
+      "gpt-6.3-astra-legal",
+    ]);
+    // The streaming sibling is a distinct family, not yet listed: it must still
+    // be reported on its own.
+    expect(unclassifiedFamilies(["gemini-transcribe-live-1"], "gemini")).toEqual([
+      "gemini-transcribe-live-1",
+    ]);
+  });
+});

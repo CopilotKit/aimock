@@ -369,6 +369,14 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           bidirectional streaming. See the <a href="/websocket">WebSocket APIs</a> page for details.
         </p>
         <p>
+          Live client frames accept snake_case keys as well as camelCase, the same as
+          <code>generateContent</code>: <code>client_content</code> (with
+          <code>turn_complete</code> and <code>function_call</code>/<code>function_response</code>
+          parts), <code>tool_response</code> (with <code>function_responses</code>), and the setup
+          keys listed under Request Translation. This is the spelling Google's Python SDK sends.
+          When both spellings are set, camelCase wins.
+        </p>
+        <p>
           Gemini SSE and Gemini Live both support
           <a href="/streaming-physics#stream-hold">stream hold</a>. On SSE the completion frame is
           the last chunk (the one with <code>finishReason</code>), so at the clamp the client has

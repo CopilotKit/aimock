@@ -233,6 +233,9 @@ function ollamaGenerateToCompletionRequest(req: OllamaGenerateRequest): ChatComp
 
 // ─── Response builders: /api/chat ────────────────────────────────────────────
 
+// Ollama carries reasoning in its native `thinking` field (`message.thinking` on
+// /api/chat, top-level `thinking` on /api/generate), never `reasoning_content`.
+
 function buildOllamaChatTextChunks(
   content: string,
   model: string,
@@ -249,7 +252,7 @@ function buildOllamaChatTextChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -284,7 +287,7 @@ function buildOllamaChatTextResponse(content: string, model: string, reasoning?:
     message: {
       role: "assistant",
       content,
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
     },
     done: true,
     ...DURATION_FIELDS,
@@ -310,7 +313,7 @@ function buildOllamaChatToolCallChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -352,7 +355,7 @@ function buildOllamaChatToolCallResponse(
     message: {
       role: "assistant",
       content: "",
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
       tool_calls: ollamaToolCalls,
     },
     done: true,
@@ -400,7 +403,7 @@ function buildOllamaChatContentWithToolCallsChunks(
         chunks.push({
           model,
           created_at: createdAt,
-          message: { role: "assistant", content: "", reasoning_content: slice },
+          message: { role: "assistant", content: "", thinking: slice },
           done: false,
         });
       }
@@ -451,7 +454,7 @@ function buildOllamaChatContentWithToolCallsChunks(
       chunks.push({
         model,
         created_at: createdAt,
-        message: { role: "assistant", content: "", reasoning_content: slice },
+        message: { role: "assistant", content: "", thinking: slice },
         done: false,
       });
     }
@@ -538,7 +541,7 @@ function buildOllamaChatContentWithToolCallsResponse(
     message: {
       role: "assistant",
       content,
-      ...(reasoning ? { reasoning_content: reasoning } : {}),
+      ...(reasoning ? { thinking: reasoning } : {}),
       tool_calls: ollamaToolCalls,
     },
     done: true,
@@ -709,7 +712,7 @@ function buildOllamaGenerateTextChunks(
         model,
         created_at: createdAt,
         response: "",
-        reasoning_content: slice,
+        thinking: slice,
         done: false,
       });
     }
@@ -747,7 +750,7 @@ function buildOllamaGenerateTextResponse(
     model,
     created_at: new Date().toISOString(),
     response: content,
-    ...(reasoning ? { reasoning_content: reasoning } : {}),
+    ...(reasoning ? { thinking: reasoning } : {}),
     done: true,
     ...DURATION_FIELDS,
     context: [],

@@ -89,15 +89,13 @@ interface GeminiPart {
 
 // Map the snake_case function_call / function_response keys onto their
 // camelCase names. Parts that already use camelCase are returned unchanged.
-function normalizeGeminiPart(p: GeminiPart): GeminiPart {
+function normalizeGeminiPart<T extends object>(p: T): T {
   if (p === null || typeof p !== "object") return p;
-  if (p.functionCall === undefined && p.function_call !== undefined) {
-    p = { ...p, functionCall: p.function_call };
-  }
-  if (p.functionResponse === undefined && p.function_response !== undefined) {
-    p = { ...p, functionResponse: p.function_response };
-  }
-  return p;
+  return withCamelKey(
+    withCamelKey(p, "function_call", "functionCall"),
+    "function_response",
+    "functionResponse",
+  );
 }
 
 interface GeminiContent {
@@ -155,6 +153,60 @@ export function normalizeGeminiRequest<T extends object>(req: T): T {
     });
     if (changed) out = { ...out, tools: nextTools };
   }
+  return out;
+}
+
+// Map `rec[key]` through `fn` when it is a JSON object, and return a copy of
+// `rec` only when `fn` changed it.
+function mapObjectKey<T extends object>(
+  rec: T,
+  key: string,
+  fn: (v: Record<string, unknown>) => Record<string, unknown>,
+): T {
+  const v = (rec as Record<string, unknown>)[key];
+  if (!isJsonObject(v)) return rec;
+  const next = fn(v);
+  return next === v ? rec : { ...rec, [key]: next };
+}
+
+// Map `rec[key]` element-wise through `fn` when it is an array, and return a
+// copy of `rec` only when `fn` changed an element.
+function mapArrayKey<T extends object>(rec: T, key: string, fn: (v: unknown) => unknown): T {
+  const v = (rec as Record<string, unknown>)[key];
+  if (!Array.isArray(v)) return rec;
+  const next = v.map(fn);
+  return next.some((x, i) => x !== v[i]) ? { ...rec, [key]: next } : rec;
+}
+
+// Map the snake_case keys of one Gemini Live client frame onto their
+// camelCase names (#736). Proto JSON accepts both spellings, and Google's
+// Python SDK sends `client_content` / `tool_response` / `realtime_input` at
+// the top level. Covers the setup body (through normalizeGeminiRequest), the
+// `client_content` turns (turn_complete, function_call / function_response
+// parts) and `tool_response.function_responses`. camelCase wins when both
+// spellings are set. A camelCase frame is returned as the same object.
+export function normalizeGeminiLiveMessage<T extends object>(msg: T): T {
+  if (!isJsonObject(msg)) return msg;
+  let out = withCamelKey(msg, "client_content", "clientContent");
+  out = withCamelKey(out, "tool_response", "toolResponse");
+  out = withCamelKey(out, "realtime_input", "realtimeInput");
+
+  // `config` is aimock's alias for `setup`.
+  for (const key of ["setup", "config"]) {
+    out = mapObjectKey(out, key, normalizeGeminiRequest);
+  }
+
+  out = mapObjectKey(out, "clientContent", (content) =>
+    mapArrayKey(withCamelKey(content, "turn_complete", "turnComplete"), "turns", (turn) =>
+      isJsonObject(turn)
+        ? mapArrayKey(turn, "parts", (p) => (isJsonObject(p) ? normalizeGeminiPart(p) : p))
+        : turn,
+    ),
+  );
+
+  out = mapObjectKey(out, "toolResponse", (resp) =>
+    withCamelKey(resp, "function_responses", "functionResponses"),
+  );
   return out;
 }
 

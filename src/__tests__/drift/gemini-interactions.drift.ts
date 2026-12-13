@@ -10,6 +10,8 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { withFaultFixture } from "../helpers/misbehavior-server.js";
+import { geminiInteractionsToCompletionRequest } from "../../gemini-interactions.js";
+import { estimateRequestPromptTokens } from "../../response/usage/estimate.js";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { ServerInstance } from "../../server.js";
 import { extractShape, triangulate, compareSSESequences, formatDriftReport } from "./schema.js";
@@ -1049,7 +1051,10 @@ const nativeK5StreamAttempt = {
 // Validate complete framing/lifecycle before deciding whether a native request
 // induced the target. Missing closure, malformed fields or transport failure
 // must never become NOT_TRIGGERED. Chunk segmentation is deliberately variable.
-function modeledK5StreamContract(raw: string, local = false) {
+// localInputTokens is the prompt estimate aimock reports for the local request;
+// passing it marks the stream as aimock-served (local) rather than native.
+function modeledK5StreamContract(raw: string, localInputTokens?: number) {
+  const local = localInputTokens !== undefined;
   if (!local) expect(raw.endsWith("event: done\ndata: [DONE]\n\n")).toBe(true);
   const events = nativeEvents(raw);
   expect(events[0]?.event_type).toBe("interaction.created");
@@ -1152,9 +1157,9 @@ function modeledK5StreamContract(raw: string, local = false) {
     expect(answer).toBe("");
     expect(terminal.output_text).toBeUndefined();
     expect(terminal.steps ?? []).toEqual([]);
-    expect(usage.total_input_tokens).toBe(2);
+    expect(usage.total_input_tokens).toBe(localInputTokens);
     expect(usage.total_output_tokens).toBeGreaterThan(0);
-    expect(usage.total_tokens).toBe(2 + Number(usage.total_output_tokens));
+    expect(usage.total_tokens).toBe(localInputTokens + Number(usage.total_output_tokens));
   }
   return cut ? "TRIGGERED_MODELED_CONTRACT_MATCH" : "NOT_TRIGGERED";
 }
@@ -1163,10 +1168,23 @@ async function checkLocalModeledK5Stream() {
   await withFaultFixture(
     { faults: [{ fault: "stop-length-mid-tool", at: 0.5 }] },
     async ({ url, mock }) => {
+      const request = { ...nativeK5StreamAttempt.request, input: "weather" };
+      // Since #719 the faulted usage bills the whole request: the user text and
+      // the weather tool definition, not "weather" alone (2). Ask the same
+      // estimator so this drift contract tracks the wire, not the estimate rule.
+      const inputTokens = estimateRequestPromptTokens(
+        geminiInteractionsToCompletionRequest(
+          // The parsed body, as the server sees it.
+          JSON.parse(JSON.stringify(request)) as Parameters<
+            typeof geminiInteractionsToCompletionRequest
+          >[0],
+        ),
+      );
+      expect(inputTokens).toBeGreaterThan(Math.ceil("weather".length / 4));
       const response = await fetch(`${url}/v1beta/interactions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...nativeK5StreamAttempt.request, input: "weather" }),
+        body: JSON.stringify(request),
         signal: AbortSignal.timeout(5000),
       });
       const raw = await response.text();
@@ -1179,7 +1197,7 @@ async function checkLocalModeledK5Stream() {
         }),
       );
       expect(response.status).toBe(200);
-      expect(modeledK5StreamContract(raw, true)).toBe("TRIGGERED_MODELED_CONTRACT_MATCH");
+      expect(modeledK5StreamContract(raw, inputTokens)).toBe("TRIGGERED_MODELED_CONTRACT_MATCH");
       expect(mock.getRequests()).toHaveLength(1);
       expect(mock.getRequests()[0].response.misbehavior).toMatchObject({
         applied: true,
