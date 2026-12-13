@@ -191,7 +191,14 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: argument validation", () => {
     expect(code).toBe(1);
   });
 
-  for (const name of ["port", "host", "latency", "journal-max", "fixture-counts-max"]) {
+  for (const name of [
+    "port",
+    "host",
+    "latency",
+    "journal-max",
+    "journal-body-cap",
+    "fixture-counts-max",
+  ]) {
     for (const blank of ["", "  "]) {
       it(`rejects --${name} with a blank value (${JSON.stringify(blank)})`, async () => {
         const { stderr, code } = await runCli([`--${name}`, blank]);
@@ -218,6 +225,14 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: argument validation", () => {
     const { stderr, code } = await runCli(["--journal-max", "1.5"]);
     expect(stderr).toContain("Invalid journal-max");
     expect(code).toBe(1);
+  });
+
+  it("rejects --journal-body-cap=-1 and 1.5", async () => {
+    for (const value of ["-1", "1.5"]) {
+      const { stderr, code } = await runCli([`--journal-body-cap=${value}`]);
+      expect(stderr).toContain("Invalid journal-body-cap");
+      expect(code).toBe(1);
+    }
   });
 
   it("rejects --fixture-counts-max=-1 (negative)", async () => {
@@ -445,6 +460,53 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: --strict-tool-arguments", () => {
     const { status, body } = await geminiStatus(["--strict-tool-arguments"]);
     expect(status).toBe(500);
     expect(body).toContain("invalid JSON arguments");
+  });
+
+  // A request over 64 KB, read back from the journal under --journal-body-cap.
+  async function journaledRequest(flags: string[]): Promise<unknown> {
+    assertBuiltCliIsCurrent();
+    const fixturePath = join(tmpDir, "big.json");
+    writeFileSync(
+      fixturePath,
+      JSON.stringify({
+        fixtures: [{ match: { userMessage: "hello" }, response: { content: "hi" } }],
+      }),
+    );
+    const child = spawnCli(["--fixtures", fixturePath, "--port", "0", ...flags]);
+    try {
+      await child.waitForOutput(/listening on/i, 5000);
+      const url = /listening on (http:\/\/\S+)/i.exec(child.stdout())![1];
+      const sent = {
+        model: "gpt-4o",
+        messages: [{ role: "user", content: `hello ${"x".repeat(70_000)}` }],
+      };
+      const res = await fetch(`${url}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sent),
+      });
+      expect(res.status).toBe(200);
+      const journal = (await (await fetch(`${url}/__aimock/journal`)).json()) as {
+        requestBody: unknown;
+      }[];
+      return { sent, kept: journal[journal.length - 1].requestBody };
+    } finally {
+      child.kill("SIGTERM");
+      await child.waitForExit();
+    }
+  }
+
+  it("keeps a request over 64 KB as the truncation marker by default", async () => {
+    const { kept } = (await journaledRequest([])) as { kept: unknown };
+    expect(kept).toMatchObject({ __aimock_truncated: true });
+  });
+
+  it("keeps a request over 64 KB whole with --journal-body-cap 0", async () => {
+    const { sent, kept } = (await journaledRequest(["--journal-body-cap", "0"])) as {
+      sent: unknown;
+      kept: unknown;
+    };
+    expect(kept).toEqual(sent);
   });
 });
 

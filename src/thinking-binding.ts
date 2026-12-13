@@ -23,6 +23,12 @@
  */
 
 import { createHash, createHmac } from "node:crypto";
+import { recordedReasoning } from "./response/recorded-reasoning.js";
+
+/** Recorded signatures a check accepts as authentic. */
+export interface KnownValues {
+  has(value: string): boolean;
+}
 
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
@@ -192,20 +198,39 @@ function lastSignature(req: Request): string | null {
  * this request, or a new one aimock issues.
  */
 export function signThinking(req: Request, thinking: string, recorded?: string): string {
+  return signThinkingBlocks(req, [{ thinking, recorded }])[0]!;
+}
+
+/**
+ * The signatures to serve on several thinking blocks of one reply to `req`, in order: each the
+ * recorded one or a new one, each bound to the block before it (the first to the last thinking
+ * block `req` sent), as the API binds the blocks of a message.
+ */
+export function signThinkingBlocks(
+  req: Request,
+  blocks: readonly { thinking: string; recorded?: string }[],
+): string[] {
   const hasher = prefixHasher(req);
   for (const message of messagesOf(req)) hasher.message(message);
-  const prev = lastSignature(req);
-  const binding: Binding = {
-    m: typeof req.model === "string" ? req.model : "",
-    p: hasher.at("assistant", []),
-    r: prev === null ? null : sha(prev),
-    t: sha(thinking),
-  };
-  if (recorded) {
-    remember(recorded, binding);
-    return recorded;
-  }
-  return mint(binding);
+  const p = hasher.at("assistant", []);
+  let prev = lastSignature(req);
+  return blocks.map(({ thinking, recorded }) => {
+    const binding: Binding = {
+      m: typeof req.model === "string" ? req.model : "",
+      p,
+      r: prev === null ? null : sha(prev),
+      t: sha(thinking),
+    };
+    let signature: string;
+    if (recorded) {
+      remember(recorded, binding);
+      signature = recorded;
+    } else {
+      signature = mint(binding);
+    }
+    prev = signature;
+    return signature;
+  });
 }
 
 // ─── Checking what comes back ───────────────────────────────────────────────
@@ -222,7 +247,7 @@ function bindingBehavior(req: Request): unknown {
  * Check every thinking block `req` sends back. `known` holds signatures that loaded fixtures
  * carry (recorded real ones). `hasBeta` says whether the binding-controls beta header came.
  */
-function checkThinking(req: Request, known: Set<string>, hasBeta: boolean): ThinkingCheck {
+function checkThinking(req: Request, known: KnownValues, hasBeta: boolean): ThinkingCheck {
   const messages = messagesOf(req);
   if (!messages.some((m) => blocksOf(m).some((b) => isObject(b) && b.type === "thinking"))) {
     return { ok: true, dropped: [] };
@@ -279,7 +304,7 @@ class Refusal extends Error {}
 /** `checkThinking`, with a refused signature as a result rather than a throw. */
 export function checkThinkingBlocks(
   req: Request,
-  known: Set<string>,
+  known: KnownValues,
   hasBeta: boolean,
 ): ThinkingCheck {
   try {
@@ -290,16 +315,14 @@ export function checkThinkingBlocks(
   }
 }
 
-/** Recorded real thinking signatures the loaded fixtures carry: authentic by construction. */
-export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): Set<string> {
-  const known = new Set<string>();
-  for (const fixture of fixtures) {
-    const response = fixture.response;
-    if (isObject(response) && typeof response.reasoningSignature === "string") {
-      known.add(response.reasoningSignature);
-    }
-  }
-  return known;
+/**
+ * Recorded real thinking signatures: authentic by construction. Every signature a loaded fixture
+ * carries, structured (`reasoningSignature`, each of `thinkingBlocks`' `signature`) or recorded raw
+ * (a `thinking` block, a `signature_delta`, a Converse `reasoningContent`), and every one aimock
+ * served from a response made at request time.
+ */
+export function fixtureThinkingSignatures(fixtures: readonly { response: unknown }[]): KnownValues {
+  return recordedReasoning(fixtures);
 }
 
 /**

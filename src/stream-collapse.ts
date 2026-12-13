@@ -12,13 +12,16 @@ import { captureUsage } from "./response/usage/recording.js";
 import type {
   CustomToolCall,
   FixtureBlock,
+  FixtureGeneratedFile,
   RecordProviderKey,
   ResponsesFixtureBlock,
   ToolCall,
+  ToolSearch,
 } from "./types.js";
 import type { Logger } from "./logger.js";
 import { isHarmonyContent, parseHarmonyContent } from "./harmony.js";
 import { CitationRecording, isResponsesMessage } from "./citation-recording.js";
+import { recordedToolSearches } from "./claude-tool-search.js";
 
 // ---------------------------------------------------------------------------
 // Accumulated-string cap (RangeError: Invalid string length guard)
@@ -130,6 +133,8 @@ export interface CollapseResult {
    */
   redactedThinking?: string[];
   webSearches?: string[];
+  /** Anthropic server-side tool searches in a tool-calling turn (see `ToolSearch`). */
+  toolSearches?: ToolSearch[];
   /**
    * Provider-reported usage captured with each wire's merge rule. OpenAI and
    * OpenRouter preserve the last nonempty usage object, including cost fields.
@@ -159,6 +164,12 @@ export interface CollapseResult {
   truncated?: boolean;
   audioB64?: string;
   audioMimeType?: string;
+  /**
+   * Files the model generated, in answer order: Gemini `inlineData` image
+   * parts and OpenAI Responses `image_generation_call` results. The recorder
+   * saves them as the fixture's `files`, which replay as the same parts/items.
+   */
+  files?: FixtureGeneratedFile[];
   /**
    * Set when harmony channel tokens were present in the accumulated content but
    * could NOT be parsed into a complete, valid harmony structure. The content
@@ -566,6 +577,8 @@ export function collapseOpenAISSEWithResponsesTools(
   let transcriptUsage: Record<string, unknown> | undefined;
   let reasoning = "";
   const webSearchQueries: string[] = [];
+  // Responses `image_generation_call` pictures, in output order.
+  const files: FixtureGeneratedFile[] = [];
   // Provider-reported usage from the stream's final usage frame (#368).
   let usage: Record<string, unknown> | undefined;
   let droppedChunks = 0;
@@ -660,6 +673,11 @@ export function collapseOpenAISSEWithResponsesTools(
     // Responses API web search + function-call completion events
     if (parsed.type === "response.output_item.done") {
       const item = parsed.item as Record<string, unknown> | undefined;
+      const generated = responsesGeneratedFile(item);
+      if (generated) {
+        files.push(generated);
+        continue;
+      }
       if (item?.type === "web_search_call") {
         const action = item.action as Record<string, unknown> | undefined;
         if (action && typeof action.query === "string") {
@@ -1068,6 +1086,7 @@ export function collapseOpenAISSEWithResponsesTools(
         // no-structured-calls branch, so this is never a merge of both sources.
         toolCalls: [...(blocks ? orderedToolCalls : indexSortedToolCalls), ...harmonyToolCalls],
         ...customFields,
+        ...(files.length > 0 ? { files } : {}),
         // Reasoning is preserved alongside tool calls for ALL structured streams
         // (DeepSeek/OpenRouter reasoning_content, harmony analysis channel), at
         // parity with every other collapser and the non-streaming path.
@@ -1099,6 +1118,7 @@ export function collapseOpenAISSEWithResponsesTools(
         : {}),
       content,
       ...customFields,
+      ...(files.length > 0 ? { files } : {}),
       ...(reasoning ? { reasoning } : {}),
       ...(webSearchQueries.length > 0 ? { webSearches: webSearchQueries } : {}),
       ...(usage ? { usage } : {}),
@@ -1216,6 +1236,11 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
   let lastSyntheticIndex: number | undefined;
   // Cross-channel order atoms (#274), in stream arrival order.
   const orderAtoms: OrderAtom[] = [];
+  // Server tool blocks (`server_tool_use`, whose input streams in `input_json_delta`s like a
+  // tool_use's, and the `tool_search_tool_result` that answers it, which arrives whole), in
+  // arrival order, so a recorded tool search replays as the fixture's `toolSearches`.
+  const serverBlocks: Record<string, unknown>[] = [];
+  const serverToolInputs = new Map<number, { block: Record<string, unknown>; json: string }>();
 
   for (const block of blocks) {
     const lines = splitSSELines(block);
@@ -1236,6 +1261,31 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
         firstDroppedSample = `parse failed (${msg}): ${surrogateSafeSlice(payload, 200)}`;
       }
       continue;
+    }
+
+    const isObjectFrame = typeof parsed === "object" && parsed !== null;
+    if (
+      isObjectFrame &&
+      eventType === "content_block_start" &&
+      typeof parsed.content_block === "object" &&
+      parsed.content_block !== null
+    ) {
+      const started = parsed.content_block as Record<string, unknown>;
+      if (started.type === "server_tool_use" && typeof parsed.index === "number") {
+        const serverBlock = { ...started };
+        serverBlocks.push(serverBlock);
+        serverToolInputs.set(parsed.index, { block: serverBlock, json: "" });
+      } else if (started.type === "tool_search_tool_result") {
+        serverBlocks.push(started);
+      }
+    }
+    if (isObjectFrame && eventType === "content_block_delta" && typeof parsed.index === "number") {
+      const serverInput = serverToolInputs.get(parsed.index);
+      const delta = parsed.delta as Record<string, unknown> | undefined;
+      if (serverInput && delta?.type === "input_json_delta") {
+        if (typeof delta.partial_json === "string") serverInput.json += delta.partial_json;
+        continue;
+      }
     }
 
     usage = captureUsage({
@@ -1337,6 +1387,19 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
     }
   }
 
+  for (const { block, json } of serverToolInputs.values()) {
+    if (json === "") continue;
+    try {
+      block.input = JSON.parse(json) as unknown;
+    } catch {
+      droppedChunks++;
+      if (droppedChunks === 1) {
+        firstDroppedSample = `server_tool_use input is not JSON: ${surrogateSafeSlice(json, 200)}`;
+      }
+    }
+  }
+  const toolSearches = recordedToolSearches(serverBlocks);
+
   if (toolCallMap.size > 0) {
     const orderedBlocks = buildOrderedBlocks(orderAtoms);
     // When interleaved (`blocks` present) the flat `toolCalls` MUST match the
@@ -1369,6 +1432,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
       ...(reasoning ? { reasoning } : {}),
       ...(reasoningSignature ? { reasoningSignature } : {}),
       ...(redactedThinking.length > 0 ? { redactedThinking } : {}),
+      ...(toolSearches.length > 0 ? { toolSearches } : {}),
       ...(droppedChunks > 0 ? { droppedChunks } : {}),
       ...(firstDroppedSample ? { firstDroppedSample } : {}),
       ...(inputTruncated ? { truncated: true } : {}),
@@ -1397,6 +1461,37 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
  * Format (data-only, no event prefix, no [DONE]):
  *   data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}\n\n
  */
+/**
+ * A Gemini part's generated file: an `inlineData` part whose `mimeType` is set
+ * and is not audio (audio keeps its own `audio` fixture shape; a part with no
+ * `mimeType` is audio, see the recorder). Undefined for any other part.
+ */
+export function geminiGeneratedFile(
+  part: Record<string, unknown>,
+): FixtureGeneratedFile | undefined {
+  const inline = part.inlineData;
+  if (inline === null || typeof inline !== "object") return undefined;
+  const { mimeType, data } = inline as Record<string, unknown>;
+  if (typeof mimeType !== "string" || mimeType.length === 0) return undefined;
+  if (mimeType.toLowerCase().startsWith("audio/")) return undefined;
+  if (typeof data !== "string" || data.length === 0) return undefined;
+  return { mimeType, data };
+}
+
+/**
+ * An OpenAI Responses `image_generation_call` item's picture, once completed
+ * (`result` holds its base64 bytes). `output_format` names its type; the API
+ * defaults to PNG.
+ */
+export function responsesGeneratedFile(
+  item: Record<string, unknown> | undefined,
+): FixtureGeneratedFile | undefined {
+  if (item?.type !== "image_generation_call") return undefined;
+  if (typeof item.result !== "string" || item.result.length === 0) return undefined;
+  const format = typeof item.output_format === "string" ? item.output_format : "png";
+  return { mimeType: `image/${format}`, data: item.result };
+}
+
 export function collapseGeminiSSE(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
@@ -1409,6 +1504,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
   let audioB64 = "";
   let audioMimeType: string | undefined;
   const toolCalls: ToolCall[] = [];
+  const files: FixtureGeneratedFile[] = [];
   // Cross-channel order atoms (#274), in stream arrival order.
   const orderAtoms: OrderAtom[] = [];
 
@@ -1476,6 +1572,8 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
         if (typeof inlineData.data === "string") {
           audioB64 += inlineData.data;
         }
+      } else if (geminiGeneratedFile(part)) {
+        files.push(geminiGeneratedFile(part) as FixtureGeneratedFile);
       } else if (typeof part.text === "string") {
         if (part.thought) {
           reasoning += part.text;
@@ -1522,6 +1620,8 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
     };
   }
 
+  const filesSpread = files.length > 0 ? { files } : {};
+
   if (toolCalls.length > 0) {
     const blocks = buildOrderedBlocks(orderAtoms);
     return {
@@ -1529,6 +1629,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
       ...(blocks ? { blocks } : {}),
       ...(content ? { content } : {}),
       toolCalls: normalizedToolCalls,
+      ...filesSpread,
       ...(reasoning ? { reasoning } : {}),
       ...(droppedChunks > 0 ? { droppedChunks } : {}),
       ...(firstDroppedSample ? { firstDroppedSample } : {}),
@@ -1539,6 +1640,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
   return {
     ...(usage ? { usage } : {}),
     content,
+    ...filesSpread,
     ...(reasoning ? { reasoning } : {}),
     ...(droppedChunks > 0 ? { droppedChunks } : {}),
     ...(firstDroppedSample ? { firstDroppedSample } : {}),

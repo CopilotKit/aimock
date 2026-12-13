@@ -421,12 +421,18 @@ async function streamedItems(baseUrl: string, userMessage: string): Promise<unkn
 /**
  * A recorded response without its usage. The recorder keeps the usage a
  * Responses stream reports on `response.completed`; this upstream (aimock,
- * fixtures without usage) reports zeros. The tool-call shape is what the
- * tests below compare.
+ * fixtures without usage) reports zeros, both breakdowns included, as OpenAI
+ * always sends them. The tool-call shape is what the tests below compare.
  */
 function withoutStreamUsage(response: Fixture["response"]): Fixture["response"] {
   const copy = { ...response } as Record<string, unknown>;
-  expect(copy.usage).toEqual({ input_tokens: 0, output_tokens: 0, total_tokens: 0 });
+  expect(copy.usage).toEqual({
+    input_tokens: 0,
+    input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+    output_tokens: 0,
+    output_tokens_details: { reasoning_tokens: 0 },
+    total_tokens: 0,
+  });
   delete copy.usage;
   return copy as Fixture["response"];
 }

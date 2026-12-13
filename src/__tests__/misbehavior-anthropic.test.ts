@@ -280,7 +280,7 @@ test.each([false, true])(
         const usage =
           result.message?.usage ??
           (start?.type === "message_start" ? start.message.usage : undefined);
-        expect(usage?.input_tokens).toBe(2);
+        expect(usage?.input_tokens).toBe(49); // the user message and the tool definition
         expect(usage?.output_tokens).toBe(13);
         expect(usage?.output_tokens).not.toBe(654);
         expect(
@@ -546,7 +546,7 @@ test.each(k9Cells)(
         expect(result.stop).toBe("max_tokens");
         expect(result.tools).toEqual([]);
         const expectedUsage = {
-          input_tokens: 2,
+          input_tokens: 49, // the user message and the tool definition
           output_tokens: Math.max(1, Math.ceil(expected.length / 4)),
         };
         if (!stream) {

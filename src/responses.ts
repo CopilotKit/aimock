@@ -57,6 +57,7 @@ import {
   fixtureFiles,
   fixtureCitations,
   surrogateSafeChunks,
+  attachSentRequest,
 } from "./helpers.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
 import { isReasoningModel, isXaiModel } from "./model-utils.js";
@@ -80,6 +81,8 @@ import { mapResponsesFinish } from "./response/finish.js";
 import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
+import { recordedReasoning } from "./response/recorded-reasoning.js";
+import { isCompactionRequest, writeCompactionResponse } from "./response/compaction.js";
 
 // ─── Responses API request types ────────────────────────────────────────────
 
@@ -116,7 +119,7 @@ export interface ResponsesTextConfig {
   [key: string]: unknown;
 }
 
-interface ResponsesRequest {
+export interface ResponsesRequest {
   model: string;
   input: string | ResponsesInputItem[];
   instructions?: string;
@@ -906,11 +909,13 @@ const ENCRYPTED_REASONING_MARK = "aimock-encrypted-reasoning:";
  * The refusal OpenAI gives a reasoning item sent back that it cannot use, or null. A stateless
  * request (`store: false`) keeps nothing between requests, so an item without its encrypted
  * content is unknown: 404, "Item with id ... not found". Encrypted content aimock never issued
- * does not decrypt: 400 `invalid_encrypted_content` (the messages OpenAI gives; see
+ * does not decrypt, unless a loaded recording carries it or aimock served it (see
+ * response/recorded-reasoning.ts): 400 `invalid_encrypted_content` (the messages OpenAI gives; see
  * https://docs.litellm.ai/blog/responses-api-encrypted-content-incident, read 2026-12-11).
  */
 function refuseSentReasoning(
   req: ResponsesRequest,
+  recorded: { has(value: string): boolean },
 ): { status: number; message: string; param: string | null; code: string | null } | null {
   if (!Array.isArray(req.input)) return null;
   for (const item of req.input as unknown[]) {
@@ -918,6 +923,8 @@ function refuseSentReasoning(
     const id = typeof item.id === "string" ? item.id : "";
     const encrypted = item.encrypted_content;
     if (typeof encrypted === "string" && encrypted.length > 0) {
+      // Content a recording carries is OpenAI's own: authentic, as the provider accepted it.
+      if (recorded.has(encrypted)) continue;
       const decoded = Buffer.from(encrypted, "base64").toString("utf8");
       if (!decoded.startsWith(ENCRYPTED_REASONING_MARK)) {
         return {
@@ -2141,7 +2148,9 @@ export async function handleResponses(
   // Reasoning items sent back, checked as OpenAI checks them (strict; in record mode the real API
   // is the judge): a stateless request must carry each item's encrypted content, and that content
   // must be what aimock issued.
-  const reasoningRefusal = defaults.record ? null : refuseSentReasoning(responsesReq);
+  const reasoningRefusal = defaults.record
+    ? null
+    : refuseSentReasoning(responsesReq, recordedReasoning(fixtures));
   if (reasoningRefusal) {
     if (resolveRequestDecisions(defaults.strict, req.headers).thinkingRejection) {
       defaults.logger.error(`REASONING: ${reasoningRefusal.message}`);
@@ -2168,6 +2177,20 @@ export async function handleResponses(
     defaults.logger.warn(`REASONING: ${reasoningRefusal.message} (strict off — replaying anyway)`);
   }
 
+  // A compaction request: the normal request with `{"type": "compaction_trigger"}` as its last input
+  // item. OpenAI answers it itself, with one opaque `compaction` item, whatever the fixtures say.
+  if (isCompactionRequest(responsesReq)) {
+    journal.add({
+      method: req.method ?? "POST",
+      path: req.url ?? "/v1/responses",
+      headers: flattenHeaders(req.headers),
+      body: responsesReq,
+      response: { status: 200, fixture: null },
+    });
+    writeCompactionResponse(res, responsesReq);
+    return;
+  }
+
   // Convert to ChatCompletionRequest for fixture matching
   const extendedTools = defaults.responsesTools === "extended";
   const completionReq = responsesToCompletionRequest(responsesReq, {
@@ -2176,6 +2199,7 @@ export async function handleResponses(
   });
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
+  attachSentRequest(completionReq, req, responsesReq, raw);
 
   // Emit a synthetic `reasoning.encrypted_content` only when the request wants it
   // (opted in via `include`, or stateless `store: false` — mirrors real OpenAI).

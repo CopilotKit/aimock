@@ -38,6 +38,8 @@ function post(
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
+        // A connection dropped part way through the body ("aborted", ECONNRESET).
+        res.on("error", reject);
         res.on("end", () => {
           resolve({
             status: res.statusCode ?? 0,
@@ -3473,7 +3475,9 @@ describe("POST /v1/responses (generated files)", () => {
       const envelope = '"id":"<id>","object":"response","created_at":0,"model":"gpt-4"';
       const message =
         '{"type":"message","id":"<id>","status":"completed","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":[]}]}';
-      const usage = '"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}';
+      const usage =
+        '"usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},' +
+        '"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0}';
       if (!stream) {
         expect(normalized).toBe(
           `{${envelope},"status":"completed","output":[${message}],${usage}}`,

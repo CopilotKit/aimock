@@ -497,12 +497,34 @@ export interface AGUIFixtureMatch {
   toolName?: string;
   stateKey?: string;
   predicate?: (input: AGUIRunAgentInput) => boolean;
+  /**
+   * The fixture's place among fixtures with the same match, from 0: it
+   * answers only the request at that position, then lets the next one answer.
+   * The AG-UI recorder sets it on an error the agent answered, so a retry plays
+   * back after it. Fixtures without it answer every matching request.
+   */
+  sequenceIndex?: number;
+}
+
+/**
+ * An HTTP error the agent answered instead of an event stream, as it sent it.
+ */
+export interface AGUIFixtureError {
+  status: number;
+  body: string;
+  /** Default `application/json`. */
+  contentType?: string;
 }
 
 export interface AGUIFixture {
   match: AGUIFixtureMatch;
   events: AGUIEvent[];
   delayMs?: number;
+  /**
+   * Answer with this HTTP error instead of streaming `events`. The AG-UI
+   * recorder writes it when the upstream agent answers with a 4xx or 5xx.
+   */
+  error?: AGUIFixtureError;
 }
 
 export interface AGUIMockOptions {

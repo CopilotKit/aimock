@@ -27,7 +27,7 @@ import type {
   A2AStreamEvent,
   A2AConversationTurn,
 } from "./a2a-types.js";
-import type { AGUIEvent } from "./agui-types.js";
+import type { AGUIEvent, AGUIFixtureError } from "./agui-types.js";
 import { buildTextResponse } from "./agui-handler.js";
 import { VectorMock } from "./vector-mock.js";
 import type { QueryResult } from "./vector-types.js";
@@ -35,6 +35,7 @@ import { Logger } from "./logger.js";
 import { wireMcpRecording } from "./mcp-recorder.js";
 import { assignPolicyEntry, parsePolicy, parsePolicyEntry } from "./response/policy.js";
 import { validateHold } from "./response/hold.js";
+import type { NormalizeRule } from "./normalize.js";
 
 export interface MCPConfigTool extends MCPToolDefinition {
   result?: string;
@@ -92,10 +93,18 @@ export interface A2AConfig {
 }
 
 export interface AGUIConfigFixture {
-  match: { message?: string; toolCallId?: string; toolName?: string; stateKey?: string };
+  match: {
+    message?: string;
+    toolCallId?: string;
+    toolName?: string;
+    stateKey?: string;
+    sequenceIndex?: number;
+  };
   text?: string; // shorthand: uses buildTextResponse
   events?: AGUIEvent[]; // raw events
   delayMs?: number;
+  /** An HTTP error the agent answered (as the AG-UI recorder writes it). */
+  error?: AGUIFixtureError;
 }
 
 export interface AGUIConfig {
@@ -154,6 +163,8 @@ export interface AimockConfig {
     responsesTools?: ResponsesToolsMode;
     /** See `MockServerOptions.policy`. Independent of `strict`. */
     policy?: AimockPolicy;
+    /** See `MockServerOptions.normalize`. An invalid rule fails at startup. */
+    normalize?: NormalizeRule[];
   };
   mcp?: MCPConfig;
   a2a?: A2AConfig;
@@ -209,6 +220,8 @@ export interface StartFromConfigOverrides {
   allowCrossOrigin?: boolean;
   /** `aimock --allowed-hosts`: added to `allowedHosts`. */
   allowedHosts?: string[];
+  /** `aimock --normalize`: added to `llm.normalize`. */
+  normalize?: NormalizeRule[];
 }
 
 /** Both CLI entry points use the shared policy parser and treat failures as usage errors. */
@@ -386,6 +399,9 @@ export async function startFromConfig(
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
       policy,
+      ...(config.llm?.normalize || overrides?.normalize
+        ? { normalize: [...(config.llm?.normalize ?? []), ...(overrides?.normalize ?? [])] }
+        : {}),
     },
     resolvedAuth,
   );
@@ -569,16 +585,20 @@ export async function startFromConfig(
               delayMs: f.delayMs,
             });
           }
-        } else if (f.events) {
+        } else if (f.events || f.error) {
           agui.addFixture({
             match: {
               message: f.match.message,
               toolCallId: f.match.toolCallId,
               toolName: f.match.toolName,
               stateKey: f.match.stateKey,
+              ...(f.match.sequenceIndex !== undefined && {
+                sequenceIndex: f.match.sequenceIndex,
+              }),
             },
-            events: f.events,
+            events: f.events ?? [],
             delayMs: f.delayMs,
+            ...(f.error && { error: f.error }),
           });
         } else {
           logger.warn(

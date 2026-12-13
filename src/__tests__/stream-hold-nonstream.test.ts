@@ -229,7 +229,10 @@ describe("stream hold: load-time rejection (validateFixtures)", () => {
       .filter(([, s]) => !s)
       .map(([e]) => e)
       .sort();
-    expect(never).toEqual([...NEVER_STREAM].sort());
+    // "catalog" never streams either. It is kept out of NEVER_STREAM because a
+    // catalog fixture also needs a catalogRequest, so the load-error test
+    // below would report more than the hold error for it.
+    expect(never).toEqual([...NEVER_STREAM, "catalog"].sort());
     // Compile-time exhaustiveness: a new endpoint in the union is a type error
     // until the table names it.
     // @ts-expect-error "new-endpoint" is missing from the table.

@@ -141,7 +141,7 @@ test.each([{ value: "float" }, { value: [7] }])(
       record: { providers: { cohere: upstream.url }, fixturePath },
     });
     const result = await post(mock, value);
-    expect(result.status).toBe(502);
+    expect(result.status).toBe(429);
     expect(result.body.error.message).toBe("upstream sentinel");
     expect(upstream.getRequests()).toHaveLength(1);
   },

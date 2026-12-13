@@ -113,6 +113,7 @@ describe("misbehavior JSON reply is built after the wait", () => {
         response: { content: "hi" },
         misbehavior: "empty-response",
         recordedTimings: { ttftMs: 1500, interChunkDelaysMs: [], totalDurationMs: 1500 },
+        replaySpeed: 1,
         nonStreamingTimingAllProviders: true,
       },
     ]);
@@ -134,6 +135,7 @@ describe("misbehavior JSON reply is built after the wait", () => {
         response: { content: "hi" },
         misbehavior: "empty-response",
         recordedTimings: { ttftMs: 400, interChunkDelaysMs: [], totalDurationMs: 400 },
+        replaySpeed: 1,
         nonStreamingTimingAllProviders: true,
       },
     ]);

@@ -168,10 +168,10 @@ const faults = [
   "stop-length-mid-tool",
 ] as const;
 const faultCounts = {
-  "empty-response": [4, 1],
-  "content-filter": [4, 1],
-  "reasoning-only": [4, 3],
-  "stop-length-mid-tool": [5, 4],
+  "empty-response": [24, 1],
+  "content-filter": [24, 1],
+  "reasoning-only": [24, 3],
+  "stop-length-mid-tool": [26, 4],
 } as const;
 const wires = ["converse", "cohere"] as const;
 type Wire = (typeof wires)[number];

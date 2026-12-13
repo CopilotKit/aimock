@@ -42,6 +42,7 @@ import { Message, build, fixed, jsonText, msg, quote, within } from "./message-t
 import { MCP_FAKES_ECHO_LIMIT } from "./constants.js";
 import { getUsageFieldDefinition } from "./response/usage/fields.js";
 import { validateHold } from "./response/hold.js";
+import { catalogFixtureIssues } from "./catalog-fixture.js";
 import {
   copyFixtureMisbehaviorPosition,
   parseMisbehavior,
@@ -173,7 +174,11 @@ export function entryToFixture(
       ...(entry.match.hasToolResult !== undefined && {
         hasToolResult: entry.match.hasToolResult,
       }),
+      ...(entry.match.requestHash !== undefined && { requestHash: entry.match.requestHash }),
       ...(entry.match.context !== undefined && { context: entry.match.context }),
+      ...(entry.match.catalogRequest !== undefined && {
+        catalogRequest: entry.match.catalogRequest,
+      }),
     },
     response:
       entry.match.endpoint === "openai-live"
@@ -185,6 +190,8 @@ export function entryToFixture(
       truncateAfterChunks: entry.truncateAfterChunks,
     }),
     ...(entry.disconnectAfterMs !== undefined && { disconnectAfterMs: entry.disconnectAfterMs }),
+    ...(entry.interruptWith !== undefined && { interruptWith: entry.interruptWith }),
+    ...(entry.toolCallChunks !== undefined && { toolCallChunks: entry.toolCallChunks }),
     ...(entry.streamingProfile !== undefined && { streamingProfile: entry.streamingProfile }),
     ...(entry.recordedTimings !== undefined && { recordedTimings: entry.recordedTimings }),
     ...(entry.replaySpeed != null && { replaySpeed: entry.replaySpeed }),
@@ -669,6 +676,57 @@ function validateWebSearches(
           });
         }
       }
+    }
+  }
+}
+
+/**
+ * `toolSearches` (Anthropic server-side tool search, see `ToolSearch` in types.ts): each entry a
+ * `{ query, found, id?, limit? }`, served before the tool calls they found. A text response
+ * has no tool calls to serve them with, so it ignores them (a warning).
+ */
+function validateToolSearches(
+  response: { toolSearches?: unknown },
+  fixtureIndex: number,
+  results: ValidationResult[],
+  servable: boolean,
+): void {
+  const searches = response.toolSearches;
+  if (searches === undefined) return;
+  const error = (message: string): void => {
+    results.push({ severity: "error", fixtureIndex, message });
+  };
+  if (!Array.isArray(searches)) {
+    error("toolSearches must be an array of { query, found } objects");
+    return;
+  }
+  if (!servable) {
+    results.push({
+      severity: "warning",
+      fixtureIndex,
+      message: "toolSearches on a text response are ignored — they are served with toolCalls",
+    });
+  }
+  for (const [j, search] of searches.entries()) {
+    if (typeof search !== "object" || search === null || Array.isArray(search)) {
+      error(`toolSearches[${j}] must be an object`);
+      continue;
+    }
+    const { query, found, id, limit } = search as Record<string, unknown>;
+    if (typeof query !== "string" || query === "") {
+      error(`toolSearches[${j}].query must be a non-empty string`);
+    }
+    if (!Array.isArray(found) || found.some((name) => typeof name !== "string" || name === "")) {
+      error(`toolSearches[${j}].found must be an array of tool names`);
+    }
+    if (id !== undefined && (typeof id !== "string" || !id.startsWith("srvtoolu_"))) {
+      error(`toolSearches[${j}].id must be a "srvtoolu_..." string`);
+    }
+    if (
+      limit !== undefined &&
+      (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 10_000)
+    ) {
+      error(`toolSearches[${j}].limit must be an integer from 1 to 10000`);
     }
   }
 }
@@ -1211,6 +1269,7 @@ export const HOLD_ENDPOINT_STREAMS = {
   "byteplus-tts": false,
   "fal-audio": false,
   fal: false,
+  catalog: false,
 } as const satisfies Record<NonNullable<FixtureMatch["endpoint"]>, boolean>;
 
 /**
@@ -1387,6 +1446,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response as { toolSearches?: unknown }, i, results, false);
       }
 
       // ContentWithToolCalls response checks
@@ -1436,6 +1496,7 @@ export function validateFixtures(
         }
         validateReasoning(response, i, results);
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Optional ordered `blocks` checks — validated whenever present on the
@@ -1484,6 +1545,7 @@ export function validateFixtures(
           }
         }
         validateWebSearches(response, i, results);
+        validateToolSearches(response, i, results, true);
       }
 
       // Error response checks
@@ -1738,6 +1800,27 @@ export function validateFixtures(
         message: "disconnectAfterMs must be >= 0",
       });
     }
+    if (
+      f.interruptWith !== undefined &&
+      f.interruptWith !== "close" &&
+      f.interruptWith !== "reset"
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `interruptWith must be "close" or "reset"`,
+      });
+    }
+    if (
+      f.toolCallChunks !== undefined &&
+      !["split", "atomic", "batched", "interleaved"].includes(f.toolCallChunks)
+    ) {
+      results.push({
+        severity: "error",
+        fixtureIndex: i,
+        message: `toolCallChunks must be "split", "atomic", "batched" or "interleaved"`,
+      });
+    }
     // Stream hold: the shared validator, then the truncation interaction (5.3).
     if (f.hold !== undefined) {
       const holdIssues = validateHold(f.hold, "hold");
@@ -1882,6 +1965,15 @@ export function validateFixtures(
         message: `match.hasToolResult must be a boolean, got ${typeof f.match.hasToolResult}`,
       });
     }
+    if (f.match.requestHash !== undefined) {
+      if (typeof f.match.requestHash !== "string" || f.match.requestHash.length === 0) {
+        results.push({
+          severity: "error",
+          fixtureIndex: i,
+          message: "match.requestHash must be a non-empty string",
+        });
+      }
+    }
     if (f.match.toolResultContains !== undefined) {
       if (typeof f.match.toolResultContains !== "string") {
         results.push({
@@ -1984,6 +2076,9 @@ export function validateFixtures(
         message: `match.context must be a string, got ${typeof f.match.context}`,
       });
     }
+    for (const message of catalogFixtureIssues(f)) {
+      results.push({ severity: "error", fixtureIndex: i, message });
+    }
 
     // --- Warning checks ---
 
@@ -2029,6 +2124,7 @@ export function validateFixtures(
               // Appended only when set, so every key without it is unchanged.
               ...(m.toolNamespace !== undefined ? [`toolNamespace=${m.toolNamespace}`] : []),
               ...(m.embeddingRequest !== undefined ? [JSON.stringify(m.embeddingRequest)] : []),
+              ...(m.requestHash !== undefined ? [`requestHash=${m.requestHash}`] : []),
             ]
               .map((v) => (v === undefined ? "" : String(v)))
               .join("|");
@@ -2068,7 +2164,8 @@ export function validateFixtures(
       match.predicate !== undefined ||
       match.turnIndex !== undefined ||
       match.sequenceIndex !== undefined ||
-      match.hasToolResult !== undefined;
+      match.hasToolResult !== undefined ||
+      match.requestHash !== undefined;
 
     if (!hasDiscriminator && i < fixtures.length - 1) {
       const ref: ValidationRef = {

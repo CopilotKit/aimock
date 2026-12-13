@@ -23,6 +23,7 @@ import {
   UnsupportedGeneratedFileError,
 } from "./helpers.js";
 import { parseChaosNumber } from "./chaos.js";
+import { warnUnservedToolSearches } from "./claude-tool-search.js";
 import type {
   ChatCompletionRequest,
   ContentWithToolCallsResponse,
@@ -1311,6 +1312,7 @@ function clearChatOutput(response: ContentWithToolCallsResponse): ContentWithToo
   delete cleared.reasoningSignature;
   delete cleared.redactedThinking;
   delete cleared.webSearches;
+  delete cleared.toolSearches;
   delete cleared.finishReason;
   delete cleared.nativeFinishReason;
   return cleared;
@@ -1706,6 +1708,9 @@ export function planMisbehavior(input: {
   url: string | undefined;
 }): MisbehaviorPlan | MisbehaviorSkip | MisbehaviorError {
   const { wire, fixture, defaults } = input;
+  // Every chat wire plans here once per served fixture, so the one warning for a fixture's
+  // `toolSearches` on a wire that cannot serve them lives here too, for every wire at once.
+  warnUnservedToolSearches(wire, input.response, defaults.logger);
   // Misbehavior not enabled: the header and fixture keys are ignored (1.44.0).
   if (!defaults.misbehavior) return { kind: "skipped" };
   const testId = resolveTestId(input.rawHeaders, input.url);

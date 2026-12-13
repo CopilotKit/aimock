@@ -96,8 +96,12 @@ export function calculateDelayWithJitter(
       delayMs *= 1 + (draw * 2 - 1) * profile.jitter;
       if (delayMs < 0) delayMs = 0;
     }
-  } else if (recordedTimings) {
-    // Recorded timings (second precedence)
+  } else if (recordedTimings && replaySpeed !== undefined) {
+    // Recorded timings (second precedence). They pace a replay only when a
+    // replay speed was set (server, CLI, config or fixture `replaySpeed`):
+    // the recorder captures them on every recording, so without an opt-in a
+    // replay answers at once, as VCR-style recorders replay (Polly's default
+    // `Timing.fixed(0)`; `Timing.relative(n)` is the opt-in this mirrors).
     if (chunkIndex === 0) {
       delayMs = recordedTimings.ttftMs;
     } else {

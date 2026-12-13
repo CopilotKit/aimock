@@ -403,7 +403,8 @@ describe("deliverStream", () => {
     }
     const res = new SyncCloseRes();
     const e = entry();
-    await deliverStream(
+    // The drop waits a tick for the written chunks to leave (`flushBeforeDrop`).
+    const delivered = deliverStream(
       asRes(res),
       e,
       fixture({ truncateAfterChunks: 2 }),
@@ -412,6 +413,7 @@ describe("deliverStream", () => {
       {},
     );
     await vi.runAllTimersAsync();
+    await delivered;
     expect(res.closesSeen).toBe(1);
     expect(e.response.interruptReason).toBe("truncateAfterChunks");
     expect(res.ops.filter((o) => o.op === "write")).toHaveLength(2);

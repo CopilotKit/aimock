@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { LLMock } from "../llmock.js";
-import type { RecordConfig } from "../types.js";
+import type { Fixture, RecordConfig } from "../types.js";
 import { startRefusingUpstream } from "./helpers/refusing-upstream.js";
 
 interface OpenRouterVideoUpstreamOptions {
@@ -1487,7 +1487,7 @@ describe("OpenRouter video record — models listing passthrough", () => {
     }
   });
 
-  test("record + provider relays the upstream listing verbatim, journals proxy, writes no fixture", async () => {
+  test("record + provider relays the upstream listing verbatim, journals proxy, records a catalog fixture", async () => {
     upstream = await startOpenRouterVideoUpstream({});
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "aimock-or-video-models-"));
     mock = new LLMock({
@@ -1511,15 +1511,28 @@ describe("OpenRouter video record — models listing passthrough", () => {
     expect(entry!.response.status).toBe(200);
     expect(entry!.response.source).toBe("proxy");
 
-    // Listings are never recorded as fixtures.
-    expect(fs.readdirSync(tmpDir).filter((f) => f.endsWith(".json"))).toHaveLength(0);
+    // The listing is recorded as a catalog fixture, as every catalog GET is.
+    const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith(".json"));
+    expect(files).toHaveLength(1);
+    const saved = JSON.parse(fs.readFileSync(path.join(tmpDir, files[0]), "utf8")) as {
+      fixtures: Fixture[];
+    };
+    expect(saved.fixtures).toEqual([
+      {
+        match: {
+          endpoint: "catalog",
+          catalogRequest: { provider: "openrouter", method: "GET", path: "/api/v1/videos/models" },
+        },
+        response: { json: data, status: 200 },
+      },
+    ]);
   });
 
-  test("upstream failure warns and falls back to the synthesized listing", async () => {
+  test("an unreachable upstream answers aimock's own 502 and records nothing", async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "aimock-or-video-models-"));
     mock = new LLMock({
       port: 0,
-      logLevel: "warn",
+      logLevel: "silent",
       record: { providers: { openrouter: UPSTREAM_DOWN_URL }, fixturePath: tmpDir },
     });
     mock.addFixture({
@@ -1527,15 +1540,13 @@ describe("OpenRouter video record — models listing passthrough", () => {
       response: { video: { id: "v1", status: "completed" } },
     });
     await mock.start();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const res = await fetch(`${mock.url}/api/v1/videos/models`);
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.data.map((m: { id: string }) => m.id)).toEqual(["acme/video-z"]);
-    expect(
-      warnSpy.mock.calls.some((c) => c.join(" ").includes("falling back to the synthesized")),
-    ).toBe(true);
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: { type: string; message: string } };
+    expect(body.error.type).toBe("proxy_error");
+    expect(body.error.message).toContain("Proxy to upstream failed");
+    expect(fs.readdirSync(tmpDir)).toHaveLength(0);
   });
 
   test("without record the listing is synthesized and the upstream is never contacted", async () => {
@@ -1817,21 +1828,17 @@ describe("OpenRouter video record — upstream timeouts (record.upstreamTimeoutM
     expect(upstream.counts.status).toBe(2);
   });
 
-  test("models relay falls back to synthesis when the upstream hangs", async () => {
+  test("models relay gives up on a hung upstream after upstreamTimeoutMs with aimock's 502", async () => {
     upstream = await startOpenRouterVideoUpstream({ hangOnModels: true });
-    mock = await startMock(upstream.url, { logLevel: "warn" });
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mock = await startMock(upstream.url);
 
     const t0 = Date.now();
     const res = await fetch(`${mock.url}/api/v1/videos/models`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(502);
     expect(Date.now() - t0).toBeLessThan(2000);
-    const data = await res.json();
-    // Synthesized default set — never the stub's listing.
-    expect(data.data.map((m: { id: string }) => m.id)).toContain("bytedance/seedance-2.0");
-    expect(
-      warnSpy.mock.calls.some((c) => c.join(" ").includes("falling back to the synthesized")),
-    ).toBe(true);
+    const body = (await res.json()) as { error: { type: string } };
+    expect(body.error.type).toBe("proxy_error");
+    expect(readRecordedFixtureFiles(tmpDir!)).toHaveLength(0);
   });
 });
 
@@ -3690,17 +3697,17 @@ describe("OpenRouter video record — round 3 CR", () => {
     expect(contentHost.finishedAt()).toBeDefined();
   });
 
-  test("B2: the synthesized fallback after a failed models proxy journals source internal", async () => {
+  test("B2: a failed models proxy journals the 502 it answered, source proxy", async () => {
     const m = await startMock(UPSTREAM_DOWN_URL);
     const res = await fetch(`${m.url}/api/v1/videos/models`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(502);
     await res.arrayBuffer();
     const entry = m.journal
       .getAll()
       .find((e) => e.method === "GET" && e.path === "/api/v1/videos/models");
     expect(entry).toBeDefined();
-    expect(entry!.response.status).toBe(200);
-    expect(entry!.response.source).toBe("internal");
+    expect(entry!.response.status).toBe(502);
+    expect(entry!.response.source).toBe("proxy");
   });
 
   test("B5: unsigned_urls present but [0] unusable warns distinctly from absent unsigned_urls", async () => {
@@ -4047,7 +4054,7 @@ describe("OpenRouter video record — round 4 CR", () => {
     expect(Buffer.from(await dl.arrayBuffer()).equals(bytes)).toBe(true);
   });
 
-  test("B1: a client that disconnects during the models proxy attempt leaves no synthesis journal entry", async () => {
+  test("B1: a client that disconnects during the models proxy attempt leaves no journal entry", async () => {
     upstream = await startOpenRouterVideoUpstream({ hangOnModels: true });
     const m = await startMock(upstream.url, { upstreamTimeoutMs: 300 });
 
@@ -4060,16 +4067,18 @@ describe("OpenRouter video record — round 4 CR", () => {
     // proxy attempt (both wait out the same 300ms timeout; the first started
     // earlier) — by then the aborted handler has reached (and skipped) its
     // journal step.
+    // The upstream still hangs, so the second request gets aimock's 502.
     const second = await fetch(`${m.url}/api/v1/videos/models`);
-    expect(second.status).toBe(200);
+    expect(second.status).toBe(502);
     await second.arrayBuffer();
 
     const entries = m.journal
       .getAll()
       .filter((e) => e.method === "GET" && e.path === "/api/v1/videos/models");
-    // Exactly ONE entry — the second request's. The aborted synthesis never
-    // left, so it journaled nothing.
+    // Exactly ONE entry — the second request's. The aborted request got no
+    // answer, so it journaled nothing.
     expect(entries).toHaveLength(1);
+    expect(entries[0].response.status).toBe(502);
   });
 
   test("B1: a client that disconnects during a slow ResponseFactory replay leaves no journal entry", async () => {
@@ -4556,7 +4565,7 @@ describe("OpenRouter video record — round 6 CR", () => {
     expect(line).toContain("stub content error");
   });
 
-  test("a proxy-only content-fetch failure 502s with the upstream status AND a body sample", async () => {
+  test("a proxy-only content-fetch failure relays the provider's status and body", async () => {
     upstream = await startOpenRouterVideoUpstream({ contentStatus: 500 });
     const m = await startMock(upstream.url, { proxyOnly: true });
     const envelope = await submitJob(m, "proxy content failure sample");
@@ -4565,10 +4574,8 @@ describe("OpenRouter video record — round 6 CR", () => {
     };
 
     const dl = await fetch(poll.unsigned_urls[0], { headers: auth });
-    expect(dl.status).toBe(502);
-    const body = (await dl.json()) as { error: { message: string } };
-    expect(body.error.message).toContain("Content 500");
-    expect(body.error.message).toContain("stub content error");
+    expect(dl.status).toBe(500);
+    expect(await dl.text()).toContain("stub content error");
   });
 
   test("the non-array unsigned_urls warn fires once per job, not once per poll", async () => {
@@ -4616,9 +4623,9 @@ describe("OpenRouter video record — round 6 CR", () => {
     expect(warns).toHaveLength(1);
   });
 
-  test("an over-cap models envelope is refused and falls back to the synthesized listing", async () => {
-    // A pathological multi-megabyte "envelope" must not be buffered in full
-    // and relayed — the bounded read refuses it and the synthesis serves.
+  test("an over-cap models listing is refused with aimock's 502, never relayed or recorded", async () => {
+    // A listing past record.maxProxyBufferBytes must not be buffered in full
+    // and relayed — the bounded read refuses it.
     let selfUrl = "http://stub";
     rawUpstream = await new Promise<{ url: string; close: () => Promise<void> }>(
       (resolve, reject) => {
@@ -4640,16 +4647,12 @@ describe("OpenRouter video record — round 6 CR", () => {
         });
       },
     );
-    const m = await startMock(rawUpstream.url);
-    m.addFixture({
-      match: { userMessage: "synth model render", endpoint: "video", model: "synth/model-1" },
-      response: { video: { id: "v-synth", status: "completed" } },
-    });
+    const m = await startMock(rawUpstream.url, { maxProxyBufferBytes: 1024 * 1024 });
 
     const res = await fetch(`${m.url}/api/v1/videos/models`);
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as { data: { id: string }[] };
-    // Synthesized from fixtures — not the over-cap upstream listing.
-    expect(data.data.map((e) => e.id)).toEqual(["synth/model-1"]);
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("exceeds the proxy buffer cap");
+    expect(readRecordedFixtureFiles(tmpDir!)).toHaveLength(0);
   });
 });

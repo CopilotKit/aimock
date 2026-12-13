@@ -32,6 +32,7 @@ import {
   sanitizeHeaderValue,
 } from "./recorder.js";
 import { resolveUpstreamUrl } from "./url.js";
+import { sequenceRecordedError } from "./recorded-errors.js";
 import { readEnvelopeText, testIdSuffix, upstreamTimeoutSignal } from "./video-proxy-shared.js";
 
 /**
@@ -715,8 +716,8 @@ async function proxyVeoVideoSubmit(args: {
     return proxyError(err instanceof Error ? err.message : "Unknown proxy error");
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
-    // Real-API fidelity: relay an upstream auth rejection verbatim.
+  if (fetched.status >= 400) {
+    // Real-API fidelity: relay a provider error (any 4xx/5xx) verbatim.
     defaults.logger.warn(
       `Upstream rejected the Veo video submit (${fetched.status}) — relaying the upstream status`,
     );
@@ -922,7 +923,7 @@ async function proxyVeoVideoRecordPoll(args: {
     return;
   }
 
-  if (fetched.status === 401 || fetched.status === 403) {
+  if (fetched.status >= 400) {
     logger.warn(
       `Upstream rejected the Veo status poll for operation ${job.upstreamOperationName} (${fetched.status}) — relaying the upstream status`,
     );
@@ -1007,11 +1008,15 @@ async function proxyVeoVideoRecordPoll(args: {
       status: "failed",
       ...(error !== undefined ? { error } : {}),
     };
+    // A failed job is an error answer: a retry while recording reaches the
+    // provider, and replay serves the failure once before what followed it.
+    const fixture: Fixture = { match: { ...job.match }, response: { video } };
+    sequenceRecordedError(fixture, fixtures);
     const persistResult = persistFixture({
       record,
       providerKey: "veo",
       testId,
-      fixture: { match: job.match, response: { video } },
+      fixture,
       fixtures,
       logger,
     });

@@ -222,7 +222,8 @@ test.each(modes.flatMap((mode) => controls.map((control) => ({ ...mode, ...contr
     expect(result.status).toBe(200);
     const expected: unknown = JSON.parse(mode.args || "{}");
     if (mode.stream) {
-      expect(streamArguments(result.events)).toBe(JSON.stringify(expected));
+      // The stream's input_json_delta carries the fixture's string as written.
+      expect(streamArguments(result.events)).toBe(mode.args || "{}");
     } else {
       const body: unknown = JSON.parse(result.body);
       expect(body).toMatchObject({

@@ -136,13 +136,40 @@ export function matchesFixture(input: AGUIRunAgentInput, match: AGUIFixtureMatch
 }
 
 /**
- * Find the first fixture whose match criteria pass for the given input.
+ * The key that groups fixtures with the same match criteria, `sequenceIndex`
+ * aside: sequenced fixtures in one group take turns answering.
  */
-export function findFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[]): AGUIFixture | null {
+export function aguiSequenceKey(match: AGUIFixtureMatch): string {
+  const message =
+    match.message instanceof RegExp
+      ? { source: match.message.source, flags: match.message.flags }
+      : match.message;
+  return JSON.stringify([
+    message,
+    match.toolCallId,
+    match.toolName,
+    match.stateKey,
+    match.predicate ? "predicate" : undefined,
+  ]);
+}
+
+/**
+ * Find the first fixture whose match criteria pass for the given input. With
+ * `sequenceCounts` (how many sequenced fixtures of each group have answered),
+ * a fixture with a `sequenceIndex` matches only at its turn.
+ */
+export function findFixture(
+  input: AGUIRunAgentInput,
+  fixtures: AGUIFixture[],
+  sequenceCounts?: ReadonlyMap<string, number>,
+): AGUIFixture | null {
   for (const fixture of fixtures) {
-    if (matchesFixture(input, fixture.match)) {
-      return fixture;
+    if (!matchesFixture(input, fixture.match)) continue;
+    const index = fixture.match.sequenceIndex;
+    if (index !== undefined && sequenceCounts !== undefined) {
+      if ((sequenceCounts.get(aguiSequenceKey(fixture.match)) ?? 0) !== index) continue;
     }
+    return fixture;
   }
   return null;
 }

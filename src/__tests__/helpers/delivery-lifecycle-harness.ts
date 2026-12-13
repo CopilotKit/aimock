@@ -323,7 +323,10 @@ export function describeDeliveryLifecycle(row: DeliveryLifecycleRow): void {
     let mock: LLMock;
 
     beforeAll(async () => {
-      mock = new LLMock({ port: 0, host: "127.0.0.1", chunkSize: 8 });
+      // replaySpeed 1: the cells that give a fixture recordedTimings check the
+      // recorded pace (or that a non-streamed reply ignores it), which only
+      // means something when the recorded pace replays.
+      mock = new LLMock({ port: 0, host: "127.0.0.1", chunkSize: 8, replaySpeed: 1 });
       await mock.start();
     });
     afterAll(async () => {

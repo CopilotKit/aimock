@@ -83,10 +83,20 @@ export type AGUIEventType = "RUN_STARTED" | "RUN_FINISHED" | "RUN_ERROR" | "STEP
 export interface AGUIFixture {
     // (undocumented)
     delayMs?: number;
+    error?: AGUIFixtureError;
     // (undocumented)
     events: AGUIEvent[];
     // (undocumented)
     match: AGUIFixtureMatch;
+}
+
+// @public
+export interface AGUIFixtureError {
+    // (undocumented)
+    body: string;
+    contentType?: string;
+    // (undocumented)
+    status: number;
 }
 
 // @public (undocumented)
@@ -95,6 +105,7 @@ export interface AGUIFixtureMatch {
     message?: string | RegExp;
     // (undocumented)
     predicate?: (input: AGUIRunAgentInput) => boolean;
+    sequenceIndex?: number;
     // (undocumented)
     stateKey?: string;
     // (undocumented)
@@ -784,6 +795,18 @@ export function buildToolCallChunk(delta: string, opts?: AGUIBuildOpts & {
 // @public
 export function buildToolCallResponse(toolName: string, args: string, opts?: AGUIBuildOpts): AGUIEvent[];
 
+// @public
+type CatalogProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+
+// @public
+interface CatalogRequestMatch {
+    method?: "GET";
+    path: string;
+    provider: CatalogProvider;
+    query?: string;
+    testId?: string;
+}
+
 // @public (undocumented)
 type ChaosAction = "drop" | "malformed" | "rateLimit" | "disconnect";
 
@@ -875,7 +898,12 @@ interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -960,7 +988,7 @@ interface ErrorResponse {
 export function extractLastUserMessage(input: AGUIRunAgentInput): string;
 
 // @public
-export function findFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[]): AGUIFixture | null;
+export function findFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[], sequenceCounts?: ReadonlyMap<string, number>): AGUIFixture | null;
 
 // @public (undocumented)
 interface Fixture {
@@ -971,6 +999,7 @@ interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -994,6 +1023,7 @@ interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -1011,6 +1041,7 @@ type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -1040,6 +1071,7 @@ interface FixtureHold {
 
 // @public (undocumented)
 interface FixtureMatch {
+    catalogRequest?: CatalogRequestMatch;
     // (undocumented)
     context?: string;
     embeddingRequest?: {
@@ -1048,14 +1080,14 @@ interface FixtureMatch {
         dimensions?: unknown;
     };
     // (undocumented)
-    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
     hasToolResult?: boolean;
     // (undocumented)
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
+    requestHash?: string;
     // (undocumented)
     responseFormat?: string;
     sequenceIndex?: number;
@@ -1148,6 +1180,9 @@ interface ImageResponse {
 
 // @public
 type InterruptCause = "client" | "fixture" | "server" | "hold";
+
+// @public
+type InterruptWith = "close" | "reset";
 
 // @public (undocumented)
 class Journal implements MisbehaviorCounters {
@@ -1250,6 +1285,7 @@ interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
@@ -1591,7 +1627,7 @@ interface RecordedTimings {
 }
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 interface ResponseOverrides {
@@ -1652,6 +1688,14 @@ type ResponsesFixtureBlock = FixtureBlock | {
     id?: string;
     namespace?: string;
 };
+
+// @public
+interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
+}
 
 // @public (undocumented)
 interface ServedMisbehaviorToolCall {
@@ -1818,6 +1862,10 @@ interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1831,7 +1879,11 @@ interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 interface ToolCallMessage {
@@ -1854,8 +1906,13 @@ interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1871,6 +1928,14 @@ interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
 }
 
 // @public (undocumented)

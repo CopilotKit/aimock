@@ -378,7 +378,8 @@ describe("A4 actual source-server HTTP equivalence", () => {
           },
           body: JSON.stringify(requestBody(route.id, "proxy")),
         });
-        expect(got.status).toBe(strict === "true" ? 503 : 200);
+        // A proxied answer carries the provider's own status (the stub's 202).
+        expect(got.status).toBe(strict === "true" ? 503 : 202);
         evidence(`${route.id}-proxy-${strict}`, {
           got,
           journal: server.instance.journal

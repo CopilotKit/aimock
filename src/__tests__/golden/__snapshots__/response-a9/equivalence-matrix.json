@@ -592,7 +592,7 @@
   {
     "id": "proxy-raw-error",
     "exchange": {
-      "status": 502,
+      "status": 429,
       "headers": {
         "access-control-allow-headers": "*",
         "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -619,7 +619,7 @@
         },
         "requestId": "req_a9_fixed",
         "response": {
-          "status": 502,
+          "status": 429,
           "source": "proxy",
           "fixtureMatched": false
         }

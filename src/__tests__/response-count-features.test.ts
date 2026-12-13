@@ -145,7 +145,8 @@ describe("deterministic counts through the source HTTP server", () => {
           },
         ],
       },
-      '{"input_tokens":2}',
+      // The tool call ("lookup" + "{}") and its result ("abcdefgh") are both billed input.
+      '{"input_tokens":4}',
     ],
     [
       "count-text-anthropic-ignored-role",

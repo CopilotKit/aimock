@@ -162,8 +162,8 @@ test.each(branches.flatMap((branch) => controls.map((args) => ({ branch, args })
     expect(result.clientError).toBeUndefined();
     expect(result.status).toBe(200);
     const value: unknown = JSON.parse(args || "{}");
-    expect(wireArguments(branch, result.raw)).toEqual(
-      branch.stream ? JSON.stringify(value) : value,
-    );
+    // The SSE arguments delta carries the fixture's string as written; the
+    // non-streamed step carries its parsed value.
+    expect(wireArguments(branch, result.raw)).toEqual(branch.stream ? args || "{}" : value);
   },
 );

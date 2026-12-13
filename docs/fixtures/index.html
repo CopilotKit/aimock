@@ -228,6 +228,16 @@
               </td>
             </tr>
             <tr>
+              <td>requestHash</td>
+              <td>string</td>
+              <td>
+                Hash of the whole request (every message, system prompt, tools and settings, taken
+                after <code>requestTransform</code>); the request must hash the same. Written by the
+                recorder with <code>matchOn: "request"</code>, not usually by hand. See
+                <a href="/record-replay#whole-request-matching">Whole-Request Matching</a>
+              </td>
+            </tr>
+            <tr>
               <td>endpoint</td>
               <td>string</td>
               <td>
@@ -340,14 +350,15 @@
             <code>systemMessage</code>, <code>inputText</code>, <code>toolCallId</code>,
             <code>toolResultContains</code>, <code>toolName</code>, <code>toolNamespace</code>,
             <code>model</code>, <code>responseFormat</code>, <code>endpoint</code>,
-            <code>context</code>, <code>sequenceIndex</code>, <code>turnIndex</code>, and
-            <code>hasToolResult</code> &mdash; so two fixtures that differ on any one of them do not
-            trigger the warning. A <code>predicate</code> is a function that cannot be compared for
-            equivalence, so any fixture carrying one is keyed by its own identity: it is treated as
-            unconditionally distinct and never reported as a duplicate (and two fixtures with
-            distinct predicates are likewise treated as distinct). Only fixtures with no
-            differentiator at all will truly shadow on match &mdash; that's the case where the
-            second is never reached because the first wins. That is the case worth investigating.
+            <code>context</code>, <code>sequenceIndex</code>, <code>turnIndex</code>,
+            <code>hasToolResult</code>, and <code>requestHash</code> &mdash; so two fixtures that
+            differ on any one of them do not trigger the warning. A <code>predicate</code> is a
+            function that cannot be compared for equivalence, so any fixture carrying one is keyed
+            by its own identity: it is treated as unconditionally distinct and never reported as a
+            duplicate (and two fixtures with distinct predicates are likewise treated as distinct).
+            Only fixtures with no differentiator at all will truly shadow on match &mdash; that's
+            the case where the second is never reached because the first wins. That is the case
+            worth investigating.
           </li>
           <li>
             <strong>Catch-all not last</strong> &mdash; a fixture with an empty <code>match</code>
@@ -394,13 +405,23 @@
             </tr>
             <tr>
               <td>Tool Call</td>
-              <td>toolCalls[], finishReason?</td>
+              <td>toolCalls[], finishReason?, toolSearches?</td>
               <td>
-                Function call(s) <code>{ "name", "arguments", "id"?, "namespace"? }</code>.
+                Function call(s)
+                <code>{ "name", "arguments", "id"?, "namespace"?, "thoughtSignature"? }</code>.
+                <code>toolSearches</code> (Anthropic Messages only, here and on Content + Tool
+                Calls) replays the API's server-side tool search: each
+                <code>{ "query", "found": [tool names], "id"?, "limit"? }</code> is served as a
+                <code>server_tool_use</code> block calling the request's
+                <code>tool_search_tool_bm25_*</code> or <code>tool_search_tool_regex_*</code> tool
+                and the <code>tool_search_tool_result</code> naming what it found, after the opening
+                text and before the tool calls. Other wires ignore it with a warning.
                 <code>namespace</code> is emitted on the OpenAI Responses API only, with
-                <code>responsesTools: "extended"</code>. An entry is always a function call: a
-                <code>type</code> or <code>input</code> on it is ignored, as in earlier releases.
-                Custom tool calls go in <code>customToolCalls</code> (see
+                <code>responsesTools: "extended"</code>. <code>thoughtSignature</code> is served on
+                the first call for Gemini 3 and later (see
+                <a href="/gemini#thought-signatures">Thought Signatures</a>). An entry is always a
+                function call: a <code>type</code> or <code>input</code> on it is ignored, as in
+                earlier releases. Custom tool calls go in <code>customToolCalls</code> (see
                 <a href="/responses-api#namespaced-and-custom-tool-calls"
                   >Namespaced and custom tool calls</a
                 >)
@@ -408,7 +429,7 @@
             </tr>
             <tr>
               <td>Content + Tool Calls</td>
-              <td>content, toolCalls[], blocks?, reasoning?, finishReason?</td>
+              <td>content, toolCalls[], blocks?, reasoning?, finishReason?, toolSearches?</td>
               <td>
                 Text and tool calls in a single response. Add an optional
                 <code>blocks</code> array to control stream order (e.g. tool-first) &mdash; see
@@ -958,11 +979,13 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 served as supplied: <code>input_tokens_details</code> and
                 <code>output_tokens_details</code> on the Responses API,
                 <code>prompt_tokens_details</code> and <code>completion_tokens_details</code> on
-                Chat Completions. Claude Messages and Bedrock Claude invoke also accept
-                <code>cache_read_input_tokens</code>, <code>cache_creation_input_tokens</code> and a
-                <code>cache_creation</code> object (see
-                <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token counts
-                are auto-computed from content length
+                Chat Completions. The Responses API always carries both breakdowns, as OpenAI's
+                does: a fixture without them is served <code>cached_tokens</code>,
+                <code>cache_write_tokens</code> and <code>reasoning_tokens</code> at 0. Claude
+                Messages and Bedrock Claude invoke also accept <code>cache_read_input_tokens</code>,
+                <code>cache_creation_input_tokens</code> and a <code>cache_creation</code> object
+                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token
+                counts are auto-computed from content length
               </td>
             </tr>
             <tr>

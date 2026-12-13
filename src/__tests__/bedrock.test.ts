@@ -153,7 +153,13 @@ describe("POST /model/{modelId}/invoke (text response)", () => {
     expect(body.content[0].text).toBe("Hi there!");
     expect(body.stop_reason).toBe("end_turn");
     expect(body.stop_sequence).toBeNull();
-    expect(body.usage).toEqual({ input_tokens: 0, output_tokens: 0 });
+    // Estimated when the fixture scripts none: "hello" is 2 tokens in, "Hi there!" 3 out.
+    expect(body.usage).toEqual({
+      input_tokens: 2,
+      output_tokens: 3,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
   });
 });
 

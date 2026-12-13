@@ -58,6 +58,18 @@ interface AudioResponse {
     toolCalls?: ToolCall[];
 }
 
+// @public
+type CatalogProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+
+// @public
+interface CatalogRequestMatch {
+    method?: "GET";
+    path: string;
+    provider: CatalogProvider;
+    query?: string;
+    testId?: string;
+}
+
 // @public (undocumented)
 type ChaosAction = "drop" | "malformed" | "rateLimit" | "disconnect";
 
@@ -149,7 +161,12 @@ interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -278,6 +295,7 @@ export interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -301,6 +319,7 @@ export interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -318,6 +337,7 @@ type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -336,6 +356,7 @@ type FixtureFileBlock = {
     arguments: string | Record<string, unknown> | unknown[];
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -357,7 +378,12 @@ interface FixtureFileContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: FixtureFileResponsesBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -383,6 +409,7 @@ interface FixtureFileEntry {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -400,7 +427,9 @@ interface FixtureFileEntry {
         sequenceIndex?: number;
         turnIndex?: number;
         hasToolResult?: boolean;
-        endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+        requestHash?: string;
+        endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
+        catalogRequest?: CatalogRequestMatch;
         context?: string;
     };
     // (undocumented)
@@ -422,6 +451,7 @@ interface FixtureFileEntry {
     response: FixtureFileResponse;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -445,6 +475,10 @@ interface FixtureFileTextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -457,6 +491,7 @@ interface FixtureFileToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)
@@ -466,8 +501,13 @@ interface FixtureFileToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -487,6 +527,7 @@ interface FixtureHold {
 
 // @public (undocumented)
 interface FixtureMatch {
+    catalogRequest?: CatalogRequestMatch;
     // (undocumented)
     context?: string;
     embeddingRequest?: {
@@ -495,14 +536,14 @@ interface FixtureMatch {
         dimensions?: unknown;
     };
     // (undocumented)
-    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
     hasToolResult?: boolean;
     // (undocumented)
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
+    requestHash?: string;
     // (undocumented)
     responseFormat?: string;
     sequenceIndex?: number;
@@ -595,6 +636,9 @@ interface ImageResponse {
 
 // @public
 type InterruptCause = "client" | "fixture" | "server" | "hold";
+
+// @public
+type InterruptWith = "close" | "reset";
 
 // @public (undocumented)
 class Journal implements MisbehaviorCounters {
@@ -697,6 +741,7 @@ interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
@@ -926,6 +971,7 @@ export class LLMock {
     // (undocumented)
     stop(): Promise<void>;
     streams(filter?: StreamFilter): StreamInfo[];
+    tapeTool<A extends unknown[], R>(name: string, fn: (...args: A) => R | Promise<R>, opts?: ToolTapeOptions<A[0]>): (...args: A) => Promise<Awaited<R>>;
     // (undocumented)
     get url(): string;
     waitForHeld(filter?: StreamFilter & {
@@ -1194,6 +1240,7 @@ export interface MockServerOptions {
     grokVideo?: FalQueueConfig;
     // (undocumented)
     host?: string;
+    journalBodyCapBytes?: number;
     journalMaxEntries?: number;
     // (undocumented)
     latency?: number;
@@ -1202,12 +1249,12 @@ export interface MockServerOptions {
     logLevel?: "silent" | "warn" | "info" | "debug";
     metrics?: boolean;
     misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
+    normalize?: NormalizeRule[];
     openRouterVideo?: FalQueueConfig;
     policy?: AimockPolicy;
     // (undocumented)
     port?: number;
     record?: RecordConfig;
-    // (undocumented)
     replaySpeed?: number;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
@@ -1250,6 +1297,13 @@ interface Mountable {
     setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
 }
 
+// @public
+interface NormalizeRule {
+    flags?: string;
+    pattern: string;
+    replacement?: string;
+}
+
 // @public (undocumented)
 interface OpenRouterVideoRecordConfig {
     maxContentBytes?: number;
@@ -1285,6 +1339,7 @@ interface RecordConfig {
     fal?: FalRecordConfig;
     // (undocumented)
     fixturePath?: string;
+    matchOn?: RecordMatchOn;
     maxProxyBufferBytes?: number;
     maxProxyBufferFrames?: number;
     openRouterVideo?: OpenRouterVideoRecordConfig;
@@ -1306,6 +1361,9 @@ interface RecordedTimings {
     ttftMs: number;
 }
 
+// @public
+type RecordMatchOn = "lastMessage" | "request";
+
 // @public (undocumented)
 type RecordProviderKey = "openai" | "anthropic" | "gemini" | "gemini-interactions" | "vertexai" | "bedrock" | "azure" | "ollama" | "cohere" | "elevenlabs" | "fal" | "openrouter" | "veo" | "grok" | "byteplus" | "byteplus-speech";
 
@@ -1326,7 +1384,7 @@ interface ResolvedInboundAuth {
 }
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 interface ResponseOverrides {
@@ -1401,6 +1459,14 @@ interface SearchResult {
     title: string;
     // (undocumented)
     url: string;
+}
+
+// @public
+interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
 }
 
 // @public (undocumented)
@@ -1571,6 +1637,10 @@ interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1584,7 +1654,11 @@ interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 interface ToolCallMessage {
@@ -1607,8 +1681,13 @@ interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -1624,6 +1703,26 @@ interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
+}
+
+// @public
+type ToolTapeMode = "record" | "replay";
+
+// @public (undocumented)
+interface ToolTapeOptions<I = unknown> {
+    fixturePath?: string;
+    mode?: ToolTapeMode;
+    normalize?: (input: I) => unknown;
+    secretValues?: readonly string[];
+    testId?: string;
 }
 
 // @public (undocumented)

@@ -294,7 +294,9 @@ describe.each([
       res.end(JSON.stringify({ error: "stub: unexpected path" }));
     });
     fixtureDir = mkdtempSync(join(tmpdir(), "aimock-golden-models-"));
-    server = await startGoldenServer(mixedEndpoints, {
+    // A copy: record mode adds what it records to the server's fixture list,
+    // and each mode must start from the same fixtures.
+    server = await startGoldenServer([...mixedEndpoints], {
       strict,
       record: { providers: { openrouter: upstream.url }, fixturePath: fixtureDir },
     });
@@ -360,7 +362,7 @@ describe("OpenRouter video listing, record mode, failing upstream", () => {
       res.end(JSON.stringify({ error: "stub: unavailable" }));
     });
     fixtureDir = mkdtempSync(join(tmpdir(), "aimock-golden-models-"));
-    server = await startGoldenServer(mixedEndpoints, {
+    server = await startGoldenServer([...mixedEndpoints], {
       record: { providers: { openrouter: upstream.url }, fixturePath: fixtureDir },
     });
   });

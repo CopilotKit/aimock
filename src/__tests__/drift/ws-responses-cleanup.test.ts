@@ -39,7 +39,9 @@ async function withLocalRoute(run: (mock: LLMock, clients: tls.TLSSocket[]) => P
     { stdio: "ignore" },
   );
   const cert = readFileSync(certPath);
-  const mock = new LLMock({ port: 0, logLevel: "silent" });
+  // replaySpeed 1: the timeout case holds the answer back with a recorded 60s
+  // gap, which replays only when replaySpeed is set.
+  const mock = new LLMock({ port: 0, logLevel: "silent", replaySpeed: 1 });
   const address = new URL(await mock.start());
   const peers: net.Socket[] = [];
   const clients: tls.TLSSocket[] = [];

@@ -10,10 +10,19 @@ import type {
   AGUIEvent,
   AGUIRunAgentInput,
 } from "./agui-types.js";
-import { extractLastUserMessage, getLastMessageIfToolResult } from "./agui-handler.js";
+import {
+  aguiSequenceKey,
+  extractLastUserMessage,
+  getLastMessageIfToolResult,
+} from "./agui-handler.js";
 import type { Logger } from "./logger.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
-import { buildForwardHeaders, removeForwardHeader, setForwardHeaderDefault } from "./recorder.js";
+import {
+  buildForwardHeaders,
+  recordingFileTimestamp,
+  removeForwardHeader,
+  setForwardHeaderDefault,
+} from "./recorder.js";
 
 /**
  * Sentinel `match.message` value written to disk when the request had no
@@ -209,24 +218,27 @@ function teeUpstreamStream(
         },
       },
       (upstreamRes) => {
+        // The client gets the agent's real status and content type, success
+        // and error alike (a 201 stays 201, a 429 stays 429), as every
+        // record/replay tool relays them. Only aimock's own failures
+        // (agent unreachable, invalid URL) answer with aimock's own 502.
         const upstreamStatus = upstreamRes.statusCode ?? 200;
-
-        // Normalize status codes: aimock acts as a gateway, so upstream
-        // provider details (429, 503, etc.) should not leak.
-        // Successes → 200, errors → 502 (Bad Gateway).
-        const clientStatus = upstreamStatus >= 200 && upstreamStatus < 300 ? 200 : 502;
+        const clientStatus = upstreamStatus;
+        const success = upstreamStatus >= 200 && upstreamStatus < 300;
+        const upstreamContentType = upstreamRes.headers["content-type"] ?? "";
 
         // Set appropriate headers on the client response.
         if (!clientRes.headersSent) {
-          if (clientStatus === 200) {
-            clientRes.writeHead(200, {
-              "Content-Type": "text/event-stream",
+          if (success) {
+            clientRes.writeHead(upstreamStatus, {
+              "Content-Type": upstreamContentType || "text/event-stream",
               "Cache-Control": "no-cache",
               Connection: "keep-alive",
             });
           } else {
-            const ct = upstreamRes.headers["content-type"] || "application/json";
-            clientRes.writeHead(502, { "Content-Type": ct });
+            clientRes.writeHead(upstreamStatus, {
+              "Content-Type": upstreamContentType || "application/json",
+            });
           }
         }
 
@@ -297,14 +309,27 @@ function teeUpstreamStream(
           if (settled) return;
           settled = true;
 
-          // Don't record fixtures for non-2xx upstream responses
-          if (clientStatus !== 200) {
+          if (!success) {
             try {
               if (!clientRes.writableEnded) clientRes.end();
             } catch (writeErr) {
               logger.warn(
                 "Failed to end client response:",
                 writeErr instanceof Error ? writeErr.message : String(writeErr),
+              );
+            }
+            // An agent's error (4xx/5xx) is recorded as it sent it, so replay
+            // answers the same. It is not cached in memory: a retry of the same
+            // request reaches the agent and is recorded after it.
+            if (upstreamStatus >= 400 && !recordTruncated && !config.proxyOnly) {
+              recordAGUIError(
+                input,
+                fixtures,
+                config,
+                logger,
+                upstreamStatus,
+                Buffer.concat(chunks).toString(),
+                upstreamContentType,
               );
             }
             resolve(clientStatus);
@@ -340,7 +365,6 @@ function teeUpstreamStream(
           // "NO AG-UI FIXTURE MATCH" and no parse warning to chase. Refuse the
           // recording and say why, rather than writing a tape that looks valid.
           // The client has already received every byte via the live tee above.
-          const upstreamContentType = upstreamRes.headers["content-type"] ?? "";
           if (!/text\/event-stream/i.test(upstreamContentType)) {
             logger.error(
               `Upstream answered ${upstreamStatus} with Content-Type "${upstreamContentType || "(none)"}", not text/event-stream — response relayed to the client, recording refused`,
@@ -363,29 +387,7 @@ function teeUpstreamStream(
             return;
           }
 
-          // Build fixture — three-way match priority:
-          // 1. Tool-result continuation (HITL): match by toolCallId
-          // 2. User message: match by last user message content
-          // 3. Fallback predicate: no user message present
-          let match: AGUIFixtureMatch;
-          const lastToolResult = getLastMessageIfToolResult(input);
-          if (lastToolResult?.toolCallId) {
-            match = { toolCallId: lastToolResult.toolCallId };
-            logger.info(`Recorded AG-UI fixture keyed on toolCallId=${lastToolResult.toolCallId}`);
-          } else {
-            const message = extractLastUserMessage(input);
-            if (message) {
-              match = { message };
-            } else {
-              match = {
-                predicate: (inp: AGUIRunAgentInput) =>
-                  !inp.messages?.length || !inp.messages.some((m) => m.role === "user"),
-              };
-              logger.warn(
-                "Recorded AG-UI fixture has no user message — available in-memory only (predicate fixtures cannot be persisted to disk)",
-              );
-            }
-          }
+          const match = buildAGUIRecordMatch(input, logger);
           const fixture: AGUIFixture = { match, events };
 
           if (!config.proxyOnly) {
@@ -400,31 +402,11 @@ function teeUpstreamStream(
                 "Skipping disk write for predicate fixture — in-memory only (cannot be persisted)",
               );
             } else {
-              const serializableFixture = {
+              writeAGUIFixtureFile(config, logger, {
                 match: fixture.match,
                 events: fixture.events,
                 ...(fixture.delayMs !== undefined ? { delayMs: fixture.delayMs } : {}),
-              };
-
-              const fixturePath = config.fixturePath ?? "./fixtures/agui-recorded";
-              const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-              const filename = `agui-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`;
-              const filepath = path.join(fixturePath, filename);
-
-              try {
-                fs.mkdirSync(fixturePath, { recursive: true });
-                fs.writeFileSync(
-                  filepath,
-                  JSON.stringify({ fixtures: [serializableFixture] }, null, 2),
-                  "utf-8",
-                );
-                logger.warn(`AG-UI response recorded → ${filepath}`);
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : "Unknown filesystem error";
-                logger.error(
-                  `Failed to save AG-UI fixture to disk: ${msg} (fixture retained in memory)`,
-                );
-              }
+              });
             }
           } else {
             logger.info("Proxied AG-UI request (proxy-only mode)");
@@ -461,6 +443,98 @@ function teeUpstreamStream(
     upstreamReq.write(body);
     upstreamReq.end();
   });
+}
+
+/**
+ * The match for a recorded fixture, in priority order:
+ * 1. Tool-result continuation (HITL): match by toolCallId
+ * 2. User message: match by last user message content
+ * 3. Fallback predicate: no user message present (in memory only)
+ */
+function buildAGUIRecordMatch(input: AGUIRunAgentInput, logger: Logger): AGUIFixtureMatch {
+  const lastToolResult = getLastMessageIfToolResult(input);
+  if (lastToolResult?.toolCallId) {
+    logger.info(`Recorded AG-UI fixture keyed on toolCallId=${lastToolResult.toolCallId}`);
+    return { toolCallId: lastToolResult.toolCallId };
+  }
+  const message = extractLastUserMessage(input);
+  if (message) return { message };
+  logger.warn(
+    "Recorded AG-UI fixture has no user message — available in-memory only (predicate fixtures cannot be persisted to disk)",
+  );
+  return {
+    predicate: (inp: AGUIRunAgentInput) =>
+      !inp.messages?.length || !inp.messages.some((m) => m.role === "user"),
+  };
+}
+
+/** Write one recorded fixture to its own timestamped file. */
+function writeAGUIFixtureFile(
+  config: AGUIRecordConfig,
+  logger: Logger,
+  serializableFixture: AGUIFixture,
+): void {
+  const fixturePath = config.fixturePath ?? "./fixtures/agui-recorded";
+  const timestamp = recordingFileTimestamp();
+  const filename = `agui-${timestamp}-${crypto.randomUUID().slice(0, 8)}.json`;
+  const filepath = path.join(fixturePath, filename);
+  try {
+    fs.mkdirSync(fixturePath, { recursive: true });
+    fs.writeFileSync(
+      filepath,
+      JSON.stringify({ fixtures: [serializableFixture] }, null, 2),
+      "utf-8",
+    );
+    logger.warn(`AG-UI response recorded → ${filepath}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown filesystem error";
+    logger.error(`Failed to save AG-UI fixture to disk: ${msg}`);
+  }
+}
+
+/**
+ * Agent errors recorded in this process, per fixture list: kept out of the
+ * list (so a retry reaches the agent) but counted when the next error of the
+ * same request is given its `sequenceIndex`.
+ */
+const recordedAGUIErrors = new WeakMap<AGUIFixture[], AGUIFixture[]>();
+
+/**
+ * Record an agent's HTTP error as it sent it, with the next `sequenceIndex`
+ * of its match group, so replay answers the error once, in recorded order,
+ * before whatever the agent answered after it.
+ */
+function recordAGUIError(
+  input: AGUIRunAgentInput,
+  fixtures: AGUIFixture[],
+  config: AGUIRecordConfig,
+  logger: Logger,
+  status: number,
+  body: string,
+  contentType: string,
+): void {
+  const match = buildAGUIRecordMatch(input, logger);
+  if (match.predicate) {
+    logger.warn("Not recording the agent's error: a request with no user message cannot be saved");
+    return;
+  }
+  const key = aguiSequenceKey(match);
+  const recorded = recordedAGUIErrors.get(fixtures) ?? [];
+  let sequenceIndex = 0;
+  for (const f of [...fixtures, ...recorded]) {
+    const index = f.match.sequenceIndex;
+    if (index !== undefined && index >= sequenceIndex && aguiSequenceKey(f.match) === key) {
+      sequenceIndex = index + 1;
+    }
+  }
+  const fixture: AGUIFixture = {
+    match: { ...match, sequenceIndex },
+    events: [],
+    error: { status, body, contentType: contentType || "application/json" },
+  };
+  recorded.push(fixture);
+  recordedAGUIErrors.set(fixtures, recorded);
+  writeAGUIFixtureFile(config, logger, fixture);
 }
 
 /**

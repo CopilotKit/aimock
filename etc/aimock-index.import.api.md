@@ -297,6 +297,7 @@ interface AGUIConfig {
 interface AGUIConfigFixture {
     // (undocumented)
     delayMs?: number;
+    error?: AGUIFixtureError;
     // (undocumented)
     events?: AGUIEvent[];
     // (undocumented)
@@ -305,6 +306,7 @@ interface AGUIConfigFixture {
         toolCallId?: string;
         toolName?: string;
         stateKey?: string;
+        sequenceIndex?: number;
     };
     // (undocumented)
     text?: string;
@@ -332,10 +334,20 @@ export type AGUIEventType = "RUN_STARTED" | "RUN_FINISHED" | "RUN_ERROR" | "STEP
 export interface AGUIFixture {
     // (undocumented)
     delayMs?: number;
+    error?: AGUIFixtureError;
     // (undocumented)
     events: AGUIEvent[];
     // (undocumented)
     match: AGUIFixtureMatch;
+}
+
+// @public
+export interface AGUIFixtureError {
+    // (undocumented)
+    body: string;
+    contentType?: string;
+    // (undocumented)
+    status: number;
 }
 
 // @public (undocumented)
@@ -344,6 +356,7 @@ export interface AGUIFixtureMatch {
     message?: string | RegExp;
     // (undocumented)
     predicate?: (input: AGUIRunAgentInput) => boolean;
+    sequenceIndex?: number;
     // (undocumented)
     stateKey?: string;
     // (undocumented)
@@ -987,6 +1000,7 @@ export interface AimockConfig {
         strictToolArguments?: boolean;
         responsesTools?: ResponsesToolsMode;
         policy?: AimockPolicy;
+        normalize?: NormalizeRule[];
     };
     // (undocumented)
     mcp?: MCPConfig;
@@ -1258,7 +1272,7 @@ export function buildBytePlusMatchText(content: readonly unknown[]): string;
 export function buildContentWithToolCallsChunks(content: string, toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides, blocks?: FixtureBlock[]): SSEChunk[];
 
 // @public (undocumented)
-export function buildContentWithToolCallsCompletion(content: string, toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildContentWithToolCallsCompletion(content: string, toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildContentWithToolCallsStreamEvents(content: string, toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, blocks?: FixtureBlock[], emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
@@ -1276,7 +1290,7 @@ export function buildOpenApiDocument(): Record<string, unknown>;
 export function buildTextChunks(content: string, model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides): SSEChunk[];
 
 // @public (undocumented)
-export function buildTextCompletion(content: string, model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildTextCompletion(content: string, model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildTextStreamEvents(content: string, model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
@@ -1285,7 +1299,7 @@ export function buildTextStreamEvents(content: string, model: string, chunkSize:
 export function buildToolCallChunks(toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, overrides?: ResponseOverrides): SSEChunk[];
 
 // @public (undocumented)
-export function buildToolCallCompletion(toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, requestMessages?: ChatCompletionRequest["messages"]): ChatCompletion;
+export function buildToolCallCompletion(toolCalls: ToolCall[], model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
 // @public (undocumented)
 export function buildToolCallStreamEvents(toolCalls: ToolCall[], model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
@@ -1354,6 +1368,18 @@ export function calculateDelay(chunkIndex: number, profile?: StreamingProfile, f
 
 // @public
 export const CATALOG_ROUTES: CatalogRoute[];
+
+// @public
+export type CatalogProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+
+// @public
+export interface CatalogRequestMatch {
+    method?: "GET";
+    path: string;
+    provider: CatalogProvider;
+    query?: string;
+    testId?: string;
+}
 
 // @public
 export interface CatalogRoute {
@@ -1670,6 +1696,7 @@ export interface CollapseResult {
     customToolCalls?: CustomToolCall[];
     // (undocumented)
     droppedChunks?: number;
+    files?: FixtureGeneratedFile[];
     // (undocumented)
     firstDroppedSample?: string;
     harmonyNote?: string;
@@ -1680,6 +1707,7 @@ export interface CollapseResult {
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     transcription?: {
         text: string;
@@ -1721,7 +1749,12 @@ export interface ContentWithToolCallsResponse extends ResponseOverrides {
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: ResponsesFixtureBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2050,7 +2083,7 @@ export interface FileObject {
 const FILES_BODY_OVERSIZED: unique symbol;
 
 // @public
-export function findAGUIFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[]): AGUIFixture | null;
+export function findAGUIFixture(input: AGUIRunAgentInput, fixtures: AGUIFixture[], sequenceCounts?: ReadonlyMap<string, number>): AGUIFixture | null;
 
 // @public
 export interface FineTuningJob {
@@ -2173,6 +2206,7 @@ export interface Fixture {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2196,6 +2230,7 @@ export interface Fixture {
     response: FixtureResponse | ResponseFactory;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -2213,6 +2248,7 @@ export type FixtureBlock = {
     arguments: string;
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -2237,6 +2273,7 @@ type FixtureFileBlock = {
     arguments: string | Record<string, unknown> | unknown[];
     id?: string;
     namespace?: string;
+    thoughtSignature?: string;
 };
 
 // @public
@@ -2258,7 +2295,12 @@ export interface FixtureFileContentWithToolCallsResponse extends ResponseOverrid
     reasoningSignature?: string;
     redactedThinking?: string[];
     responsesBlocks?: FixtureFileResponsesBlock[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     toolCalls?: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2284,6 +2326,7 @@ export interface FixtureFileEntry {
     // (undocumented)
     disconnectAfterMs?: number;
     hold?: FixtureHold;
+    interruptWith?: InterruptWith;
     // (undocumented)
     latency?: number;
     // (undocumented)
@@ -2301,7 +2344,9 @@ export interface FixtureFileEntry {
         sequenceIndex?: number;
         turnIndex?: number;
         hasToolResult?: boolean;
-        endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+        requestHash?: string;
+        endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
+        catalogRequest?: CatalogRequestMatch;
         context?: string;
     };
     // (undocumented)
@@ -2323,6 +2368,7 @@ export interface FixtureFileEntry {
     response: FixtureFileResponse;
     // (undocumented)
     streamingProfile?: StreamingProfile;
+    toolCallChunks?: ToolCallChunks;
     // (undocumented)
     truncateAfterChunks?: number;
 }
@@ -2346,6 +2392,10 @@ export interface FixtureFileTextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2358,6 +2408,7 @@ export interface FixtureFileToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
 
 // @public (undocumented)
@@ -2367,8 +2418,13 @@ export interface FixtureFileToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: FixtureFileToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -2437,6 +2493,7 @@ interface FixtureLoadRuleRegistry {
 
 // @public (undocumented)
 export interface FixtureMatch {
+    catalogRequest?: CatalogRequestMatch;
     // (undocumented)
     context?: string;
     embeddingRequest?: {
@@ -2445,14 +2502,14 @@ export interface FixtureMatch {
         dimensions?: unknown;
     };
     // (undocumented)
-    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live";
+    endpoint?: "chat" | "image" | "speech" | "transcription" | "translation" | "video" | "embedding" | "audio-gen" | "elevenlabs-tts" | "elevenlabs-voice-design" | "elevenlabs-voice" | "elevenlabs-voice-get" | "elevenlabs-voice-delete" | "elevenlabs-stt" | "elevenlabs-audio-isolation" | "byteplus-tts" | "fal-audio" | "fal" | "realtime" | "realtime-transcription" | "realtime-translation" | "openai-live" | "catalog";
     hasToolResult?: boolean;
     // (undocumented)
     inputText?: string | RegExp;
     // (undocumented)
     model?: string | RegExp;
-    // (undocumented)
-    predicate?: (req: ChatCompletionRequest) => boolean;
+    predicate?: (req: ChatCompletionRequest, sent?: SentRequest) => boolean;
+    requestHash?: string;
     // (undocumented)
     responseFormat?: string;
     sequenceIndex?: number;
@@ -2600,7 +2657,7 @@ export function handleBatchesList(req: http$1.IncomingMessage, res: http$1.Serve
 // @public (undocumented)
 export function handleBatchesRetrieve(req: http$1.IncomingMessage, res: http$1.ServerResponse, batchId: string, journal: Journal, defaults: Defaults, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
-// @public (undocumented)
+// @public
 export function handleBedrock(req: http$1.IncomingMessage, res: http$1.ServerResponse, raw: string, modelId: string, fixtures: Fixture[], journal: Journal, defaults: HandlerDefaults, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
 // @public (undocumented)
@@ -2766,8 +2823,7 @@ interface HandlerDefaults {
     record?: RecordConfig;
     // (undocumented)
     registry?: MetricsRegistry;
-    // (undocumented)
-    replaySpeed: number;
+    replaySpeed?: number;
     // (undocumented)
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
@@ -3053,6 +3109,9 @@ export interface InterruptionControl {
 }
 
 // @public
+type InterruptWith = "close" | "reset";
+
+// @public
 export class InvalidFixtureOutputError extends Error {
     constructor(code: "aimock_invalid_fixture_citation" | "aimock_invalid_fixture_file", problem: string);
     // (undocumented)
@@ -3064,6 +3123,11 @@ export class InvalidFixtureToolCallError extends Error {
     constructor(index: number, problem: string, carrier?: "toolCalls" | "customToolCalls" | "blocks");
     // (undocumented)
     readonly code = "aimock_invalid_fixture_tool_call";
+}
+
+// @public
+export class InvalidNormalizeRuleError extends Error {
+    constructor(rule: unknown, reason: string);
 }
 
 // @public (undocumented)
@@ -3200,6 +3264,7 @@ export interface JournalEntry {
 
 // @public (undocumented)
 interface JournalOptions {
+    bodyCapBytes?: number;
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
@@ -3452,6 +3517,7 @@ export class LLMock {
     // (undocumented)
     stop(): Promise<void>;
     streams(filter?: StreamFilter): StreamInfo[];
+    tapeTool<A extends unknown[], R>(name: string, fn: (...args: A) => R | Promise<R>, opts?: ToolTapeOptions<A[0]>): (...args: A) => Promise<Awaited<R>>;
     // (undocumented)
     get url(): string;
     waitForHeld(filter?: StreamFilter & {
@@ -4469,6 +4535,7 @@ export interface MockServerOptions {
     grokVideo?: FalQueueConfig;
     // (undocumented)
     host?: string;
+    journalBodyCapBytes?: number;
     journalMaxEntries?: number;
     // (undocumented)
     latency?: number;
@@ -4477,12 +4544,12 @@ export interface MockServerOptions {
     logLevel?: "silent" | "warn" | "info" | "debug";
     metrics?: boolean;
     misbehavior?: MisbehaviorConfig | MisbehaviorFaultId;
+    normalize?: NormalizeRule[];
     openRouterVideo?: FalQueueConfig;
     policy?: AimockPolicy;
     // (undocumented)
     port?: number;
     record?: RecordConfig;
-    // (undocumented)
     replaySpeed?: number;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
@@ -4588,6 +4655,13 @@ export function normalizePathLabel(pathname: string, mountPaths?: readonly strin
 
 // @public
 export function normalizeResponse(raw: FixtureFileResponse, liveOptions?: LiveOptions): FixtureResponse;
+
+// @public
+export interface NormalizeRule {
+    flags?: string;
+    pattern: string;
+    replacement?: string;
+}
 
 // @public (undocumented)
 interface OllamaMessage {
@@ -4820,6 +4894,7 @@ export interface RecordConfig {
     fal?: FalRecordConfig;
     // (undocumented)
     fixturePath?: string;
+    matchOn?: RecordMatchOn;
     maxProxyBufferBytes?: number;
     maxProxyBufferFrames?: number;
     openRouterVideo?: OpenRouterVideoRecordConfig;
@@ -4855,6 +4930,9 @@ interface RecorderHost {
     replaySpeed(): number;
 }
 
+// @public
+export type RecordMatchOn = "lastMessage" | "request";
+
 // @public (undocumented)
 export type RecordProviderKey = "openai" | "anthropic" | "gemini" | "gemini-interactions" | "vertexai" | "bedrock" | "azure" | "ollama" | "cohere" | "elevenlabs" | "fal" | "openrouter" | "veo" | "grok" | "byteplus" | "byteplus-speech";
 
@@ -4887,6 +4965,9 @@ export interface RerankResult {
 export function resetChaosOccurrences(): void;
 
 // @public
+export function resetToolTapes(testId?: string): void;
+
+// @public
 export function resolveChaosLatencyMs(fixture: Fixture | null, serverDefaults?: ChaosDefaults, rawHeaders?: http$1.IncomingHttpHeaders, logger?: Logger, url?: string, resolved?: ChaosConfig): number;
 
 // @internal (undocumented)
@@ -4913,7 +4994,7 @@ export function resolveResponsesBlocks(blocks: readonly (FixtureFileResponsesBlo
 export function resolveUpstreamUrl(base: string, pathname: string): URL;
 
 // @public (undocumented)
-type ResponseFactory = (req: ChatCompletionRequest) => FixtureResponse | Promise<FixtureResponse>;
+export type ResponseFactory = (req: ChatCompletionRequest, sent?: SentRequest) => FixtureResponse | Promise<FixtureResponse>;
 
 // @public
 export interface ResponseOverrides {
@@ -5028,6 +5109,14 @@ export interface SearchResult {
     title: string;
     // (undocumented)
     url: string;
+}
+
+// @public
+export interface SentRequest {
+    body: unknown;
+    headers: Record<string, string>;
+    path: string;
+    raw: string;
 }
 
 // @public (undocumented)
@@ -5167,6 +5256,7 @@ interface StartFromConfigOverrides {
     enableMisbehavior?: boolean;
     // (undocumented)
     host?: string;
+    normalize?: NormalizeRule[];
     policy?: AimockPolicy;
     // (undocumented)
     port?: number;
@@ -5343,6 +5433,9 @@ export function strictNoMatchLogLine(method: string, url: string, skippedBySeque
 // @public
 export function strictNoMatchMessage(skippedBySequenceOrTurn: number): string;
 
+// @public
+export function tapeTool<A extends unknown[], R>(name: string, fn: (...args: A) => R | Promise<R>, opts?: ToolTapeOptions<A[0]>): (...args: A) => Promise<Awaited<R>>;
+
 // @public (undocumented)
 export interface TextResponse extends ResponseOverrides {
     // (undocumented)
@@ -5351,6 +5444,10 @@ export interface TextResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5364,7 +5461,11 @@ export interface ToolCall {
     // (undocumented)
     name: string;
     namespace?: string;
+    thoughtSignature?: string;
 }
+
+// @public
+type ToolCallChunks = "split" | "atomic" | "batched" | "interleaved";
 
 // @public (undocumented)
 export interface ToolCallMessage {
@@ -5387,8 +5488,13 @@ export interface ToolCallResponse extends ResponseOverrides {
     reasoning?: string;
     reasoningSignature?: string;
     redactedThinking?: string[];
+    thinkingBlocks?: {
+        thinking: string;
+        signature?: string;
+    }[];
     // (undocumented)
     toolCalls: ToolCall[];
+    toolSearches?: ToolSearch[];
     // (undocumented)
     webSearches?: string[];
 }
@@ -5404,6 +5510,89 @@ export interface ToolDefinition {
     namespace?: string;
     // (undocumented)
     type: "function";
+}
+
+// @public
+export interface ToolSearch {
+    found: string[];
+    id?: string;
+    limit?: number;
+    query: string;
+}
+
+// @public
+export interface ToolTapeEntry {
+    // (undocumented)
+    error?: {
+        name: string;
+        message: string;
+    };
+    // (undocumented)
+    input?: unknown;
+    // (undocumented)
+    output?: unknown;
+    // (undocumented)
+    tool: string;
+}
+
+// @public
+export interface ToolTapeFile {
+    fixtures: [];
+    // (undocumented)
+    toolTape: ToolTapeEntry[];
+    // (undocumented)
+    _warnings?: string[];
+}
+
+// @public
+export function toolTapeFile(fixturePath: string, testId?: string): string;
+
+// @public
+export class ToolTapeMismatchError extends Error {
+    constructor(fields: {
+        reason: ToolTapeMismatchReason;
+        file: string;
+        call: number;
+        expected: {
+            tool: string;
+            input: unknown;
+        } | null;
+        actual: {
+            tool: string;
+            input: unknown;
+        };
+        recorded?: number;
+    });
+    // (undocumented)
+    readonly actual: {
+        tool: string;
+        input: unknown;
+    };
+    readonly call: number;
+    // (undocumented)
+    readonly expected: {
+        tool: string;
+        input: unknown;
+    } | null;
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly reason: ToolTapeMismatchReason;
+}
+
+// @public
+export type ToolTapeMismatchReason = "mismatch" | "exhausted" | "missing";
+
+// @public
+export type ToolTapeMode = "record" | "replay";
+
+// @public (undocumented)
+export interface ToolTapeOptions<I = unknown> {
+    fixturePath?: string;
+    mode?: ToolTapeMode;
+    normalize?: (input: I) => unknown;
+    secretValues?: readonly string[];
+    testId?: string;
 }
 
 // @public (undocumented)

@@ -88,12 +88,9 @@ test.each(paths.flatMap((path) => ["", '{ "city": "Paris" }'].map((args) => ({ p
     const result = await requestWire(path, args);
     expect(result.status).toBe(200);
     const value = JSON.parse(args || "{}");
-    const expected =
-      path.id === "gemini-object"
-        ? value
-        : path.id === "cohere-string"
-          ? args || "{}"
-          : JSON.stringify(value);
+    // Every string wire carries the fixture's string as written; the object
+    // wire carries its parsed value.
+    const expected = path.id === "gemini-object" ? value : args || "{}";
     expect(wireArguments(path.id, result.body)).toEqual(expected);
   },
 );

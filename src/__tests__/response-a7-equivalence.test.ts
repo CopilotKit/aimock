@@ -28,7 +28,8 @@ import {
 
 const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
 const consumers = [
-  ["server.ts", 5, 2],
+  // 1.53.0: + Chat Completions' Gemini thought-signature check and its journalled refusal.
+  ["server.ts", 6, 3],
   ["embeddings.ts", 1, 1],
   ["gemini-embeddings.ts", 1, 1],
   ["moderation.ts", 1, 2],
@@ -101,9 +102,12 @@ describe("A7 source ownership", () => {
             }
             if (exported === "resolveRequestDecisions") {
               if (ts.isPropertyAccessExpression(node.parent)) {
-                expect(["fixtureMiss", "upstream", "reasoningSuppression"]).toContain(
-                  node.parent.name.text,
-                );
+                expect([
+                  "fixtureMiss",
+                  "upstream",
+                  "reasoningSuppression",
+                  "thinkingRejection",
+                ]).toContain(node.parent.name.text);
               } else {
                 expect(
                   ts.isVariableDeclaration(node.parent),

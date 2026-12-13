@@ -678,7 +678,7 @@ function prepareOllamaMisbehavior(
     const terminal = chunks.length - 1;
     chunks[terminal] = {
       ...chunks[terminal],
-      ...renderUsage({ kind: "applied-chat-estimate", messages: request.messages, completion }),
+      ...renderUsage({ kind: "applied-chat-estimate", request, completion }),
     };
     return chunks;
   };

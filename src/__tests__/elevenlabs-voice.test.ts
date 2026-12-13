@@ -2559,7 +2559,7 @@ describe("ElevenLabs voice record mode vs the local validators", () => {
       rememberElevenLabsVoice({ voice_id: "upstream_ok", name: "Ok" });
 
       const refused = await fetch(`${mock.url}/v1/voices/upstream_boom`, { method: "DELETE" });
-      expect(refused.status).toBe(502);
+      expect(refused.status).toBe(500);
       const accepted = await fetch(`${mock.url}/v1/voices/upstream_ok`, { method: "DELETE" });
       expect(accepted.status).toBe(200);
       expect(upstreamHits).toBe(2);
@@ -2606,10 +2606,9 @@ describe("ElevenLabs voice record mode vs the local validators", () => {
         body: JSON.stringify({ voice_description: "short" }),
       });
       // The local gate did NOT answer: the request reached upstream and the
-      // upstream body came back verbatim (relayed as 502 per the recorder's
-      // error mapping).
+      // upstream status and body came back verbatim.
       expect(upstreamHits).toBe(1);
-      expect(recorded.status).toBe(502);
+      expect(recorded.status).toBe(422);
       expect(await recorded.json()).toEqual(upstreamBody);
 
       const designFixtures = mock
@@ -2870,7 +2869,7 @@ describe("ElevenLabs voice create: parameter validation sits where design's does
 
       const recorded = await create(EMPTY_DESCRIPTION);
       expect(upstreamHits).toBe(1);
-      expect(recorded.status).toBe(502);
+      expect(recorded.status).toBe(422);
       expect(await recorded.json()).toEqual(upstreamBody);
 
       const createFixtures = mock

@@ -294,9 +294,9 @@ function fixtureFor(
     case "truncate2":
       return { ...base, latency: 0, response: textResponse, truncateAfterChunks: 2 };
     case "delay-text":
-      return { ...base, response: textResponse, recordedTimings: RECORDED };
+      return { ...base, response: textResponse, recordedTimings: RECORDED, replaySpeed: 1 };
     case "delay-combined":
-      return { ...base, response: RESPONSES.combined, recordedTimings: RECORDED };
+      return { ...base, response: RESPONSES.combined, recordedTimings: RECORDED, replaySpeed: 1 };
     case "delay-replay2":
       return { ...base, response: textResponse, recordedTimings: RECORDED, replaySpeed: 2 };
   }
@@ -629,7 +629,8 @@ function openAIChunks(name: CaseName) {
 }
 
 function writerTiming(name: CaseName): { recordedTimings?: RecordedTimings; replaySpeed?: number } {
-  if (name === "delay-text" || name === "delay-combined") return { recordedTimings: RECORDED };
+  if (name === "delay-text" || name === "delay-combined")
+    return { recordedTimings: RECORDED, replaySpeed: 1 };
   if (name === "delay-replay2") return { recordedTimings: RECORDED, replaySpeed: 2 };
   return {};
 }

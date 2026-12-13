@@ -197,6 +197,8 @@ test.each(modes.flatMap((mode) => controls.map((control) => ({ ...mode, ...contr
   "PR0 converse control $shape stream=$stream $label",
   async ({ shape, stream, args, value }) => {
     const result = await observe(shape, stream, args);
+    // ConverseStream's toolUse.input deltas carry the fixture's string as
+    // written (spacing included); Converse carries its parsed value.
     if (shape === "blocks" && args === undefined) {
       // Existing block validation rejects missing arguments before the parse sites.
       expect(result.wireStatus).toBe(500);
@@ -209,7 +211,7 @@ test.each(modes.flatMap((mode) => controls.map((control) => ({ ...mode, ...contr
     expect(result.status).toBe(200);
     expect(result.wireStatus).toBe(200);
     if (stream) {
-      expect(result.value).toBe(JSON.stringify(value));
+      expect(result.value).toBe(args || "{}");
     } else {
       // The official SDK omits a null document; assert the wire retains null exactly.
       expect(result.wireValue).toEqual(value);

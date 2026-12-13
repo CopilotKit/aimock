@@ -431,7 +431,8 @@ export function handleLiveSession(
         limits,
         signal: controller.signal,
         timing: response.liveTiming ?? "recorded",
-        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed,
+        // Live captures keep their own `liveTiming` switch; speed scales it.
+        replaySpeed: fixture.replaySpeed ?? defaults.replaySpeed ?? 1,
         fail,
         gate: hold?.record.gate,
         send: async (output) => {

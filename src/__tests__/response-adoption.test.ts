@@ -327,6 +327,10 @@ function nonObjectErrorClass(
     return "typed persistence outcome";
   if (path === "src/config-loader.ts" && scope === "parsePolicyFlags" && keys === "error,ok")
     return "CLI validation result";
+  if (path === "src/config-loader.ts" && scope === "startFromConfig" && keys === "error")
+    return "AG-UI recorded error fixture data";
+  if (path === "src/tool-tape.ts" && scope === "wrapToolWithTape" && keys === "error,input,tool")
+    return "tool tape entry data";
   if (
     path === "src/files.ts" &&
     [
@@ -576,7 +580,13 @@ describe("A8 common-envelope inventory", () => {
             (literal(fields.get("type")) === "object" ||
               ([...fields.keys()].join(",") === "$ref" &&
                 literal(fields.get("$ref"))?.startsWith("#/$defs/"))));
-        if (!schema)
+        // A recorded AG-UI agent error is fixture data (the agent's own status,
+        // body and content type), replayed as sent, not an error envelope.
+        const recordedAgentError =
+          relativeSource(node) === "src/agui-recorder.ts" &&
+          adoptionScope(node) === "recordAGUIError" &&
+          [...fields.keys()].sort().join(",") === "body,contentType,status";
+        if (!schema && !recordedAgentError)
           unclassified.push(
             `${relativeSource(node)}#${adoptionScope(node)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
           );
@@ -689,10 +699,26 @@ describe("A8 complete strict adoption", () => {
       // the thinking-rejection decision once per entry point, and journal a strict refusal.
       const addedThinkingBinding =
         { messages: 2, bedrock: 2, "bedrock-converse": 1, responses: 1 }[file as string] ?? 0;
+      // 1.53.0's Gemini thought-signature check (gemini-thought-signatures.ts) reads the same
+      // decision and journals a strict refusal, on the native API and on Chat Completions.
+      const addedThoughtSignatures = { gemini: 2, server: 2 }[file as string] ?? 0;
+      // 1.56.0's refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts)
+      // reads the strict decision once and journals a strict refusal, on Messages.
+      const addedServerToolResult = file === "messages" ? 2 : 0;
+      // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
+      // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
+      const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
-      ).toBe(expected + addedRequiredHeaderJournal + addedThinkingBinding);
+      ).toBe(
+        expected +
+          addedRequiredHeaderJournal +
+          addedThinkingBinding +
+          addedThoughtSignatures +
+          addedServerToolResult +
+          addedSamplingRejection,
+      );
       for (const statement of node.statements) {
         if (
           !ts.isImportDeclaration(statement) ||

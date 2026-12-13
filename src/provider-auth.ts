@@ -48,6 +48,9 @@ export type AuthScheme =
   | { kind: "api-key" } // api-key: <key>
   | { kind: "xi-api-key" }; // xi-api-key: <key>
 
+/** Path prefix of Gemini's OpenAI-compatible endpoint. */
+export const GEMINI_OPENAI_PREFIX = "/v1beta/openai/";
+
 const PROVIDER_AUTH_SCHEMES: Partial<Record<RecordProviderKey, AuthScheme>> = {
   // Bearer-token providers.
   openai: { kind: "bearer" },
@@ -229,7 +232,12 @@ export function applyProviderAuth(
   // Never hand aimock's own key to a host other than the configured provider.
   if (!isProviderOrigin(target, providerBase)) return;
 
-  const scheme = PROVIDER_AUTH_SCHEMES[providerKey];
+  // Gemini's OpenAI-compatible endpoint takes the key as a Bearer token, not
+  // x-goog-api-key (https://aistudio.google.com/docs/openai).
+  const scheme =
+    providerKey === "gemini" && target.pathname.startsWith(GEMINI_OPENAI_PREFIX)
+      ? ({ kind: "bearer" } as const)
+      : PROVIDER_AUTH_SCHEMES[providerKey];
   if (!scheme) return; // signed/OAuth provider — never rewrite auth
 
   const marker = getDummyKeyMarker();

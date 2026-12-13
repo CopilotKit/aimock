@@ -492,14 +492,16 @@ it("Gemini default50, zero50 and clamp1000 exercise the actual page boundaries",
 });
 
 it.each([false, true])(
-  "catalog GETs never proxy or save recordings (proxyOnly=%s)",
+  "catalog GETs in record mode reach the provider; only record mode saves (proxyOnly=%s)",
   async (proxyOnly) => {
+    const providerAnswer = JSON.stringify({ object: "list", data: [], provider: "upstream" });
     const upstream = await startStubUpstream((_req, res) => {
-      res.writeHead(500);
-      res.end("unexpected egress");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(providerAnswer);
     });
     const directory = mkdtempSync(join(tmpdir(), "aimock-f2-record-"));
-    const server = await startGoldenServer(fixtures, {
+    // A copy: record mode adds what it records to the server's fixture list.
+    const server = await startGoldenServer([...fixtures], {
       ...nativeCatalog,
       record: {
         providers: { openai: upstream.url, anthropic: upstream.url, gemini: upstream.url },
@@ -508,19 +510,26 @@ it.each([false, true])(
       },
     });
     try {
-      for (const [path, headers] of [
+      const paths = [
         ["/v1/models", nativeHeaders],
         ["/v1/models/custom%2Fslash", nativeHeaders],
         ["/v1beta/models", {}],
         ["/v1beta/models/custom/slash", {}],
-      ] as const) {
+      ] as const;
+      for (const [path, headers] of paths) {
         const exchange = await captureHttp(server.url + path, { headers });
-        evidence(`no-egress:${proxyOnly}:${path}`, exchange);
+        evidence(`record-egress:${proxyOnly}:${path}`, exchange);
+        // The provider's own answer, as it is, in both modes.
         expect(exchange.status).toBe(200);
+        expect(exchange.body).toBe(providerAnswer);
       }
-      expect(upstream.requests).toEqual([]);
-      expect(readdirSync(directory)).toEqual([]);
-      expect(server.instance.journal.getAll()).toEqual([]);
+      // Forwarded with the raw path, as recorded POSTs are.
+      expect(upstream.requests.map((r) => r.url)).toEqual(paths.map(([path]) => path));
+      // proxyOnly relays without saving; record mode saves each answer.
+      expect(readdirSync(directory).length > 0).toBe(!proxyOnly);
+      expect(server.instance.journal.getAll().map((e) => e.response.source)).toEqual(
+        paths.map(() => "proxy"),
+      );
     } finally {
       await server.close();
       await upstream.close();

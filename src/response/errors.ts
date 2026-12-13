@@ -45,6 +45,11 @@ export interface ErrorDetails {
   googleApiKeyRejection?: GoogleApiKeyRejection;
   /** RPC method for the `unauthenticated` ErrorInfo metadata; omitted when the path names none. */
   googleMethod?: string;
+  /**
+   * Gemini `thinking` refusals on Google's OpenAI-compatible Chat Completions, which answers a
+   * Google error inside a JSON list (`[{"error":{...}}]`) rather than the native `{"error":{...}}`.
+   */
+  googleOpenAICompat?: true;
 }
 
 export type GoogleApiKeyRejection = "missing" | "invalid" | "conflict" | "unauthenticated";
@@ -326,6 +331,14 @@ export function renderError(
           body: JSON.stringify({ message: details.message }),
           headers: { "x-amzn-errortype": "ValidationException" },
         };
+      }
+      // Gemini's thought-signature refusals: 400 INVALID_ARGUMENT, natively an object and on
+      // Google's OpenAI-compatible endpoint the same error inside a JSON list.
+      if (wire === "gemini") {
+        const error = {
+          error: { code: 400, message: details.message, status: "INVALID_ARGUMENT" },
+        };
+        return { body: JSON.stringify(details.googleOpenAICompat ? [error] : error) };
       }
       return {
         body: JSON.stringify({

@@ -676,10 +676,10 @@ describe("fal.ai general handler — record and replay", () => {
     expect(queueUpstream.counts).toEqual(beforeReplay);
   });
 
-  test("queue walk failure surfaces 502 and does not write a fixture", async () => {
+  test("a queue walk the provider fails relays the provider's status and body, and writes no fixture", async () => {
     // Upstream returns a submit envelope, but status calls 500. Recorder must
-    // give up cleanly: client sees 502, no fixture is persisted (a partial
-    // fixture would shadow real requests on the next run).
+    // give up cleanly: client sees the provider's 500 and its body, no fixture
+    // is persisted (a partial fixture would shadow real requests on the next run).
     // The envelope URLs must use the server's REAL origin (selfUrl), not a
     // literal placeholder host: walkFalQueue adopts same-origin envelope URLs,
     // so a bogus host would fail on DNS/connect instead of exercising the
@@ -736,9 +736,9 @@ describe("fal.ai general handler — record and replay", () => {
       headers: { "Content-Type": "application/json", "x-fal-target-host": "queue.fal.run" },
       body: JSON.stringify({ input: { prompt: "a cat" } }),
     });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body.error.type).toBe("proxy_error");
+    expect(body).toEqual({ error: { message: "upstream broke" } });
 
     const files = fs.existsSync(tmpDir) ? fs.readdirSync(tmpDir) : [];
     const falFixtures = files.filter((f) => f.startsWith("fal-") && f.endsWith(".json"));

@@ -170,5 +170,7 @@ test.each(
   ),
 )("PR0 control $name $path stream=$stream", async ({ path, stream, args, value }) => {
   const result = await requestArguments(path, stream, args);
-  expectArguments(result, path, stream, stream ? JSON.stringify(value) : value);
+  // The stream's input_json_delta carries the fixture's string as written
+  // (spacing included); the non-streamed input is its parsed value.
+  expectArguments(result, path, stream, stream ? args || "{}" : value);
 });

@@ -354,11 +354,13 @@ test("P1d time-disconnected applied stream retains the full prepared usage of it
     }
     expect(writer).toHaveBeenCalledTimes(2);
     const preparedUsage = writer.mock.calls.map(([option]) => option.usageChunk?.usage);
+    // The prompt is the whole request: the user message and the tool definitions.
+    const { tools } = requestFor(prompt);
+    const promptTokens = Math.ceil((prompt.length + JSON.stringify(tools).length) / 4);
     const expectedUsage = {
-      prompt_tokens: Math.ceil(prompt.length / 4),
+      prompt_tokens: promptTokens,
       completion_tokens: Math.ceil(("weather" + faultedArguments).length / 4),
-      total_tokens:
-        Math.ceil(prompt.length / 4) + Math.ceil(("weather" + faultedArguments).length / 4),
+      total_tokens: promptTokens + Math.ceil(("weather" + faultedArguments).length / 4),
     };
     const [complete, interrupted] = observations;
     const deliveredArguments = (chunks: OpenAI.Chat.Completions.ChatCompletionChunk[]) =>

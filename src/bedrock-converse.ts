@@ -22,7 +22,6 @@ import {
   requireEmittedFunctionToolCalls,
   type FunctionFixtureBlock,
   generateToolUseId,
-  estimatePromptTokens,
   estimateTokens,
   extractOverrides,
   isTextResponse,
@@ -43,6 +42,7 @@ import {
   servedToolArgs,
   InvalidToolArgumentsError,
 } from "./helpers.js";
+import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import { eventStreamCodec } from "./aws-event-stream.js";
@@ -59,6 +59,8 @@ import { serveRawResponse } from "./response/raw.js";
 import { applyChaosAsync } from "./chaos.js";
 import { proxyAndRecord } from "./recorder.js";
 import { reasoningArtifactsOf } from "./bedrock-reasoning.js";
+import { refuseBedrockSampling } from "./bedrock.js";
+import { converseSamplingParams } from "./sampling-params.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import {
   checkThinkingBlocks,
@@ -963,7 +965,7 @@ function prepareConverseMisbehavior(
       ? [{ name: block.name, arguments: block.arguments, id: block.id }]
       : [],
   );
-  const inputTokens = estimatePromptTokens(request.messages);
+  const inputTokens = estimateRequestPromptTokens(request);
   const outputTokens = estimateTokens(
     reasoning +
       blocks
@@ -1137,7 +1139,20 @@ export async function handleConverse(
     return;
   }
 
-  if (refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)) return;
+  if (
+    refuseBedrockSampling(
+      req,
+      res,
+      converseSamplingParams(converseReq, modelId),
+      "bedrock-converse",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
+    refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)
+  ) {
+    return;
+  }
 
   const completionReq = converseToCompletionRequest(converseReq, modelId, logger);
   completionReq._endpointType = "chat";
@@ -1641,7 +1656,20 @@ export async function handleConverseStream(
     return;
   }
 
-  if (refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)) return;
+  if (
+    refuseBedrockSampling(
+      req,
+      res,
+      converseSamplingParams(converseReq, modelId),
+      "bedrock-converse",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
+    refuseUnboundReasoning(req, res, converseReq, modelId, fixtures, journal, defaults)
+  ) {
+    return;
+  }
 
   const completionReq = converseToCompletionRequest(converseReq, modelId, logger);
   completionReq.stream = true;

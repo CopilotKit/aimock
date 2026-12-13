@@ -170,8 +170,8 @@ describe("OpenAPI route catalog", () => {
   };
 
   it.each([
-    { kind: "native", tool: { type: "web_search_20250305", name: "web_search" }, tokens: 15 },
-    { kind: "custom", tool: { name: "lookup", input_schema: { type: "object" } }, tokens: 22 },
+    { kind: "native", tool: { type: "web_search_20250305", name: "web_search" }, tokens: 14 },
+    { kind: "custom", tool: { name: "lookup", input_schema: { type: "object" } }, tokens: 21 },
   ] satisfies { kind: string; tool: Anthropic.MessageCountTokensTool; tokens: number }[])(
     "validates the real Anthropic SDK count request with a $kind tool",
     async ({ kind, tool, tokens }) => {
@@ -345,7 +345,7 @@ describe("OpenAPI route catalog", () => {
         },
       },
       status: 200,
-      expectedBody: { totalTokens: 14 },
+      expectedBody: { totalTokens: 13 },
     },
     {
       kind: "wrapped contents ignoring outer content and tools",
@@ -406,8 +406,8 @@ describe("OpenAPI route catalog", () => {
   );
 
   it.each([
-    { kind: "empty declaration", tool: { functionDeclarations: [{}] }, tokens: 10 },
-    { kind: "named declaration", tool: { functionDeclarations: [{ name: "lookup" }] }, tokens: 14 },
+    { kind: "empty declaration", tool: { functionDeclarations: [{}] }, tokens: 9 },
+    { kind: "named declaration", tool: { functionDeclarations: [{ name: "lookup" }] }, tokens: 13 },
     { kind: "empty declarations", tool: { functionDeclarations: [] }, tokens: 1 },
     { kind: "ignored tool", tool: { googleSearch: {} }, tokens: 1 },
   ])(

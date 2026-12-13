@@ -290,6 +290,16 @@ export type { ChaosAsyncOutcome } from "./chaos.js";
 // Recorder
 export { proxyAndRecord } from "./recorder.js";
 
+// Tool tapes (record and replay an in-process tool's answers)
+export { tapeTool, resetToolTapes, toolTapeFile, ToolTapeMismatchError } from "./tool-tape.js";
+export type {
+  ToolTapeMode,
+  ToolTapeOptions,
+  ToolTapeEntry,
+  ToolTapeFile,
+  ToolTapeMismatchReason,
+} from "./tool-tape.js";
+
 // URL
 export { resolveUpstreamUrl } from "./url.js";
 
@@ -307,6 +317,10 @@ export {
   setCollapseStringLimitForTests,
 } from "./stream-collapse.js";
 export type { CollapseResult } from "./stream-collapse.js";
+
+// Request normalisation (volatile values in messages)
+export { InvalidNormalizeRuleError } from "./normalize.js";
+export type { NormalizeRule } from "./normalize.js";
 
 // Mountable
 export type { Mountable, ApiKeyAuthConfig } from "./types.js";
@@ -412,6 +426,7 @@ export type {
   AGUIEvent,
   AGUIEventType,
   AGUIFixture,
+  AGUIFixtureError,
   AGUIFixtureMatch,
   AGUIRecordConfig,
   // Base event
@@ -515,6 +530,8 @@ export type {
   ContentPart,
   ToolDefinition,
   FixtureMatch,
+  CatalogProvider,
+  CatalogRequestMatch,
   TextResponse,
   ToolCall,
   CustomToolCall,
@@ -525,9 +542,12 @@ export type {
   CustomToolCallMessage,
   ResponsesToolsMode,
   ToolCallResponse,
+  ToolSearch,
   ErrorResponse,
   EmbeddingResponse,
   FixtureResponse,
+  ResponseFactory,
+  SentRequest,
   Fixture,
   FixtureFile,
   FixtureFileEntry,
@@ -548,6 +568,7 @@ export type {
   EmbeddingFixtureOpts,
   ToolCallMessage,
   RecordConfig,
+  RecordMatchOn,
   RecordProviderKey,
   ChatCompletion,
   ChatCompletionChoice,
