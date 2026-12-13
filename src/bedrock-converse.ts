@@ -42,6 +42,7 @@ import {
   servedToolArgs,
   InvalidToolArgumentsError,
 } from "./helpers.js";
+import { converseResponseFormat, responseFormatField } from "./response-format.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
@@ -93,6 +94,7 @@ interface ConverseRequest {
   system?: { text: string }[];
   inferenceConfig?: { maxTokens?: number; temperature?: number };
   toolConfig?: { tools: { toolSpec: ConverseToolSpec }[] };
+  outputConfig?: unknown;
 }
 
 // ─── Converse stop_reason mapping ──────────────────────────────────────────
@@ -744,6 +746,7 @@ export function converseToCompletionRequest(
     temperature: req.inferenceConfig?.temperature,
     max_tokens: req.inferenceConfig?.maxTokens,
     tools,
+    ...responseFormatField(converseResponseFormat(req.outputConfig)),
   };
 }
 

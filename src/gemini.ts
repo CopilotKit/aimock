@@ -50,6 +50,7 @@ import {
   surrogateSafeChunks,
   attachSentRequest,
 } from "./helpers.js";
+import { geminiResponseFormat, responseFormatField } from "./response-format.js";
 import { requestPromptText } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
@@ -128,6 +129,9 @@ export function normalizeGeminiRequest<T extends object>(req: T): T {
     let next = withCamelKey(config, "max_output_tokens", "maxOutputTokens");
     next = withCamelKey(next, "top_p", "topP");
     next = withCamelKey(next, "top_k", "topK");
+    next = withCamelKey(next, "response_mime_type", "responseMimeType");
+    next = withCamelKey(next, "response_schema", "responseSchema");
+    next = withCamelKey(next, "response_json_schema", "responseJsonSchema");
     if (next !== config) out = { ...out, generationConfig: next };
   }
 
@@ -363,6 +367,7 @@ export function geminiToCompletionRequest(
     top_p: req.generationConfig?.topP as number | undefined,
     top_k: req.generationConfig?.topK as number | undefined,
     tools,
+    ...responseFormatField(geminiResponseFormat(req.generationConfig)),
   };
 }
 

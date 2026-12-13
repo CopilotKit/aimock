@@ -44,6 +44,7 @@ import {
   prepareOpenAIChatMisbehavior,
   resolveOpenAIChatMisbehaviorUsage,
 } from "./helpers.js";
+import { interactionsResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
 import { httpSink, runFrameLoop, type FrameCodec } from "./response/frame-loop.js";
@@ -381,6 +382,7 @@ export function geminiInteractionsToCompletionRequest(
     temperature: req.generation_config?.temperature,
     max_tokens: req.generation_config?.max_output_tokens,
     tools,
+    ...responseFormatField(interactionsResponseFormat(req)),
   };
 }
 
