@@ -199,8 +199,11 @@
               <td>responseFormat</td>
               <td>string</td>
               <td>
-                Match on response_format.type (e.g. "json_object"); on the Responses API,
-                text.format.type counts too (a top-level response_format wins)
+                Match on response_format.type (e.g. "json_object"); each provider JSON mode field
+                maps onto it (Responses text.format, Gemini responseMimeType / responseSchema,
+                Ollama format, Anthropic output_config.format, Bedrock Converse
+                outputConfig.textFormat; see
+                <a href="../structured-output/#provider-json-mode">Structured Output</a>)
               </td>
             </tr>
             <tr>
