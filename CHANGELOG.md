@@ -1,5 +1,15 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Changed
+
+- Ollama clients reading `reasoning_content` must switch to `message.thinking` / `thinking` (#742)
+
+### Fixed
+
+- Ollama record and replay carry reasoning as `thinking`, not `reasoning_content` (#742)
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
