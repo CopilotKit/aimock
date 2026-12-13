@@ -76,6 +76,11 @@
               <td>WebSocket JSON messages</td>
             </tr>
             <tr>
+              <td>/backend-api/codex/responses</td>
+              <td>ChatGPT-plan Codex backend (Responses API, no lanes)</td>
+              <td>WebSocket JSON messages</td>
+            </tr>
+            <tr>
               <td>/v1/realtime</td>
               <td>OpenAI Realtime API</td>
               <td>WebSocket JSON messages</td>
@@ -341,7 +346,9 @@ send({ type: &quot;response.create&quot;, event_id: &quot;continue-1&quot; });</
           <code>error</code> event, code <code>previous_response_not_found</code>, status 400, as
           the real API does with <code>store: false</code>; a failed turn drops the response it
           continued from. A request with a <code>stream_id</code> runs on that named lane and every
-          event it answers with carries the same <code>stream_id</code>, errors included.
+          event it answers with carries the same <code>stream_id</code>, errors included. The
+          ChatGPT-plan Codex backend path, <code>/backend-api/codex/responses</code>, runs one lane
+          per connection: it ignores a request&rsquo;s <code>stream_id</code> and never echoes it.
         </p>
 
         <h2>OpenAI Realtime</h2>

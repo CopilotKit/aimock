@@ -306,3 +306,47 @@ describe("WebSocket /v1/responses continuation", () => {
     }
   });
 });
+
+/**
+ * The ChatGPT plan's Codex backend (`wss://chatgpt.com/backend-api/codex/responses`): the same
+ * Responses WebSocket and continuation, one lane per connection. Codex's client sends no `stream_id`
+ * (openai/codex codex-rs/codex-api/src/endpoint/responses_websocket.rs).
+ */
+describe("WebSocket /backend-api/codex/responses (the Codex backend)", () => {
+  it("continues on the connection's one lane with only the new items, as Codex sends them", async () => {
+    instance = await createServer(fixtures);
+    const ws = await connectWebSocket(instance.url, "/backend-api/codex/responses");
+    try {
+      ws.send(create({ input: USER }));
+      const first = await nextTurn(ws, 0);
+      const answered = completedOf(first);
+      ws.send(
+        create({
+          previous_response_id: answered.id,
+          input: [{ type: "function_call_output", call_id: "call_paris", output: "{}" }],
+        }),
+      );
+      const second = await nextTurn(ws, first.length);
+      expect(JSON.stringify(completedOf(second).output)).toContain("Clear, 9°C.");
+      for (const raw of [...first, ...second])
+        expect(JSON.parse(raw)).not.toHaveProperty("stream_id");
+    } finally {
+      ws.close();
+      await ws.waitForClose();
+    }
+  });
+
+  it("answers a request that names a lane on no lane, as the backend does", async () => {
+    instance = await createServer(fixtures);
+    const ws = await connectWebSocket(instance.url, "/backend-api/codex/responses");
+    try {
+      ws.send(create({ stream_id: "lane.a", input: USER }));
+      const frames = await nextTurn(ws, 0);
+      completedOf(frames);
+      for (const raw of frames) expect(JSON.parse(raw)).not.toHaveProperty("stream_id");
+    } finally {
+      ws.close();
+      await ws.waitForClose();
+    }
+  });
+});

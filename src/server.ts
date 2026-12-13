@@ -448,6 +448,10 @@ export interface ServerInstance {
 
 const DEFAULT_CHUNK_SIZE = 20;
 
+// The ChatGPT plan's Codex backend Responses WebSocket, under any prefix: OpenAI's Responses
+// WebSocket without named lanes (see `lanes` in ws-responses.ts).
+const CODEX_RESPONSES_RE = /\/backend-api\/codex\/responses$/;
+
 // OpenAI-compatible endpoint suffixes for path prefix normalization.
 // Providers like BigModel (/v4/) use non-standard base URL prefixes.
 // Only includes endpoints that third-party OpenAI-compatible providers are
@@ -6167,6 +6171,8 @@ async function startServer(
 
     // Normalize OpenAI-compatible paths (strip /openai/ prefix + rewrite arbitrary prefixes)
     // Skip Azure deployment paths — they have their own rewrite in the HTTP handler
+    // Read before normalizeCompatPath rewrites the Codex backend path to /v1/responses.
+    const codexBackend = CODEX_RESPONSES_RE.test(pathname);
     if (!pathname.match(AZURE_DEPLOYMENT_RE)) {
       pathname = normalizeCompatPath(pathname, logger);
     }
@@ -6278,6 +6284,7 @@ async function startServer(
         testId: wsTestId,
         upgradeHeaders: req.headers,
         beforeProcessMessage: ensureRawFixturePositions,
+        lanes: !codexBackend,
       });
     } else if (pathname === REALTIME_PATH) {
       const transcriptionIntent = parsedUrl.searchParams.get("intent") === "transcription";

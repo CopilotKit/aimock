@@ -83,6 +83,12 @@ type ResponsesWebSocketDefaults = Omit<HandlerDefaults, "replaySpeed"> & {
   upgradeHeaders?: import("node:http").IncomingHttpHeaders;
   /** @internal Called before each message is processed (the server assigns fixture positions). */
   beforeProcessMessage?: () => void;
+  /**
+   * False for the ChatGPT plan's Codex backend (`/backend-api/codex/responses`): a connection runs
+   * one response at a time on one lane, and a request's `stream_id` is not echoed. Default: true,
+   * named lanes as OpenAI's API runs them.
+   */
+  lanes?: boolean;
 };
 
 interface ResponseCreateMessage {
@@ -221,8 +227,9 @@ async function processMessage(
     return;
   }
 
-  // The lane this request runs on, and every frame it answers with carries.
-  const rawStreamId = parsed.stream_id;
+  // The lane this request runs on, and every frame it answers with carries. Without lanes (the Codex
+  // backend), every request runs on the connection's one lane, whatever it names.
+  const rawStreamId = defaults.lanes === false ? undefined : parsed.stream_id;
   if (
     rawStreamId !== undefined &&
     (typeof rawStreamId !== "string" || !STREAM_ID_RE.test(rawStreamId))

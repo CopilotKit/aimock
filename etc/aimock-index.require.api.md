@@ -5078,6 +5078,7 @@ type ResponsesWebSocketDefaults = Omit<HandlerDefaults, "replaySpeed"> & {
     testId?: string;
     upgradeHeaders?: http$1.IncomingHttpHeaders;
     beforeProcessMessage?: () => void;
+    lanes?: boolean;
 };
 
 // @public
