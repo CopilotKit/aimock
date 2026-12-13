@@ -1,20 +1,19 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.59.0] - 2026-12-13
 
 ### Changed
 
-- Ollama clients reading `reasoning_content` must switch to `message.thinking` / `thinking` (#742)
-- `onJsonOutput` matches any JSON mode, including `json_schema` (#743)
-- Re-record JSON-mode fixtures recorded with `matchOn: "request"` on those four providers (#743)
+- Ollama reasoning is `thinking`, not `reasoning_content`; clients read `message.thinking` (#742)
+- `responseFormat` and `onJsonOutput` match all providers' JSON modes, incl. `json_schema` (#743)
+- Re-record Gemini/Ollama/Anthropic/Bedrock JSON-mode fixtures made with `matchOn: "request"` (#743)
+- `aimock-pytest` 0.7.37 defaults to `@copilotkit/aimock` 1.59.0
 
 ### Fixed
 
-- Ollama record and replay carry reasoning as `thinking`, not `reasoning_content` (#742)
 - Gemini Live accepts snake_case client frames (`client_content`, `tool_response`, setup) (#741)
 - Transcription and translation `text`, `srt` and `vtt` formats return plain text (#721)
-- `responseFormat` fixtures match Gemini, Ollama, Anthropic and Bedrock JSON-mode requests (#743)
-- Codex backend WebSocket: one response per connection, no lanes or `stream_id` echo, as the real one (#729)
+- Codex backend WebSocket: one response per connection, no lanes or `stream_id` echo (#729)
 
 ## [1.58.0] - 2026-12-12
 
