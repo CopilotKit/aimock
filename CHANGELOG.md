@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Ollama clients reading `reasoning_content` must switch to `message.thinking` / `thinking` (#742)
+
 ### Fixed
 
+- Ollama record and replay carry reasoning as `thinking`, not `reasoning_content` (#742)
 - Gemini Live accepts snake_case client frames (`client_content`, `tool_response`, setup) (#741)
 
 ## [1.58.0] - 2026-12-12

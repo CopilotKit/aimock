@@ -2651,6 +2651,10 @@ function buildFixtureResponse(
     const msg = obj.message as Record<string, unknown>;
     const hasOllamaToolCalls = Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0;
     const hasOllamaContent = typeof msg.content === "string" && msg.content.length > 0;
+    // Thinking models return their reasoning in `message.thinking`.
+    const ollamaReasoning =
+      typeof msg.thinking === "string" && msg.thinking.length > 0 ? msg.thinking : undefined;
+    const reasoningSpread = ollamaReasoning ? { reasoning: ollamaReasoning } : {};
 
     if (hasOllamaToolCalls) {
       const toolCalls: ToolCall[] = (msg.tool_calls as Array<Record<string, unknown>>)
@@ -2663,16 +2667,16 @@ function buildFixtureResponse(
           };
         });
       if (hasOllamaContent) {
-        return { ...usageSpread, content: msg.content as string, toolCalls };
+        return { ...usageSpread, content: msg.content as string, toolCalls, ...reasoningSpread };
       }
-      return { ...usageSpread, toolCalls };
+      return { ...usageSpread, toolCalls, ...reasoningSpread };
     }
     if (hasOllamaContent) {
-      return { ...usageSpread, content: msg.content as string };
+      return { ...usageSpread, content: msg.content as string, ...reasoningSpread };
     }
     if (msg.content === "" && typeof obj.done === "boolean") {
       logger?.warn("Ollama JSON collapse produced empty content — fixture may be incomplete");
-      return { ...usageSpread, content: "" };
+      return { ...usageSpread, content: "", ...reasoningSpread };
     }
     // Ollama message with content array (like Cohere)
     if (Array.isArray(msg.content) && msg.content.length > 0) {
@@ -2694,7 +2698,14 @@ function buildFixtureResponse(
       stage: "nonstream",
       observation: obj,
     });
-    return { ...(capturedUsage ? { usage: capturedUsage } : {}), content: obj.response };
+    // /api/generate puts reasoning in the top-level `thinking` field.
+    const ollamaReasoning =
+      typeof obj.thinking === "string" && obj.thinking.length > 0 ? obj.thinking : undefined;
+    return {
+      ...(capturedUsage ? { usage: capturedUsage } : {}),
+      content: obj.response,
+      ...(ollamaReasoning ? { reasoning: ollamaReasoning } : {}),
+    };
   }
 
   // unrecognized
