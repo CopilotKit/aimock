@@ -10,6 +10,7 @@
 
 - Ollama record and replay carry reasoning as `thinking`, not `reasoning_content` (#742)
 - Gemini Live accepts snake_case client frames (`client_content`, `tool_response`, setup) (#741)
+- Transcription and translation `text`, `srt` and `vtt` formats return plain text (#721)
 
 ## [1.58.0] - 2026-12-12
 

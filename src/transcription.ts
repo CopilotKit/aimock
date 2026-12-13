@@ -1,7 +1,12 @@
 import { renderError } from "./response/errors.js";
 import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import type * as http from "node:http";
-import type { ChatCompletionRequest, Fixture, HandlerDefaults } from "./types.js";
+import type {
+  ChatCompletionRequest,
+  Fixture,
+  HandlerDefaults,
+  TranscriptionResponse,
+} from "./types.js";
 import {
   isTranscriptionResponse,
   isErrorResponse,
@@ -332,6 +337,14 @@ export async function handleTranscription(
   // Spec 5.6: a held fixture cannot be served as one JSON reply.
   if (fixture.hold !== undefined) rejectHeldNonStream(journalEntry);
 
+  // OpenAI answers `text`, `srt` and `vtt` with plain text, not a JSON object;
+  // the SDKs return that body as the transcript string.
+  if (responseFormat === "text" || responseFormat === "srt" || responseFormat === "vtt") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end(responseFormat === "text" ? t.text : formatSubtitles(t, responseFormat));
+    return;
+  }
+
   const useVerbose = responseFormat === "verbose_json" || t.words != null || t.segments != null;
 
   if (useVerbose) {
@@ -359,4 +372,26 @@ export async function handleTranscription(
       }),
     );
   }
+}
+
+/** SubRip / WebVTT timestamp: `HH:MM:SS,mmm` (srt) or `HH:MM:SS.mmm` (vtt). */
+function subtitleTime(seconds: number, format: "srt" | "vtt"): string {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+  const h = pad(Math.floor(ms / 3_600_000));
+  const m = pad(Math.floor(ms / 60_000) % 60);
+  const sec = pad(Math.floor(ms / 1000) % 60);
+  return `${h}:${m}:${sec}${format === "srt" ? "," : "."}${pad(ms % 1000, 3)}`;
+}
+
+/** One cue per fixture segment, or one cue for the whole text when it has none. */
+function formatSubtitles(t: TranscriptionResponse["transcription"], format: "srt" | "vtt"): string {
+  const segments = t.segments?.length
+    ? t.segments
+    : [{ text: t.text, start: 0, end: t.duration ?? 0 }];
+  const cues = segments.map((seg, i) => {
+    const range = `${subtitleTime(seg.start, format)} --> ${subtitleTime(seg.end, format)}`;
+    return `${format === "srt" ? `${i + 1}\n` : ""}${range}\n${seg.text.trim()}\n`;
+  });
+  return (format === "vtt" ? "WEBVTT\n\n" : "") + cues.join("\n");
 }
