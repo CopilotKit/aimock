@@ -153,6 +153,13 @@
             IDs; native Ollama can emit them.
           </li>
           <li>
+            <strong>Reasoning is <code>thinking</code>.</strong> A fixture's
+            <code>reasoning</code> is sent as <code>message.thinking</code> on
+            <code>/api/chat</code> and as the top-level <code>thinking</code> field on
+            <code>/api/generate</code>, streamed before the content, as Ollama thinking models do.
+            Record mode saves that field back into <code>reasoning</code>.
+          </li>
+          <li>
             <strong>Duration metadata.</strong> Responses include <code>done_reason</code>,
             <code>total_duration</code>, <code>eval_count</code>, etc. on the final chunk. aimock
             sends zeroed durations. <code>prompt_eval_count</code> and <code>eval_count</code> come
