@@ -70,6 +70,7 @@ import { Logger } from "./logger.js";
 import { parsePolicy } from "./response/policy.js";
 import { hostHoldRegistry, StreamHoldControls, type StreamHoldRegistry } from "./response/hold.js";
 import { ToolTapeRuns, wrapToolWithTape, type ToolTapeOptions } from "./tool-tape.js";
+import { isJsonModeRequest } from "./response-format.js";
 
 import {
   getFixtureMisbehaviorPosition,
@@ -398,7 +399,8 @@ export class LLMock {
 
   onJsonOutput(pattern: string | RegExp, jsonContent: object | string, opts?: FixtureOpts): this {
     const content = typeof jsonContent === "string" ? jsonContent : JSON.stringify(jsonContent);
-    return this.on({ userMessage: pattern, responseFormat: "json_object" }, { content }, opts);
+    // Any JSON-mode request (json_object or json_schema, on every provider).
+    return this.on({ userMessage: pattern, predicate: isJsonModeRequest }, { content }, opts);
   }
 
   onToolCall(

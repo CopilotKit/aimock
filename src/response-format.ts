@@ -4,8 +4,9 @@ import type { ChatCompletionRequest } from "./types.js";
 /**
  * The normalized JSON-mode request field (#706). Every provider converter maps
  * its own JSON-mode field onto this one Chat Completions shape, so a fixture's
- * `match.responseFormat` (and `onJsonOutput`) compares one value, whatever
- * provider the request came from:
+ * `match.responseFormat` compares one value, and `onJsonOutput` (through
+ * {@link isJsonModeRequest}) reads one value, whatever provider the request
+ * came from:
  *
  * - JSON output without a schema becomes `{ type: "json_object" }`.
  * - JSON output with a schema becomes
@@ -34,6 +35,20 @@ export function jsonResponseFormat(schema?: unknown, name?: unknown): ResponseFo
     type: "json_schema",
     json_schema: { ...(typeof name === "string" && { name }), schema },
   };
+}
+
+const JSON_MODE_TYPES: ReadonlySet<string> = new Set(["json_object", "json_schema"]);
+
+/**
+ * True when the request asks for JSON output of any kind: its normalized
+ * `response_format.type` is `json_object` or `json_schema`. The fixture
+ * `onJsonOutput` registers matches with this predicate, so it serves any
+ * JSON-mode request; an explicit `match.responseFormat` still compares the
+ * type exactly.
+ */
+export function isJsonModeRequest(req: ChatCompletionRequest): boolean {
+  const type = req.response_format?.type;
+  return type !== undefined && JSON_MODE_TYPES.has(type);
 }
 
 const JSON_MIME = "application/json";
