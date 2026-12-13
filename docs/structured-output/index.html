@@ -72,7 +72,13 @@
             <code>response_format</code> wins
           </li>
           <li>
-            Fixtures with <code>responseFormat: "json_object"</code> only match JSON mode requests
+            A fixture with <code>responseFormat</code> matches the type exactly:
+            <code>responseFormat: "json_object"</code> matches only
+            <code>json_object</code> requests, not <code>json_schema</code> ones
+          </li>
+          <li>
+            The fixture <code>onJsonOutput()</code> registers matches any JSON mode request, both
+            <code>json_object</code> and <code>json_schema</code>, on every provider
           </li>
           <li>
             Regular fixtures (without responseFormat) still match JSON mode requests if no specific
@@ -83,10 +89,10 @@
         <h2 id="provider-json-mode">JSON Mode by Provider</h2>
         <p>
           Each provider request field below becomes <code>json_object</code> (JSON output without a
-          schema) or <code>json_schema</code> (JSON output with a schema). The match is an exact
-          string, so <code>onJsonOutput()</code>, which matches <code>json_object</code>, does not
-          match a <code>json_schema</code> request. Add a fixture with
-          <code>responseFormat: "json_schema"</code> for those.
+          schema) or <code>json_schema</code> (JSON output with a schema).
+          <code>onJsonOutput()</code> matches both. A <code>responseFormat</code> fixture matches
+          only the type it names, so use <code>responseFormat: "json_schema"</code> to serve a reply
+          only to requests that send a schema.
         </p>
         <table class="endpoint-table">
           <thead>
@@ -239,6 +245,21 @@
               <td>(not set)</td>
               <td>(not set)</td>
               <td>Yes</td>
+            </tr>
+            <tr>
+              <td>{ type: "json_schema" }</td>
+              <td>"json_object"</td>
+              <td>No (exact type)</td>
+            </tr>
+            <tr>
+              <td>{ type: "json_object" } or { type: "json_schema" }</td>
+              <td>(onJsonOutput)</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <td>(not set) or { type: "text" }</td>
+              <td>(onJsonOutput)</td>
+              <td>No</td>
             </tr>
           </tbody>
         </table>
