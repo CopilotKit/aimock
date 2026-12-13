@@ -35,7 +35,7 @@ aimock is a zero-dependency mock infrastructure for AI apps. Fixture-driven. Mul
 | `toolResultContains` | `string`                                  | Substring of the last tool message's text content, gated on that message being the request's LAST message (same rule as `toolCallId`). Discriminates resume paths that share a `tool_call_id` and differ only inside the tool-result payload (e.g. approve `{"chosen_time": …}` vs cancel `{"cancelled": true}`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `model`              | `string`                                  | Exact match on `req.model`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `model`              | `RegExp`                                  | Pattern test on `req.model`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `responseFormat`     | `string`                                  | Exact match on `req.response_format.type` (`"json_object"`, `"json_schema"`). On the Responses API, `text.format.type` counts too; a top-level `response_format` wins when both are sent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `responseFormat`     | `string`                                  | Exact match on `req.response_format.type` (`"json_object"`, `"json_schema"`); each provider JSON-mode field maps onto it, and `onJsonOutput` matches either type. On the Responses API, `text.format.type` counts too; a top-level `response_format` wins when both are sent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `sequenceIndex`      | `number`                                  | Matches only when this fixture's match count equals the given index (0-based)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `turnIndex`          | `number`                                  | Stateless conversation-depth matching. Counts `role: "assistant"` messages in the request; matches when that count equals the value. `turnIndex: 0` = first turn (no prior assistant messages). Use instead of `sequenceIndex` for shared/deployed instances where stateful counters break under concurrency                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hasToolResult`      | `boolean`                                 | Stateless tool-message presence matching, scoped to the CURRENT turn (messages after the last `role: "user"` message). `true` matches when a `role: "tool"` message appears after the last user message; `false` matches when none does. (If the request has no user message, the whole conversation is scanned.) Provider-consistent across all aimock handlers (OpenAI, Claude, Gemini, Bedrock, Ollama, Cohere)                                                                                                                                                                                                                                                                                                                                                                      |
@@ -398,7 +398,8 @@ mock.onEmbedding(/product.*description/, {
 ### Structured output / JSON mode
 
 ```typescript
-// onJsonOutput auto-sets responseFormat: "json_object" and stringifies objects
+// onJsonOutput matches ANY JSON-mode request (response_format.type "json_object"
+// or "json_schema", from every provider's JSON-mode field) and stringifies objects
 mock.onJsonOutput("extract entities", {
   entities: [
     { name: "Acme Corp", type: "company" },
@@ -406,7 +407,17 @@ mock.onJsonOutput("extract entities", {
   ],
 });
 
-// Equivalent manual form:
+// Equivalent manual form (a predicate, since responseFormat is an exact match):
+mock.addFixture({
+  match: {
+    userMessage: "extract entities",
+    predicate: (req) => ["json_object", "json_schema"].includes(req.response_format?.type ?? ""),
+  },
+  response: { content: '{"entities":[...]}' },
+});
+
+// An explicit responseFormat matches ONE type exactly: this fixture serves
+// json_object requests only, never json_schema (schema) requests.
 mock.addFixture({
   match: { userMessage: "extract entities", responseFormat: "json_object" },
   response: { content: '{"entities":[...]}' },
@@ -975,42 +986,42 @@ const mock = await LLMock.create({ port: 0 }); // creates + starts in one call
 
 ## API Quick Reference
 
-| Method                                   | Purpose                                     |
-| ---------------------------------------- | ------------------------------------------- |
-| `addFixture(f)`                          | Append fixture (last priority)              |
-| `addFixtures(f[])`                       | Append multiple                             |
-| `prependFixture(f)`                      | Insert at front (highest priority)          |
-| `clearFixtures()`                        | Remove all fixtures                         |
-| `getFixtures()`                          | Read current fixture list                   |
-| `on(match, response, opts?)`             | Shorthand for `addFixture`                  |
-| `onMessage(pattern, response, opts?)`    | Match by user message                       |
-| `onEmbedding(pattern, response, opts?)`  | Match by embedding input text               |
-| `onJsonOutput(pattern, json, opts?)`     | Match by user message with `responseFormat` |
-| `onToolCall(name, response, opts?)`      | Match by tool name in `tools[]`             |
-| `onToolResult(id, response, opts?)`      | Match by `tool_call_id`                     |
-| `onTurn(turn, pattern, response, opts?)` | Match by turn index + user message          |
-| `nextRequestError(status, body?)`        | One-shot error, auto-removes                |
-| `loadFixtureFile(path)`                  | Load JSON fixture file                      |
-| `loadFixtureDir(path)`                   | Load all JSON files in directory            |
-| `start()`                                | Start server, returns URL                   |
-| `stop()`                                 | Stop server                                 |
-| `reset()`                                | Clear fixtures + journal + match counts     |
-| `resetMatchCounts()`                     | Clear sequence match counts only            |
-| `getRequests()`                          | All journal entries                         |
-| `getLastRequest()`                       | Most recent journal entry                   |
-| `clearRequests()`                        | Clear journal only                          |
-| `setChaos(opts)`                         | Set server-level chaos rates                |
-| `clearChaos()`                           | Remove server-level chaos                   |
-| `onSearch(pattern, results)`             | Match search requests by query              |
-| `onRerank(pattern, results)`             | Match rerank requests by query              |
-| `onModerate(pattern, result)`            | Match moderation requests by input          |
-| `onImage(pattern, response)`             | Match image generation by prompt            |
-| `onSpeech(pattern, response)`            | Match TTS by input text                     |
-| `onTranscription(response)`              | Match audio transcription                   |
-| `onVideo(pattern, response)`             | Match video generation by prompt            |
-| `mount(path, handler)`                   | Mount a Mountable (VectorMock, etc.)        |
-| `url` / `baseUrl`                        | Server URL (throws if not started)          |
-| `port`                                   | Server port number                          |
+| Method                                   | Purpose                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `addFixture(f)`                          | Append fixture (last priority)                                                |
+| `addFixtures(f[])`                       | Append multiple                                                               |
+| `prependFixture(f)`                      | Insert at front (highest priority)                                            |
+| `clearFixtures()`                        | Remove all fixtures                                                           |
+| `getFixtures()`                          | Read current fixture list                                                     |
+| `on(match, response, opts?)`             | Shorthand for `addFixture`                                                    |
+| `onMessage(pattern, response, opts?)`    | Match by user message                                                         |
+| `onEmbedding(pattern, response, opts?)`  | Match by embedding input text                                                 |
+| `onJsonOutput(pattern, json, opts?)`     | Match by user message, any JSON-mode request (`json_object` or `json_schema`) |
+| `onToolCall(name, response, opts?)`      | Match by tool name in `tools[]`                                               |
+| `onToolResult(id, response, opts?)`      | Match by `tool_call_id`                                                       |
+| `onTurn(turn, pattern, response, opts?)` | Match by turn index + user message                                            |
+| `nextRequestError(status, body?)`        | One-shot error, auto-removes                                                  |
+| `loadFixtureFile(path)`                  | Load JSON fixture file                                                        |
+| `loadFixtureDir(path)`                   | Load all JSON files in directory                                              |
+| `start()`                                | Start server, returns URL                                                     |
+| `stop()`                                 | Stop server                                                                   |
+| `reset()`                                | Clear fixtures + journal + match counts                                       |
+| `resetMatchCounts()`                     | Clear sequence match counts only                                              |
+| `getRequests()`                          | All journal entries                                                           |
+| `getLastRequest()`                       | Most recent journal entry                                                     |
+| `clearRequests()`                        | Clear journal only                                                            |
+| `setChaos(opts)`                         | Set server-level chaos rates                                                  |
+| `clearChaos()`                           | Remove server-level chaos                                                     |
+| `onSearch(pattern, results)`             | Match search requests by query                                                |
+| `onRerank(pattern, results)`             | Match rerank requests by query                                                |
+| `onModerate(pattern, result)`            | Match moderation requests by input                                            |
+| `onImage(pattern, response)`             | Match image generation by prompt                                              |
+| `onSpeech(pattern, response)`            | Match TTS by input text                                                       |
+| `onTranscription(response)`              | Match audio transcription                                                     |
+| `onVideo(pattern, response)`             | Match video generation by prompt                                              |
+| `mount(path, handler)`                   | Mount a Mountable (VectorMock, etc.)                                          |
+| `url` / `baseUrl`                        | Server URL (throws if not started)                                            |
+| `port`                                   | Server port number                                                            |
 
 Between tests that share a loaded fixture set, use `resetMatchCounts()` (not `reset()`, which also clears fixtures). For a `MockSuite`, call `suite.llm.resetMatchCounts()` — the suite itself has no `resetMatchCounts()`.
 
