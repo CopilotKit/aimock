@@ -1,4 +1,5 @@
 import { describe, test, expect } from "vitest";
+import OpenAI, { toFile } from "openai";
 import { LLMock } from "../llmock.js";
 
 async function readSSEFrameTimes(
@@ -817,12 +818,16 @@ describe("text-to-speech", () => {
 });
 
 describe("transcription plain-text formats", () => {
-  async function transcribe(mock: LLMock, responseFormat: string): Promise<Response> {
+  async function transcribe(
+    mock: LLMock,
+    responseFormat: string,
+    endpoint: "transcriptions" | "translations" = "transcriptions",
+  ): Promise<Response> {
     const formData = new FormData();
     formData.append("file", new Blob(["fake audio"]), "test.wav");
     formData.append("model", "whisper-1");
     formData.append("response_format", responseFormat);
-    return fetch(`${mock.url}/v1/audio/transcriptions`, { method: "POST", body: formData });
+    return fetch(`${mock.url}/v1/audio/${endpoint}`, { method: "POST", body: formData });
   }
 
   test("text, srt and vtt are returned as plain text, not JSON", async () => {
@@ -857,6 +862,70 @@ describe("transcription plain-text formats", () => {
       "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello there.\n\n" +
         "00:00:01.500 --> 01:01:01.250\nGeneral Kenobi.\n",
     );
+    await mock.stop();
+  });
+  test("translations answer text, srt and vtt as plain text too", async () => {
+    const mock = new LLMock({ port: 0 });
+    mock.addFixture({
+      match: { endpoint: "translation" },
+      response: { transcription: { text: "Hello there.", duration: 2 } },
+    });
+    await mock.start();
+
+    const text = await transcribe(mock, "text", "translations");
+    expect(text.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await text.text()).toBe("Hello there.");
+
+    // No segments: one cue spans the whole text, from 0 to `duration`.
+    const srt = await transcribe(mock, "srt", "translations");
+    expect(srt.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await srt.text()).toBe("1\n00:00:00,000 --> 00:00:02,000\nHello there.\n");
+
+    const vtt = await transcribe(mock, "vtt", "translations");
+    expect(vtt.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await vtt.text()).toBe("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there.\n");
+
+    const json = await transcribe(mock, "json", "translations");
+    expect(json.headers.get("content-type")).toBe("application/json");
+    expect(await json.json()).toEqual({ text: "Hello there." });
+    await mock.stop();
+  });
+
+  test("the openai SDK gets the transcript back as a string", async () => {
+    const mock = new LLMock({ port: 0 });
+    mock.addFixture({
+      match: { endpoint: "transcription" },
+      response: {
+        transcription: {
+          text: "Hello there.",
+          segments: [{ id: 0, text: " Hello there.", start: 0, end: 1.5 }],
+        },
+      },
+    });
+    await mock.start();
+    const client = new OpenAI({ baseURL: `${mock.url}/v1`, apiKey: "test", maxRetries: 0 });
+    const file = () => toFile(Buffer.from("fake audio"), "test.wav");
+
+    const text = await client.audio.transcriptions.create({
+      file: await file(),
+      model: "whisper-1",
+      response_format: "text",
+    });
+    expect(text).toBe("Hello there.");
+
+    const vtt = await client.audio.transcriptions.create({
+      file: await file(),
+      model: "whisper-1",
+      response_format: "vtt",
+    });
+    expect(vtt).toBe("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello there.\n");
+
+    const json = await client.audio.transcriptions.create({
+      file: await file(),
+      model: "whisper-1",
+      response_format: "verbose_json",
+    });
+    expect(json.text).toBe("Hello there.");
     await mock.stop();
   });
 });
