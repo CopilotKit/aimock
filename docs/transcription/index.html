@@ -68,7 +68,12 @@
             <tr>
               <td>POST</td>
               <td>/v1/audio/transcriptions</td>
-              <td>Multipart form-data request, JSON response</td>
+              <td>Multipart form-data request, JSON or plain-text response</td>
+            </tr>
+            <tr>
+              <td>POST</td>
+              <td>/v1/audio/translations</td>
+              <td>Same formats; verbose <code>task</code> is <code>"translate"</code></td>
             </tr>
           </tbody>
         </table>
@@ -206,6 +211,27 @@
             <code>text</code>, <code>start</code>, <code>end</code>
           </li>
         </ul>
+
+        <h3>Plain text (response_format: "text", "srt" or "vtt")</h3>
+        <p>
+          These formats answer <code>200</code> with <code>Content-Type: text/plain</code>, not
+          JSON, as OpenAI does. The OpenAI SDKs return the body as a string.
+        </p>
+        <ul>
+          <li><code>text</code> &mdash; the fixture&rsquo;s <code>text</code></li>
+          <li>
+            <code>srt</code> &mdash; one SubRip cue per fixture segment (<code>HH:MM:SS,mmm</code>
+            timestamps)
+          </li>
+          <li>
+            <code>vtt</code> &mdash; a <code>WEBVTT</code> header, then one cue per fixture segment
+            (<code>HH:MM:SS.mmm</code> timestamps)
+          </li>
+        </ul>
+        <p>
+          A fixture without <code>segments</code> gives one cue for the whole <code>text</code>,
+          from <code>0</code> to <code>duration</code>.
+        </p>
 
         <div class="info-box">
           <p>
