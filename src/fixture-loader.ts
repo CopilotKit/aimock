@@ -1758,6 +1758,55 @@ export function validateFixtures(
                     message: `override "usage.is_byok" must be a boolean, got ${typeof val}`,
                   });
                 }
+              } else if (definition.kind === "string") {
+                if (typeof val !== "string") {
+                  results.push({
+                    severity: "error",
+                    fixtureIndex: i,
+                    message: `override "usage.${key}" must be a string, got ${typeof val}`,
+                  });
+                }
+              } else if (definition.kind === "list") {
+                // Gemini's per-modality lists, Converse's cacheDetails: an array
+                // of objects whose documented counts are numbers and whose
+                // documented labels (modality, ttl) are strings.
+                if (!Array.isArray(val)) {
+                  results.push({
+                    severity: "error",
+                    fixtureIndex: i,
+                    message: `override "usage.${key}" must be an array, got ${val === null ? "null" : typeof val}`,
+                  });
+                } else {
+                  val.forEach((entry: unknown, index: number) => {
+                    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+                      results.push({
+                        severity: "error",
+                        fixtureIndex: i,
+                        message: `override "usage.${key}[${index}]" must be an object`,
+                      });
+                      return;
+                    }
+                    const members = entry as Record<string, unknown>;
+                    for (const member of definition.numericMembers) {
+                      if (members[member] !== undefined && typeof members[member] !== "number") {
+                        results.push({
+                          severity: "error",
+                          fixtureIndex: i,
+                          message: `override "usage.${key}[${index}].${member}" must be a number, got ${typeof members[member]}`,
+                        });
+                      }
+                    }
+                    for (const member of definition.stringMembers) {
+                      if (members[member] !== undefined && typeof members[member] !== "string") {
+                        results.push({
+                          severity: "error",
+                          fixtureIndex: i,
+                          message: `override "usage.${key}[${index}].${member}" must be a string, got ${typeof members[member]}`,
+                        });
+                      }
+                    }
+                  });
+                }
               } else if (typeof val !== "number") {
                 results.push({
                   severity: "error",

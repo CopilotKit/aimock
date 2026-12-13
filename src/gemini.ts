@@ -62,7 +62,7 @@ import { mapGeminiFinish } from "./response/finish.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import { misbehaviorPayloadLength, servedPayloadLength } from "./response/timing.js";
-import { render as renderGeminiUsage } from "./response/usage/codecs/gemini.js";
+import { render as renderGeminiUsage, type GeminiUsage } from "./response/usage/codecs/gemini.js";
 import {
   checkGeminiContents,
   checksThoughtSignatures,
@@ -373,11 +373,7 @@ function geminiFinishReason(finishReason: string | undefined, defaultReason: str
   return mapGeminiFinish(finishReason);
 }
 
-function geminiUsageMetadata(overrides?: ResponseOverrides): {
-  promptTokenCount: number;
-  candidatesTokenCount: number;
-  totalTokenCount: number;
-} {
+function geminiUsageMetadata(overrides?: ResponseOverrides): GeminiUsage {
   return renderGeminiUsage(overrides);
 }
 
@@ -390,11 +386,7 @@ interface GeminiResponseChunk {
     groundingMetadata?: GeminiGroundingMetadata;
     index: number;
   }[];
-  usageMetadata?: {
-    promptTokenCount: number;
-    candidatesTokenCount: number;
-    totalTokenCount: number;
-  };
+  usageMetadata?: GeminiUsage;
 }
 
 interface GeminiGroundingMetadata {

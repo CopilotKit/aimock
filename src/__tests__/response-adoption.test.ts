@@ -1726,15 +1726,17 @@ describe("W7 recording adoption", () => {
       "anthropic",
       "bedrock-invoke",
       "gemini",
+      "bedrock-converse",
       "ollama",
       "cohere",
-      "bedrock-converse",
       "interactions",
     ]);
     expect(returnModes).toEqual(["sanitize", "anthropic-merge", "omit"]);
+    // Gemini and Converse keep their last stream usage and sanitize the rest.
     expect(stagedModes).toEqual([
       ["sanitize", "last-nonempty"],
       ["transcription-object", "last-nonempty"],
+      ["last-nonempty", "sanitize"],
     ]);
     expect(
       stageConditions.map(
@@ -1744,7 +1746,7 @@ describe("W7 recording adoption", () => {
           condition.left.getText() === "stage" &&
           literal(condition.right),
       ),
-    ).toEqual(["nonstream", "nonstream"]);
+    ).toEqual(["nonstream", "nonstream", "stream"]);
     expect(calls(mode, declaredSymbol(family))).toHaveLength(1);
     const anthroCapture = exported("src/response/usage/codecs/anthropic.ts", "capture");
     expect(

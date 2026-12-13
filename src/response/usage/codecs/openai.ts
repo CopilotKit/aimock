@@ -1,6 +1,6 @@
 import type { OpenRouterUsageExtras, ResponseOverrides } from "../../../types.js";
 import { estimateTokens } from "../estimate.js";
-import { renderUsageDetails } from "../fields.js";
+import { pickUsageMembers, renderUsageDetails } from "../fields.js";
 
 /** The breakdowns as the wire carries them: each with its required count. */
 type PromptTokensDetails = NonNullable<OpenRouterUsageExtras["prompt_tokens_details"]>;
@@ -18,6 +18,21 @@ export const OPENAI_TOKEN_KEYS = [
   "totalTokenCount",
 ] as const;
 
+/**
+ * Cache counters that OpenAI-compatible providers put at the top level of a
+ * Chat Completions `usage`, beside the OpenAI fields:
+ * - DeepSeek: `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`
+ *   (https://api-docs.deepseek.com/guides/kv_cache)
+ * - Together (some models) and Cohere v2: `cached_tokens`
+ *   (https://docs.together.ai/docs/inference/chat/prompt-caching)
+ * Emitted only when the fixture scripts them, after the breakdowns.
+ */
+export const CHAT_TOP_LEVEL_CACHE_KEYS: ReadonlySet<string> = new Set([
+  "prompt_cache_hit_tokens",
+  "prompt_cache_miss_tokens",
+  "cached_tokens",
+]);
+
 interface ResolvedOpenAIUsage {
   prompt: number;
   completion: number;
@@ -25,6 +40,8 @@ interface ResolvedOpenAIUsage {
   /** The fixture's own breakdowns, emitted as supplied (never invented). */
   promptDetails?: PromptTokensDetails;
   completionDetails?: CompletionTokensDetails;
+  /** The fixture's own top-level cache counters, in its order. */
+  cacheCounters?: Record<string, number>;
 }
 
 /** Preserve definedness, alias precedence and caller text estimation without sanitizing. */
@@ -54,12 +71,15 @@ export function resolve(
       u.completion_tokens_details,
       "reasoning_tokens",
     ) as CompletionTokensDetails | undefined;
+    // The fixture loader holds these to numbers.
+    const cacheCounters = pickUsageMembers(u, CHAT_TOP_LEVEL_CACHE_KEYS) as Record<string, number>;
     return {
       prompt,
       completion,
       total: u.total_tokens ?? u.totalTokenCount ?? prompt + completion,
       ...(promptDetails ? { promptDetails } : {}),
       ...(completionDetails ? { completionDetails } : {}),
+      ...(Object.keys(cacheCounters).length > 0 ? { cacheCounters } : {}),
     };
   }
   const prompt = estimateTokens(promptText || "x");
@@ -82,6 +102,9 @@ export function render(usage: ResolvedOpenAIUsage): {
   total_tokens: number;
   prompt_tokens_details?: PromptTokensDetails;
   completion_tokens_details?: CompletionTokensDetails;
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+  cached_tokens?: number;
 } {
   return {
     prompt_tokens: usage.prompt,
@@ -89,5 +112,6 @@ export function render(usage: ResolvedOpenAIUsage): {
     total_tokens: usage.total,
     ...(usage.promptDetails ? { prompt_tokens_details: usage.promptDetails } : {}),
     ...(usage.completionDetails ? { completion_tokens_details: usage.completionDetails } : {}),
+    ...usage.cacheCounters,
   };
 }

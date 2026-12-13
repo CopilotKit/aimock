@@ -66,11 +66,16 @@ function mode(
     case "anthropic":
     case "bedrock-invoke":
       return "anthropic-merge";
-    // These families intentionally do not acquire usage during extraction.
+    // Gemini (and Vertex) report usage as `usageMetadata`, repeated on stream
+    // chunks with the last one final; Converse as `usage` on the body and on
+    // the stream's `metadata` event (see usageOf). Both keep their cache counts
+    // so a recording replays the cache state the provider reported.
     case "gemini":
+    case "bedrock-converse":
+      return stage === "stream" ? "last-nonempty" : "sanitize";
+    // These families intentionally do not acquire usage during extraction.
     case "ollama":
     case "cohere":
-    case "bedrock-converse":
     case "interactions":
     default:
       return "omit";
@@ -91,9 +96,7 @@ export function captureUsage(
   context: CaptureContext & { stage: "stream" | "nonstream" | "collapsed" | "final" },
 ): Record<string, unknown> | undefined {
   const { observation, previous, stage } = context;
-  // Final fixture sanitation receives raw usage; other stages receive the
-  // recognized envelope/event, leaving body recognition with the content reader.
-  const raw = stage === "final" ? observation : (observation as { usage?: unknown } | null)?.usage;
+  const raw = usageOf(context);
   switch (mode(context, stage)) {
     case "sanitize":
       return sanitizeUsage(raw);
@@ -116,4 +119,28 @@ export function captureUsage(
     case "omit":
       return undefined;
   }
+}
+
+/**
+ * Final fixture sanitation receives raw usage, and a collapsed result carries
+ * its usage as `usage`; other stages receive the recognized envelope/event,
+ * leaving body recognition with the content reader. Gemini names its usage
+ * `usageMetadata`; a ConverseStream `metadata` event, wrapped under its event
+ * name, carries it as `metadata.usage`.
+ */
+function usageOf(
+  context: CaptureContext & { stage: "stream" | "nonstream" | "collapsed" | "final" },
+): unknown {
+  const { observation, stage } = context;
+  if (stage === "final") return observation;
+  const envelope = observation as {
+    usage?: unknown;
+    usageMetadata?: unknown;
+    metadata?: { usage?: unknown };
+  } | null;
+  if (stage === "collapsed") return envelope?.usage;
+  const family = selectedFamily(context);
+  if (family === "gemini") return envelope?.usageMetadata;
+  if (family === "bedrock-converse" && stage === "stream") return envelope?.metadata?.usage;
+  return envelope?.usage;
 }

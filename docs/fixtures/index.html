@@ -984,8 +984,26 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
                 <code>cache_write_tokens</code> and <code>reasoning_tokens</code> at 0. Claude
                 Messages and Bedrock Claude invoke also accept <code>cache_read_input_tokens</code>,
                 <code>cache_creation_input_tokens</code> and a <code>cache_creation</code> object
-                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). When omitted, token
-                counts are auto-computed from content length
+                (see <a href="/claude-messages#cache-usage">Cache Usage</a>). Chat Completions also
+                serves DeepSeek's <code>prompt_cache_hit_tokens</code> and
+                <code>prompt_cache_miss_tokens</code> and Together's top-level
+                <code>cached_tokens</code> as supplied. Gemini and Vertex serve the rest of
+                <code>usageMetadata</code> as supplied: <code>cachedContentTokenCount</code>,
+                <code>thoughtsTokenCount</code>, <code>toolUsePromptTokenCount</code>, the
+                <code>promptTokensDetails</code>, <code>cacheTokensDetails</code>,
+                <code>candidatesTokensDetails</code> and
+                <code>toolUsePromptTokensDetails</code> lists, <code>serviceTier</code> and
+                <code>trafficType</code>; as on Gemini, <code>promptTokenCount</code> includes the
+                cached tokens and nothing is added when the fixture scripts no cache count. Bedrock
+                Converse accepts its own <code>inputTokens</code>, <code>outputTokens</code>,
+                <code>totalTokens</code>, <code>cacheReadInputTokens</code>,
+                <code>cacheWriteInputTokens</code> and <code>cacheDetails</code> (served 1h before
+                5m); its <code>inputTokens</code> excludes cached tokens, so a computed total adds
+                the cache reads and writes. The Gemini Interactions API serves
+                <code>total_cached_tokens</code> and its other usage members, and Cohere v2 a
+                top-level <code>cached_tokens</code>, as supplied. Record mode keeps Gemini's and
+                Converse's usage, cache counts included. When omitted, token counts are
+                auto-computed from content length
               </td>
             </tr>
             <tr>

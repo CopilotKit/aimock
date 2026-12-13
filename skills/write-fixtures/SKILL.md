@@ -682,6 +682,15 @@ OpenAI's cache-read and reasoning breakdowns are emitted as the fixture supplies
 
 Claude Messages and Bedrock Claude invoke also emit `usage.cache_read_input_tokens`, `usage.cache_creation_input_tokens` and a `usage.cache_creation` object (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`) when a fixture supplies them. When a fixture sets `usage` or a misbehavior fault is applied, both cache counts are always emitted, as on the real API. Without a fault they carry the fixture's values (`0` when omitted); under an applied fault both are always `0`, even when the fixture sets them. A fixture with no `usage` reports estimated counts, as the real API always reports what a request cost: `input_tokens` from the whole request (system, messages, tool calls and results, tool definitions), `output_tokens` from the served answer (about 1 token per 4 characters), and both cache counts at `0` (aimock models no prompt cache, so it never reports a hit); streamed, `message_start` and `message_delta` carry them as they carry fixture counts. Script `usage` to test exact numbers or a cache hit. On Bedrock `invoke-with-response-stream`, every reply also gets `amazon-bedrock-invocationMetrics` (`inputTokenCount`, `outputTokenCount`, `invocationLatency: 0`, `firstByteLatency: 0`) on the final `message_stop` chunk: the fixture's `usage` counts, the estimate when it has none, and the fault's estimated counts when a fault is applied.
 
+Every other surface that reports cached prompt tokens serves the fixture's cache counts the way that provider sends them, and adds none when the fixture scripts none:
+
+- **Chat Completions**: besides `prompt_tokens_details`, DeepSeek's top-level `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` and Together's top-level `cached_tokens`, after the breakdowns.
+- **Gemini and Vertex** (`generateContent`, and the last `streamGenerateContent` chunk): the rest of `usageMetadata` after the three counts, in the fixture's order: `cachedContentTokenCount`, `thoughtsTokenCount`, `toolUsePromptTokenCount`, the `promptTokensDetails` / `cacheTokensDetails` / `candidatesTokensDetails` / `toolUsePromptTokensDetails` lists (`[{ "modality": "TEXT", "tokenCount": 12204 }]`), `serviceTier`, `trafficType`. As on Gemini, `promptTokenCount` includes the cached tokens, and a computed `totalTokenCount` is prompt + tool-use prompt + thoughts + candidates.
+- **Bedrock Converse** (body and the stream's `metadata` event): `inputTokens`, `outputTokens`, `totalTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens`, and `cacheDetails` (`[{ "ttl": "1h", "inputTokens": 900 }]`, served 1h before 5m). Converse's `inputTokens` excludes cached tokens, so a computed `totalTokens` adds the cache reads and writes.
+- **Gemini Interactions**: `total_cached_tokens`, `cached_tokens_by_modality` and the other documented usage members. **Cohere v2**: a top-level `cached_tokens`.
+
+Recording keeps Gemini's `usageMetadata` and Converse's `usage`, cache counts included.
+
 ### Example
 
 ```typescript

@@ -3,7 +3,27 @@ import type { ResponseOverrides } from "../../types.js";
 type UsageFieldDefinition =
   | { readonly kind: "number" }
   | { readonly kind: "boolean" }
-  | { readonly kind: "object" | "number-or-object"; readonly numericMembers: readonly string[] };
+  | { readonly kind: "string" }
+  | { readonly kind: "object" | "number-or-object"; readonly numericMembers: readonly string[] }
+  | {
+      readonly kind: "list";
+      readonly numericMembers: readonly string[];
+      readonly stringMembers: readonly string[];
+    };
+
+/** Gemini's per-modality breakdown: `[{ modality: "TEXT", tokenCount: 12779 }]`. */
+const GEMINI_MODALITY_LIST = {
+  kind: "list",
+  numericMembers: ["tokenCount"],
+  stringMembers: ["modality"],
+} as const;
+
+/** The Interactions API's per-modality breakdown: `[{ modality: "text", tokens: 12 }]`. */
+const INTERACTIONS_MODALITY_LIST = {
+  kind: "list",
+  numericMembers: ["tokens"],
+  stringMembers: ["modality"],
+} as const;
 
 /** Shared classification; validation checks only the documented inner members. */
 const USAGE_FIELD_DEFINITIONS = {
@@ -33,6 +53,22 @@ const USAGE_FIELD_DEFINITIONS = {
   },
   output_tokens_details: { kind: "object", numericMembers: ["reasoning_tokens"] },
   is_byok: { kind: "boolean" },
+  // Gemini and Vertex UsageMetadata: the per-modality lists, and the two
+  // string members (the Gemini API's serviceTier, Vertex's trafficType).
+  promptTokensDetails: GEMINI_MODALITY_LIST,
+  cacheTokensDetails: GEMINI_MODALITY_LIST,
+  candidatesTokensDetails: GEMINI_MODALITY_LIST,
+  toolUsePromptTokensDetails: GEMINI_MODALITY_LIST,
+  serviceTier: { kind: "string" },
+  trafficType: { kind: "string" },
+  // Bedrock Converse TokenUsage: cache writes by TTL, `[{ ttl: "1h", inputTokens: 900 }]`.
+  cacheDetails: { kind: "list", numericMembers: ["inputTokens"], stringMembers: ["ttl"] },
+  // Gemini Interactions API usage: per-modality lists and grounding tool counts.
+  input_tokens_by_modality: INTERACTIONS_MODALITY_LIST,
+  cached_tokens_by_modality: INTERACTIONS_MODALITY_LIST,
+  output_tokens_by_modality: INTERACTIONS_MODALITY_LIST,
+  tool_use_tokens_by_modality: INTERACTIONS_MODALITY_LIST,
+  grounding_tool_count: { kind: "list", numericMembers: ["count"], stringMembers: ["type"] },
 } as const satisfies Readonly<Record<string, UsageFieldDefinition>>;
 
 const NUMERIC_FIELD: UsageFieldDefinition = { kind: "number" };
@@ -85,6 +121,23 @@ export function sanitizeUsage(raw: unknown): ResponseOverrides["usage"] | undefi
       if (typeof val === "boolean") out[key] = val;
       continue;
     }
+    if (definition.kind === "string") {
+      if (typeof val === "string") out[key] = val;
+      continue;
+    }
+    if (definition.kind === "list") {
+      // A list is kept even when empty: Converse sends `cacheDetails: []` when
+      // nothing was written. Each entry keeps its counts and its labels.
+      if (Array.isArray(val)) {
+        const entries: Record<string, number | string>[] = [];
+        for (const entry of val) {
+          const kept = listEntry(entry);
+          if (kept) entries.push(kept);
+        }
+        out[key] = entries;
+      }
+      continue;
+    }
     if (typeof val === "number" && Number.isFinite(val)) out[key] = val;
   }
   return Object.keys(out).length > 0 ? (out as ResponseOverrides["usage"]) : undefined;
@@ -104,6 +157,17 @@ function defineOwn(target: Record<string, unknown>, key: string, value: unknown)
   });
 }
 
+/** A usage list entry's finite numbers and strings, or undefined when it has none. */
+function listEntry(raw: unknown): Record<string, number | string> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, number | string> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if ((typeof val === "number" && Number.isFinite(val)) || typeof val === "string")
+      defineOwn(out, key, val);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** The finite numeric members of an object, or undefined when it has none. */
 function finiteNumberMembers(raw: Record<string, unknown>): Record<string, number> | undefined {
   const out: Record<string, number> = {};
@@ -111,6 +175,27 @@ function finiteNumberMembers(raw: Record<string, unknown>): Record<string, numbe
     if (typeof val === "number" && Number.isFinite(val)) defineOwn(out, key, val);
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * The fixture's own values for the named native usage members, in the order the
+ * fixture wrote them, for replay. Lists are copied entry by entry so a replay
+ * never shares (or reorders) the fixture's arrays.
+ */
+export function pickUsageMembers(
+  raw: Record<string, unknown> | undefined,
+  keys: ReadonlySet<string>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(raw ?? {})) {
+    if (val === undefined || !keys.has(key)) continue;
+    defineOwn(
+      out,
+      key,
+      Array.isArray(val) ? val.map((entry) => (isPlainObject(entry) ? { ...entry } : entry)) : val,
+    );
+  }
+  return out;
 }
 
 /**

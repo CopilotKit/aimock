@@ -1,5 +1,5 @@
 import type { ResponseOverrides } from "../../../types.js";
-import { sanitizeUsage } from "../fields.js";
+import { getUsageFieldDefinition, sanitizeUsage } from "../fields.js";
 
 type CacheUsage = {
   cache_read_input_tokens?: unknown;
@@ -103,6 +103,10 @@ export function capture(
   const merged: Record<string, unknown> = { ...previous };
   for (const [key, value] of Object.entries(observation)) {
     if (typeof value === "number") merged[key] = value;
+    // A Bedrock event stream collapses Converse usage through this merge too;
+    // its cacheDetails list is kept for sanitation to check.
+    else if (Array.isArray(value) && getUsageFieldDefinition(key).kind === "list")
+      merged[key] = value;
     else if (
       key === "cache_creation" &&
       position !== "delta" &&

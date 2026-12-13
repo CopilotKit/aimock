@@ -556,7 +556,21 @@ export interface ResponseOverrides {
      * prompt_tokens_details and completion_tokens_details. Each is emitted as
      * supplied, and record mode keeps them as the provider sent them. The
      * Responses API always carries both of its breakdowns, as OpenAI's does:
-     * zeros when the fixture supplies none.
+     * zeros when the fixture supplies none. Chat Completions also serves the
+     * top-level cache counters of compatible providers as supplied (DeepSeek's
+     * prompt_cache_hit_tokens / prompt_cache_miss_tokens, Together's
+     * cached_tokens).
+     *
+     * Gemini and Vertex serve the rest of UsageMetadata as supplied
+     * (cachedContentTokenCount, thoughtsTokenCount, toolUsePromptTokenCount,
+     * the *TokensDetails modality lists, serviceTier, trafficType); none is
+     * added when the fixture scripts none, as Gemini omits them. Bedrock
+     * Converse accepts inputTokens, outputTokens, totalTokens,
+     * cacheReadInputTokens, cacheWriteInputTokens and cacheDetails (served 1h
+     * before 5m); a computed total adds cache reads and writes to inputTokens,
+     * which excludes them. The Gemini Interactions API serves
+     * total_cached_tokens and its other documented usage members; Cohere v2 a
+     * top-level cached_tokens. Record mode keeps Gemini's and Converse's usage.
      */
     [key: string]: unknown;
   };

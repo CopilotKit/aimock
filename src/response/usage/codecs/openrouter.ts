@@ -1,5 +1,5 @@
 import type { OpenRouterUsageExtras, ResponseOverrides } from "../../../types.js";
-import { OPENAI_TOKEN_KEYS } from "./openai.js";
+import { CHAT_TOP_LEVEL_CACHE_KEYS, OPENAI_TOKEN_KEYS } from "./openai.js";
 
 /** Explicit extras follow canonical tokens; own prototype keys never pass through. */
 const SHAPED_OR_CANONICAL_USAGE_KEYS = new Set([
@@ -79,5 +79,7 @@ export function render<T extends object>(
   const base: Record<string, unknown> = { ...(usage as Record<string, unknown>) };
   delete base.prompt_tokens_details;
   delete base.completion_tokens_details;
+  // Top-level cache counters ride in the extras' passthrough, in its order.
+  for (const key of CHAT_TOP_LEVEL_CACHE_KEYS) delete base[key];
   return { ...base, ...extras } as T & OpenRouterUsageExtras;
 }

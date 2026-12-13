@@ -212,12 +212,38 @@ describe("capture sanitation and unchanged dispatch controls", () => {
     ).toEqual({ cache_creation: { ephemeral_5m_input_tokens: 0, future: 90 } });
     expect(sanitizeUsage({ cache_creation: 40 })).toEqual({ cache_creation: 40 });
   });
-  it.each(["gemini", "ollama", "cohere", "bedrock-converse", "interactions"] as const)(
-    "%s keeps omitted usage",
-    (family) => {
-      expect(captureUsage({ family, stage: "nonstream", observation: final })).toBeUndefined();
-    },
-  );
+  it.each(["ollama", "cohere", "interactions"] as const)("%s keeps omitted usage", (family) => {
+    expect(captureUsage({ family, stage: "nonstream", observation: final })).toBeUndefined();
+  });
+  it("Gemini keeps usageMetadata and Converse keeps usage, cache counts included", () => {
+    const usageMetadata = {
+      promptTokenCount: 12779,
+      cachedContentTokenCount: 12204,
+      cacheTokensDetails: [{ modality: "TEXT", tokenCount: 12204, bogus: null }],
+      serviceTier: "standard",
+      invalid: "drop",
+    };
+    expect(
+      captureUsage({ family: "gemini", stage: "nonstream", observation: { usageMetadata } }),
+    ).toEqual({
+      promptTokenCount: 12779,
+      cachedContentTokenCount: 12204,
+      cacheTokensDetails: [{ modality: "TEXT", tokenCount: 12204 }],
+      serviceTier: "standard",
+    });
+    const usage = {
+      inputTokens: 1741,
+      cacheWriteInputTokens: 279,
+      cacheDetails: [{ ttl: "5m", inputTokens: 279 }, "drop"],
+    };
+    expect(
+      captureUsage({ family: "bedrock-converse", stage: "nonstream", observation: { usage } }),
+    ).toEqual({
+      inputTokens: 1741,
+      cacheWriteInputTokens: 279,
+      cacheDetails: [{ ttl: "5m", inputTokens: 279 }],
+    });
+  });
   it("NDJSON content type keeps precedence over Anthropic provider", () => {
     const body =
       JSON.stringify({

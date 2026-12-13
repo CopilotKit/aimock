@@ -1,5 +1,21 @@
 # @copilotkit/aimock
 
+## [1.59.0] - 2026-12-12
+
+### Added
+
+- Scripted fixtures carry every provider's cached-token usage, served the way that provider reports it, so a test can prove prompt caching from the providers' published examples. Gemini and Vertex (`generateContent`, and the last `streamGenerateContent` chunk) serve the rest of `usageMetadata` as supplied: `cachedContentTokenCount`, `thoughtsTokenCount`, `toolUsePromptTokenCount`, the `promptTokensDetails` / `cacheTokensDetails` / `candidatesTokensDetails` / `toolUsePromptTokensDetails` lists, `serviceTier` and `trafficType`; a fixture with no cache count gets none, as Gemini omits it on a miss. Bedrock Converse (body and the stream's `metadata` event) accepts its own `inputTokens`, `outputTokens`, `totalTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens` and `cacheDetails` (served 1h before 5m, as Converse sorts it). Chat Completions serves DeepSeek's `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` and Together's top-level `cached_tokens`; the Gemini Interactions API `total_cached_tokens` and its other documented usage members; Cohere v2 a top-level `cached_tokens`
+- Fixture validation accepts those lists and strings (`cacheDetails[].ttl`, `*TokensDetails[].modality`) and rejects malformed ones
+
+### Fixed
+
+- Recording keeps Gemini's `usageMetadata` and Converse's `usage` (streamed or not), cache counts included; a recorded Gemini or Converse answer used to replay with zero usage
+- A computed Gemini `totalTokenCount` counts thoughts and tool-use prompt tokens, and a computed Converse `totalTokens` counts cache reads and writes, as the providers' totals do
+
+### Changed
+
+- `aimock-pytest` 0.7.37 defaults to `@copilotkit/aimock` 1.59.0
+
 ## [1.58.0] - 2026-12-12
 
 ### Added
