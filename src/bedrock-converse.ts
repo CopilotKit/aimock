@@ -584,12 +584,12 @@ function buildBedrockStreamToolCallEvents(
 
 // ─── Input conversion: Converse → ChatCompletionRequest ─────────────────────
 
-/** Validate only message fields consumed by the user-message converter. */
+/** Validate only message fields consumed by the user- and assistant-message converters. */
 function validateConverseMessages(req: ConverseRequest): string | undefined {
   for (const [i, message] of req.messages.entries()) {
     if (message === null) return `Invalid request: messages[${i}] must not be null`;
     // Unknown roles are intentionally skipped; assistant toolResult is inert.
-    if (message.role !== "user") continue;
+    if (message.role !== "user" && message.role !== "assistant") continue;
     if (!Array.isArray(message.content)) {
       return `Invalid request: messages[${i}].content must be an array`;
     }
@@ -597,8 +597,14 @@ function validateConverseMessages(req: ConverseRequest): string | undefined {
       if (block === null) {
         return `Invalid request: messages[${i}].content[${j}] must not be null`;
       }
-      if (block.toolResult && !Array.isArray(block.toolResult.content)) {
+      if (message.role !== "user" || !block.toolResult) continue;
+      if (!Array.isArray(block.toolResult.content)) {
         return `Invalid request: messages[${i}].content[${j}].toolResult.content must be an array`;
+      }
+      for (const [k, item] of block.toolResult.content.entries()) {
+        if (item === null) {
+          return `Invalid request: messages[${i}].content[${j}].toolResult.content[${k}] must not be null`;
+        }
       }
     }
   }
@@ -625,7 +631,10 @@ function validateConverseTools(req: ConverseRequest): string | undefined {
       return "Invalid request: toolConfig.tools must be an array";
     }
     for (const [i, tool] of req.toolConfig.tools.entries()) {
-      if (tool?.toolSpec === null) {
+      if (tool === null) {
+        return `Invalid request: toolConfig.tools[${i}] must not be null`;
+      }
+      if (tool?.toolSpec === null || tool?.toolSpec === undefined) {
         return `Invalid request: toolConfig.tools[${i}].toolSpec must not be null`;
       }
     }
