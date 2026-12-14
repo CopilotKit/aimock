@@ -564,8 +564,7 @@ function buildCohereToolCallStreamEvents(
     });
 
     // tool-call-delta — chunked arguments
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "tool-call-delta",
         index: idx,
@@ -682,13 +681,13 @@ function buildCohereContentWithToolCallsStreamEvents(
             },
           },
         });
-        for (let i = 0; i < argsJson.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
           events.push({
             type: "tool-call-delta",
             index: toolIdx,
             delta: {
               message: {
-                tool_calls: { function: { arguments: argsJson.slice(i, i + chunkSize) } },
+                tool_calls: { function: { arguments: slice } },
               },
             },
           });
@@ -794,8 +793,7 @@ function buildCohereContentWithToolCallsStreamEvents(
     });
 
     // tool-call-delta — chunked arguments
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "tool-call-delta",
         index: idx,

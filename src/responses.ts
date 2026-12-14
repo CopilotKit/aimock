@@ -1586,12 +1586,12 @@ function buildFunctionCallOutputEvents(
     item: functionCallItem(toolCall, fcId, callId, "", "in_progress"),
   });
 
-  for (let i = 0; i < args.length; i += chunkSize) {
+  for (const slice of surrogateSafeChunks(args, chunkSize)) {
     events.push({
       type: "response.function_call_arguments.delta",
       item_id: fcId,
       output_index: outputIndex,
-      delta: args.slice(i, i + chunkSize),
+      delta: slice,
     });
   }
 

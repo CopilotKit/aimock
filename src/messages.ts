@@ -822,8 +822,7 @@ function buildClaudeToolCallStreamEvents(
     });
 
     // content_block_delta — input_json_delta chunks
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "content_block_delta",
         index: blockIndex,
@@ -1117,8 +1116,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
           },
         });
 
-        for (let i = 0; i < argsJson.length; i += chunkSize) {
-          const slice = argsJson.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
           events.push({
             type: "content_block_delta",
             index: blockIndex,
@@ -1205,8 +1203,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
       },
     });
 
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "content_block_delta",
         index: blockIndex,
@@ -1499,11 +1496,11 @@ export function prepareClaudeMisbehavior(
       },
     ];
     const size = Math.max(1, context.chunkSize);
-    for (let offset = 0; offset < thought.length; offset += size) {
+    for (const slice of surrogateSafeChunks(thought, size)) {
       events.push({
         type: "content_block_delta",
         index: 0,
-        delta: { type: "thinking_delta", thinking: thought.slice(offset, offset + size) },
+        delta: { type: "thinking_delta", thinking: slice },
       });
     }
     events.push(

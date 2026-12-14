@@ -2568,10 +2568,13 @@ export function layoutToolCallChunks(
   } else {
     laid = ordered.map(([index, entry]) => chunk([head(index, entry, "")]));
     const size = Math.max(1, chunkSize);
-    const longest = Math.max(0, ...ordered.map(([, entry]) => entry.args.length));
-    for (let at = 0; at < longest; at += size) {
-      for (const [index, entry] of ordered) {
-        const slice = entry.args.slice(at, at + size);
+    const sliced = ordered.map(
+      ([index, entry]) => [index, surrogateSafeChunks(entry.args, size)] as const,
+    );
+    const longest = Math.max(0, ...sliced.map(([, slices]) => slices.length));
+    for (let at = 0; at < longest; at++) {
+      for (const [index, slices] of sliced) {
+        const slice = slices[at];
         if (slice) laid.push(chunk([{ index, function: { arguments: slice } }]));
       }
     }
@@ -2662,8 +2665,7 @@ export function buildToolCallChunks(
 
     // Argument streaming chunks
     const args = tc.arguments;
-    for (let i = 0; i < args.length; i += chunkSize) {
-      const slice = args.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(args, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
@@ -2895,8 +2897,7 @@ export function buildContentWithToolCallsChunks(
 
         // Argument streaming chunks
         const args = block.arguments;
-        for (let i = 0; i < args.length; i += chunkSize) {
-          const slice = args.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(args, chunkSize)) {
           chunks.push({
             id,
             object: "chat.completion.chunk",
@@ -3036,8 +3037,7 @@ export function buildContentWithToolCallsChunks(
 
     // Argument streaming chunks
     const args = tc.arguments;
-    for (let i = 0; i < args.length; i += chunkSize) {
-      const slice = args.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(args, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
