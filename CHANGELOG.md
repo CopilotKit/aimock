@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-### Fixed
+### Tests
 
-- Bedrock Invoke drift test accepts the `usage.service_tier` string that live Bedrock now returns
+- Bedrock Invoke drift test accepts `usage.service_tier` (a non-empty string or `null`), and its contract errors name the offending field and its JSON type; test-only, no runtime change (#748)
 
 ## [1.59.0] - 2026-12-13
 

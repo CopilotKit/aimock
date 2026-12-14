@@ -40,9 +40,15 @@ type JsonObject = { [key: string]: unknown };
 function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function object(value: unknown): JsonObject {
+// Contract errors name the offending field and the JSON type it had, never
+// the response value itself, so a drift log says what changed without
+// copying response content.
+function jsonType(value: unknown): string {
+  return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+}
+function object(value: unknown, label = "value"): JsonObject {
   if (!isJsonObject(value)) {
-    throw new Error("Expected JSON object");
+    throw new Error(`Expected JSON object: ${label}, got ${jsonType(value)}`);
   }
   return value;
 }
@@ -465,14 +471,21 @@ type Comparison = "TARGET_COMPARED" | "NOT_TRIGGERED";
 function requireContract(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Invalid Invoke contract: ${message}`);
 }
-function string(value: unknown, nonempty = false): string {
-  requireContract(typeof value === "string" && (!nonempty || value.length > 0), "string");
+function string(value: unknown, nonempty = false, label = "value"): string {
+  requireContract(
+    typeof value === "string" && (!nonempty || value.length > 0),
+    `${label}: expected ${nonempty ? "non-empty " : ""}string, got ${
+      typeof value === "string" ? "empty string" : jsonType(value)
+    }`,
+  );
   return value;
 }
-function integer(value: unknown): number {
+function integer(value: unknown, label = "value"): number {
   requireContract(
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-    "integer",
+    `${label}: expected non-negative integer, got ${
+      typeof value === "number" ? "other number" : jsonType(value)
+    }`,
   );
   return value;
 }
@@ -481,26 +494,32 @@ function array(value: unknown): unknown[] {
   return value;
 }
 function usage(value: unknown, initial: boolean) {
-  const data = object(value);
-  integer(data.output_tokens);
-  if (initial) integer(data.input_tokens);
+  const data = object(value, "usage");
+  integer(data.output_tokens, "usage.output_tokens");
+  if (initial) integer(data.input_tokens, "usage.input_tokens");
   for (const [key, count] of Object.entries(data)) {
     if (key === "output_tokens_details") {
-      const details = object(count);
-      requireContract(Object.keys(details).length === 1, "output token details");
-      integer(details.thinking_tokens);
+      const details = object(count, "usage.output_tokens_details");
+      requireContract(
+        Object.keys(details).length === 1,
+        `usage.output_tokens_details: expected only thinking_tokens, got fields ${JSON.stringify(
+          Object.keys(details),
+        )}`,
+      );
+      integer(details.thinking_tokens, "usage.output_tokens_details.thinking_tokens");
     } else if (key === "cache_creation") {
-      const cache = object(count);
+      const cache = object(count, "usage.cache_creation");
       for (const [field, tokens] of Object.entries(cache)) {
         requireContract(
           ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].includes(field),
-          "cache usage field",
+          `cache usage field ${JSON.stringify(field)} is unexpected (${jsonType(tokens)})`,
         );
-        integer(tokens);
+        integer(tokens, `usage.cache_creation.${field}`);
       }
     } else if (key === "service_tier") {
-      // Anthropic service tier label ("standard" on native Bedrock Invoke).
-      requireContract(typeof count === "string" && count.length > 0, "service tier");
+      // Anthropic service tier label. The SDK Usage type allows null, so
+      // null is accepted; any other value must be a non-empty string.
+      if (count !== null) string(count, true, "usage.service_tier");
     } else {
       requireContract(
         [
@@ -509,9 +528,9 @@ function usage(value: unknown, initial: boolean) {
           "cache_creation_input_tokens",
           "cache_read_input_tokens",
         ].includes(key),
-        "usage field",
+        `usage field ${JSON.stringify(key)} is unexpected (${jsonType(count)})`,
       );
-      integer(count);
+      integer(count, `usage.${key}`);
     }
   }
 }
@@ -585,7 +604,10 @@ function block(value: unknown, opening: boolean): InvokeBlock {
         : data.type === "thinking"
           ? ["thinking", "signature"]
           : ["id", "name", "input"];
-    requireContract(!(field in data) || allowed.includes(field), "contradictory block field");
+    requireContract(
+      !(field in data) || allowed.includes(field),
+      `contradictory block field ${JSON.stringify(field)}`,
+    );
   }
   return result;
 }
@@ -603,14 +625,18 @@ function messageHeader(data: JsonObject, opening: boolean) {
   }
 }
 function converseFields(data: JsonObject, allowed: string[]) {
+  const unexpected = Object.keys(data).filter((key) => !allowed.includes(key));
   requireContract(
-    Object.keys(data).every((key) => allowed.includes(key)),
-    "Converse field",
+    unexpected.length === 0,
+    `Converse field ${JSON.stringify(unexpected)} is unexpected`,
   );
 }
 function converseUnion(value: unknown): [string, unknown] {
   const entries = Object.entries(object(value));
-  requireContract(entries.length === 1, "Converse union");
+  requireContract(
+    entries.length === 1,
+    `Converse union: expected one member, got ${JSON.stringify(entries.map(([key]) => key))}`,
+  );
   return entries[0];
 }
 function converseUsage(value: unknown, metrics: unknown) {
@@ -622,13 +648,13 @@ function converseUsage(value: unknown, metrics: unknown) {
     "cacheReadInputTokens",
     "cacheWriteInputTokens",
   ]);
-  integer(data.inputTokens);
-  integer(data.outputTokens);
-  integer(data.totalTokens);
-  Object.values(data).forEach(integer);
+  integer(data.inputTokens, "usage.inputTokens");
+  integer(data.outputTokens, "usage.outputTokens");
+  integer(data.totalTokens, "usage.totalTokens");
+  for (const [key, tokens] of Object.entries(data)) integer(tokens, `usage.${key}`);
   const timing = object(metrics);
   converseFields(timing, ["latencyMs"]);
-  integer(timing.latencyMs);
+  integer(timing.latencyMs, "metrics.latencyMs");
 }
 function converseTerminal(value: unknown): string {
   const stop = string(value, true);
@@ -906,7 +932,10 @@ function classify(cell: Cell, observation: Observation, source: "local" | "nativ
                 : delta.type === "input_json_delta"
                   ? "partial_json"
                   : undefined;
-        requireContract(field && Object.keys(delta).length === 2, "unknown or contradictory delta");
+        requireContract(
+          field && Object.keys(delta).length === 2,
+          `unknown or contradictory delta with fields ${JSON.stringify(Object.keys(delta))}`,
+        );
         const text = string(delta[field]);
         if (delta.type === "text_delta") {
           requireContract(active.type === "text", "text delta block");
@@ -955,7 +984,7 @@ function classify(cell: Cell, observation: Observation, source: "local" | "nativ
             "invocationLatency",
             "firstByteLatency",
           ])
-            integer(data[field]);
+            integer(data[field], `amazon-bedrock-invocationMetrics.${field}`);
         }
         phase = "done";
       } else throw new Error("Invalid Invoke contract: unknown event");
@@ -1337,6 +1366,24 @@ function inspectCapturedInvoke(index: number, mutate?: (data: Observation) => vo
   );
   return observation;
 }
+// A local live Bedrock Invoke call (Dec 2026) returned usage.service_tier
+// "standard". Drift run 49225447180 failed with an unnamed "usage field"
+// error, so its log does not say which key drifted.
+// The Anthropic SDK Usage type declares service_tier as
+// "standard" | "priority" | "batch" | null; the reader accepts any non-empty
+// string or null so a new tier label is not reported as drift.
+function withUsage(patch: JsonObject, event: "message" | "message_delta" = "message") {
+  return (observation: Observation) => {
+    const d = observation.decoded;
+    if (d.wire !== "invoke") throw new Error("Expected Invoke");
+    const usage = !d.stream
+      ? object(d.body.usage)
+      : event === "message"
+        ? object(object(d.events[0].message).usage)
+        : object(d.events.find((e) => e.type === "message_delta")?.usage);
+    Object.assign(usage, patch);
+  };
+}
 for (const index of [0, 1, 2, 3]) {
   it(`Invoke reader genuine control ${index}`, () => {
     const capture = invokeCaptures[index];
@@ -1363,27 +1410,51 @@ for (const index of [0, 1, 2, 3]) {
       }),
     ).toThrow();
   });
-  // Native Bedrock Invoke began reporting usage.service_tier ("standard") in
-  // Dec 2026 (drift run 49225447180). It is the Anthropic service tier label.
-  const withServiceTier = (tier: unknown) => (observation: Observation) => {
-    const d = observation.decoded;
-    if (d.wire !== "invoke") throw new Error("Expected Invoke");
-    const usage = d.stream ? object(object(d.events[0].message).usage) : object(d.body.usage);
-    usage.service_tier = tier;
-  };
-  it(`Invoke reader accepts native usage service_tier ${index}`, () => {
+  it(`Invoke reader accepts synthetic usage service_tier ${index}`, () => {
     const capture = invokeCaptures[index];
     expect(
       classify(
         { wire: "invoke", fault: capture.fault, stream: capture.stream },
-        inspectCapturedInvoke(index, withServiceTier("standard")),
+        inspectCapturedInvoke(index, withUsage({ service_tier: "standard" })),
         "native",
       ),
     ).toBe(capture.fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED");
   });
+  it(`Invoke reader accepts null usage service_tier ${index}`, () => {
+    const capture = invokeCaptures[index];
+    expect(
+      classify(
+        { wire: "invoke", fault: capture.fault, stream: capture.stream },
+        inspectCapturedInvoke(index, withUsage({ service_tier: null })),
+        "native",
+      ),
+    ).toBe(capture.fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED");
+  });
+  if (invokeCaptures[index].stream) {
+    it(`Invoke reader accepts message_delta usage service_tier ${index}`, () => {
+      const capture = invokeCaptures[index];
+      expect(
+        classify(
+          { wire: "invoke", fault: capture.fault, stream: capture.stream },
+          inspectCapturedInvoke(index, withUsage({ service_tier: "standard" }, "message_delta")),
+          "native",
+        ),
+      ).toBe(capture.fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED");
+    });
+  }
   it(`Invoke reader synthetic numeric service_tier ${index}`, () => {
-    expect(() => inspectCapturedInvoke(index, withServiceTier(1))).toThrow(
-      "Invalid Invoke contract: service tier",
+    expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: 1 }))).toThrow(
+      "Invalid Invoke contract: usage.service_tier: expected non-empty string, got number",
+    );
+  });
+  it(`Invoke reader synthetic empty service_tier ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: "" }))).toThrow(
+      "Invalid Invoke contract: usage.service_tier: expected non-empty string, got empty string",
+    );
+  });
+  it(`Invoke reader names unexpected usage field ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ foo: 1 }))).toThrow(
+      'Invalid Invoke contract: usage field "foo" is unexpected (number)',
     );
   });
   it(`Invoke reader synthetic unknown terminal ${index}`, () => {
