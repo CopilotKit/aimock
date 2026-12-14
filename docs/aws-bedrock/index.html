@@ -385,6 +385,17 @@
           <code>toolConfig</code> field. aimock translates all of these to the unified internal
           format for fixture matching.
         </p>
+
+        <p>
+          Malformed Converse requests return 400 with the body
+          <code>{"error": {"message": "...", "type": "invalid_request_error"}}</code>. This includes
+          an assistant message whose <code>content</code> is not an array or has a null block, a
+          null item in a <code>toolResult.content</code> array, and a null
+          <code>toolConfig.tools</code> entry. Each tool entry must set <code>toolSpec</code>,
+          <code>cachePoint</code> or <code>systemTool</code>; a <code>toolSpec</code> of
+          <code>null</code> also returns 400. Only <code>toolSpec</code> entries are used for
+          fixture matching.
+        </p>
       </main>
       <aside class="page-toc" id="page-toc"></aside>
     </div>
