@@ -136,15 +136,10 @@ interface InteractionsRequest {
   [key: string]: unknown;
 }
 
-// Reject a non-empty value that is not an array, and any content block that is
-// not an object. Falsy values and anything with `length` 0 (`""`, `[]`,
-// `{ length: 0 }`) bypass the converter's filters, so they stay accepted.
+// Reject a value that is not an array, and any content block that is not an
+// object. Callers skip the values their converter path accepts unchecked.
 function validateInteractionsBlocks(blocks: unknown, path: string): string | null {
-  if (!Array.isArray(blocks)) {
-    return !blocks || (blocks as { length?: unknown }).length === 0
-      ? null
-      : `${path} must be an array`;
-  }
+  if (!Array.isArray(blocks)) return `${path} must be an array`;
   const badIndex = blocks.findIndex((block) => !isJsonObject(block));
   return badIndex === -1 ? null : `${path}[${badIndex}] must be an object`;
 }
@@ -158,11 +153,12 @@ function validateInteractionsInput(input: unknown): string | null {
   if (isJsonObject(first) && "role" in first) {
     for (const [index, turn] of input.entries()) {
       if (!isJsonObject(turn)) return `input[${index}] must be an object`;
+      const blocks = turn.content ?? turn.parts;
+      // Falsy values and anything with `length` 0 (`""`, `[]`, `{ length: 0 }`)
+      // bypass pushTurnMessages' filters, so they stay accepted.
+      if (!blocks || (blocks as { length?: unknown }).length === 0) continue;
       const field = turn.content != null ? "content" : "parts";
-      const error = validateInteractionsBlocks(
-        turn.content ?? turn.parts,
-        `input[${index}].${field}`,
-      );
+      const error = validateInteractionsBlocks(blocks, `input[${index}].${field}`);
       if (error) return error;
     }
   } else if (isJsonObject(first) && typeof first.type === "string" && STEP_TYPES.has(first.type)) {
@@ -170,6 +166,9 @@ function validateInteractionsInput(input: unknown): string | null {
       if (!isJsonObject(step)) return `input[${index}] must be an object`;
       // Only these two Step types read `content`; result steps read `result`.
       if (step.type !== "user_input" && step.type !== "model_output") continue;
+      // The converter reads `content ?? []`, so only null and undefined are safe
+      // to omit; `""`, `0`, `false` or `{ length: 0 }` would reach `.filter`.
+      if (step.content == null) continue;
       const error = validateInteractionsBlocks(step.content, `input[${index}].content`);
       if (error) return error;
     }

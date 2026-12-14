@@ -1975,6 +1975,28 @@ describe("Gemini Interactions — request validation", () => {
       [{ type: "user_input", content: [null] }],
       "input[0].content[0] must be an object",
     ],
+    // The Step converter reads `content ?? []`, so empty or falsy non-null
+    // content still reaches `.filter` and must be rejected too.
+    [
+      "empty string Step content",
+      [{ type: "user_input", content: "" }],
+      "input[0].content must be an array",
+    ],
+    [
+      "zero Step content",
+      [{ type: "model_output", content: 0 }],
+      "input[0].content must be an array",
+    ],
+    [
+      "false Step content",
+      [{ type: "user_input", content: false }],
+      "input[0].content must be an array",
+    ],
+    [
+      "length-0 object Step content",
+      [{ type: "user_input", content: { length: 0 } }],
+      "input[0].content must be an array",
+    ],
   ];
 
   for (const stream of [false, true]) {
@@ -1998,6 +2020,18 @@ describe("Gemini Interactions — request validation", () => {
       const res = await post(`${instance.url}/v1beta/interactions`, {
         input: [{ role: "user", content }],
       });
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it("still accepts omitted and null Step content", async () => {
+    instance = await createServer([{ match: {}, response: { content: "Hi" } }]);
+    for (const input of [
+      [{ type: "user_input" }],
+      [{ type: "user_input", content: null }],
+      [{ type: "model_output", content: null }],
+    ]) {
+      const res = await post(`${instance.url}/v1beta/interactions`, { input });
       expect(res.status).toBe(200);
     }
   });
