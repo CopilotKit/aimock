@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Gemini Interactions returns 400, not 500, for malformed Turn, Step and content input (#750)
+
 ### Tests
 
 - Bedrock Invoke drift test accepts every usage field the Anthropic SDK `Usage` type declares (`service_tier`, `inference_geo`, `server_tool_use`, and nullable cache fields); Invoke and Converse contract errors name the API and the field, and usage errors give the received type; test-only, no runtime change (#748)
