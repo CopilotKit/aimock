@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Bedrock Invoke drift test accepts the `usage.service_tier` string that live Bedrock now returns
+
 ## [1.59.0] - 2026-12-13
 
 ### Changed

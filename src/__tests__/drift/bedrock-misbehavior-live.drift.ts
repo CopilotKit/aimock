@@ -498,6 +498,9 @@ function usage(value: unknown, initial: boolean) {
         );
         integer(tokens);
       }
+    } else if (key === "service_tier") {
+      // Anthropic service tier label ("standard" on native Bedrock Invoke).
+      requireContract(typeof count === "string" && count.length > 0, "service tier");
     } else {
       requireContract(
         [
@@ -1359,6 +1362,29 @@ for (const index of [0, 1, 2, 3]) {
         usage.input_tokens = "692";
       }),
     ).toThrow();
+  });
+  // Native Bedrock Invoke began reporting usage.service_tier ("standard") in
+  // Dec 2026 (drift run 49225447180). It is the Anthropic service tier label.
+  const withServiceTier = (tier: unknown) => (observation: Observation) => {
+    const d = observation.decoded;
+    if (d.wire !== "invoke") throw new Error("Expected Invoke");
+    const usage = d.stream ? object(object(d.events[0].message).usage) : object(d.body.usage);
+    usage.service_tier = tier;
+  };
+  it(`Invoke reader accepts native usage service_tier ${index}`, () => {
+    const capture = invokeCaptures[index];
+    expect(
+      classify(
+        { wire: "invoke", fault: capture.fault, stream: capture.stream },
+        inspectCapturedInvoke(index, withServiceTier("standard")),
+        "native",
+      ),
+    ).toBe(capture.fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED");
+  });
+  it(`Invoke reader synthetic numeric service_tier ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withServiceTier(1))).toThrow(
+      "Invalid Invoke contract: service tier",
+    );
   });
   it(`Invoke reader synthetic unknown terminal ${index}`, () => {
     expect(() =>
