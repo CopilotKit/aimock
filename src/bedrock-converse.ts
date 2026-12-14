@@ -89,18 +89,12 @@ interface ConverseToolSpec {
   inputSchema?: object;
 }
 
-interface ConverseTool {
-  toolSpec?: ConverseToolSpec;
-  cachePoint?: unknown;
-  systemTool?: unknown;
-}
-
 interface ConverseRequest {
   messages: ConverseMessage[];
   system?: { text: string }[];
   inferenceConfig?: { maxTokens?: number; temperature?: number };
-  // A Converse `Tool` is a union: toolSpec, cachePoint or systemTool.
-  toolConfig?: { tools: ConverseTool[] };
+  // A Converse `Tool` is a union: toolSpec, cachePoint or systemTool (see validateConverseTools).
+  toolConfig?: { tools: { toolSpec: ConverseToolSpec }[] };
   outputConfig?: unknown;
 }
 
@@ -637,7 +631,12 @@ function validateConverseTools(req: ConverseRequest): string | undefined {
     if (!Array.isArray(req.toolConfig.tools)) {
       return "Invalid request: toolConfig.tools must be an array";
     }
-    for (const [i, tool] of req.toolConfig.tools.entries()) {
+    for (const [i, entry] of req.toolConfig.tools.entries()) {
+      const tool = entry as {
+        toolSpec?: unknown;
+        cachePoint?: unknown;
+        systemTool?: unknown;
+      } | null;
       if (tool === null) {
         return `Invalid request: toolConfig.tools[${i}] must not be null`;
       }
@@ -747,7 +746,8 @@ export function converseToCompletionRequest(
   // Convert tools
   let tools: ToolDefinition[] | undefined;
   if (req.toolConfig?.tools && req.toolConfig.tools.length > 0) {
-    tools = req.toolConfig.tools.flatMap((t) =>
+    // cachePoint and systemTool entries carry no function to convert.
+    tools = req.toolConfig.tools.flatMap((t: { toolSpec?: ConverseToolSpec }) =>
       t.toolSpec
         ? [
             {

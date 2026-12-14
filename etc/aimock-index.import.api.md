@@ -1803,22 +1803,14 @@ interface ConverseRequest {
     }[];
     // (undocumented)
     toolConfig?: {
-        tools: ConverseTool[];
+        tools: {
+            toolSpec: ConverseToolSpec;
+        }[];
     };
 }
 
 // @public (undocumented)
 export function converseToCompletionRequest(req: ConverseRequest, modelId: string, logger?: Logger): ChatCompletionRequest;
-
-// @public (undocumented)
-interface ConverseTool {
-    // (undocumented)
-    cachePoint?: unknown;
-    // (undocumented)
-    systemTool?: unknown;
-    // (undocumented)
-    toolSpec?: ConverseToolSpec;
-}
 
 // @public (undocumented)
 interface ConverseToolSpec {
