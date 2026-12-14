@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Bedrock Converse: 400, not 500, for malformed messages and tools; cachePoint tools work (#747)
+
 ## [1.59.0] - 2026-12-13
 
 ### Changed
