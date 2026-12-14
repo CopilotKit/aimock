@@ -532,11 +532,34 @@ function usage(value: unknown, initial: boolean, path: string) {
     "output_tokens_details",
     "cache_creation",
     "service_tier",
+    "inference_geo",
+    "server_tool_use",
   ]);
   invoke.integer(data.output_tokens, `${path}.output_tokens`);
   if (initial) invoke.integer(data.input_tokens, `${path}.input_tokens`);
   for (const [key, count] of Object.entries(data)) {
-    if (key === "output_tokens_details") {
+    // The SDK Usage type declares these fields nullable.
+    if (
+      count === null &&
+      [
+        "cache_creation",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+        "inference_geo",
+        "server_tool_use",
+      ].includes(key)
+    )
+      continue;
+    if (key === "inference_geo") invoke.string(count, `${path}.inference_geo`);
+    else if (key === "server_tool_use") {
+      const tools = invoke.object(count, `${path}.server_tool_use`);
+      invoke.fields(tools, `${path}.server_tool_use`, [
+        "web_fetch_requests",
+        "web_search_requests",
+      ]);
+      for (const field of ["web_fetch_requests", "web_search_requests"])
+        invoke.integer(tools[field], `${path}.server_tool_use.${field}`);
+    } else if (key === "output_tokens_details") {
       const details = invoke.object(count, `${path}.output_tokens_details`);
       invoke.fields(details, `${path}.output_tokens_details`, ["thinking_tokens"]);
       invoke.integer(details.thinking_tokens, `${path}.output_tokens_details.thinking_tokens`);
@@ -1563,6 +1586,40 @@ for (const index of [0, 1, 2, 3]) {
     it(`Invoke reader synthetic ${type} service_tier ${index}`, () => {
       expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: value }))).toThrow(
         `Invalid Invoke contract: ${usagePath}.service_tier: expected non-empty string, got ${type}`,
+      );
+    });
+  }
+  // Every field the Anthropic SDK Usage type declares, with its declared type.
+  for (const [name, patch] of [
+    ["inference_geo", { inference_geo: "us" }],
+    ["null inference_geo", { inference_geo: null }],
+    ["server_tool_use", { server_tool_use: { web_fetch_requests: 0, web_search_requests: 1 } }],
+    ["null server_tool_use", { server_tool_use: null }],
+    ["null cache_creation", { cache_creation: null }],
+    ["null cache_creation_input_tokens", { cache_creation_input_tokens: null }],
+    ["null cache_read_input_tokens", { cache_read_input_tokens: null }],
+  ] as const) {
+    it(`Invoke reader accepts usage ${name} ${index}`, () => {
+      expect(inspectCapturedInvoke(index, withUsage(patch))).toBe(genuine);
+    });
+  }
+  for (const [name, patch, message] of [
+    ["inference_geo", { inference_geo: 1 }, "inference_geo: expected string, got number"],
+    ["server_tool_use", { server_tool_use: "1" }, "server_tool_use: expected object, got string"],
+    [
+      "server_tool_use count",
+      { server_tool_use: { web_fetch_requests: 0, web_search_requests: "1" } },
+      "server_tool_use.web_search_requests: expected non-negative integer, got string",
+    ],
+    [
+      "server_tool_use field",
+      { server_tool_use: { web_fetch_requests: 0, web_search_requests: 1, extra: 1 } },
+      'server_tool_use field "extra" is unexpected (number)',
+    ],
+  ] as const) {
+    it(`Invoke reader names bad usage ${name} ${index}`, () => {
+      expect(() => inspectCapturedInvoke(index, withUsage(patch))).toThrow(
+        `Invalid Invoke contract: ${usagePath}.${message}`,
       );
     });
   }

@@ -4,7 +4,7 @@
 
 ### Tests
 
-- Bedrock Invoke drift test accepts `usage.service_tier` (a non-empty string or `null`), and every field error from the Bedrock Invoke and Converse drift contracts names its API and field path, with the received type for type errors; test-only, no runtime change (#748)
+- Bedrock Invoke drift test accepts every usage field the Anthropic SDK `Usage` type declares (`service_tier`, `inference_geo`, `server_tool_use`, and nullable cache fields); Invoke and Converse contract errors name the API and the field, and usage errors give the received type; test-only, no runtime change (#748)
 
 ## [1.59.0] - 2026-12-13
 
