@@ -158,6 +158,13 @@
 }</code></pre>
         </div>
 
+        <p>
+          Malformed Turn, Step and content entries return 400 <code>INVALID_ARGUMENT</code>: a Turn
+          or Step entry that is not an object, a <code>content</code> or <code>parts</code> value
+          that is not an array, or a content block that is not an object. Null or omitted
+          <code>content</code> is still accepted, as is an empty array.
+        </p>
+
         <h3>Stateful Chaining</h3>
         <p>
           The <code>previous_interaction_id</code> field links turns together on the server side.
