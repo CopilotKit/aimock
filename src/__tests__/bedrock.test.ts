@@ -1962,6 +1962,11 @@ describe("Bedrock Converse request validation", () => {
     [
       "a toolConfig.tools entry without toolSpec",
       { messages: [user], toolConfig: { tools: [{}] } },
+      "toolConfig.tools[0] must set toolSpec, cachePoint or systemTool",
+    ],
+    [
+      "a null toolSpec",
+      { messages: [user], toolConfig: { tools: [{ toolSpec: null }] } },
       "toolConfig.tools[0].toolSpec must not be null",
     ],
   ];
@@ -1977,8 +1982,30 @@ describe("Bedrock Converse request validation", () => {
           body,
         );
         expect(res.status).toBe(400);
-        expect(JSON.parse(res.body).message ?? res.body).toContain(message);
+        expect(JSON.parse(res.body).error.message).toBe(`Invalid request: ${message}`);
       });
     }
+
+    // A Converse Tool is a union of toolSpec, cachePoint and systemTool: the last two are valid
+    // and must not be refused, nor crash the toolSpec conversion.
+    it(`/${path} accepts cachePoint and systemTool entries in toolConfig.tools`, async () => {
+      instance = await createServer([
+        { match: { userMessage: "hello" }, response: { content: "Hi" } },
+      ]);
+      const res = await post(
+        `${instance.url}/model/anthropic.claude-3-5-sonnet-20241022-v2:0/${path}`,
+        {
+          messages: [user],
+          toolConfig: {
+            tools: [
+              { toolSpec: { name: "get_weather", inputSchema: { json: { type: "object" } } } },
+              { cachePoint: { type: "default" } },
+              { systemTool: { name: "nova_grounding" } },
+            ],
+          },
+        },
+      );
+      expect(res.status).toBe(200);
+    });
   }
 });

@@ -89,11 +89,18 @@ interface ConverseToolSpec {
   inputSchema?: object;
 }
 
+interface ConverseTool {
+  toolSpec?: ConverseToolSpec;
+  cachePoint?: unknown;
+  systemTool?: unknown;
+}
+
 interface ConverseRequest {
   messages: ConverseMessage[];
   system?: { text: string }[];
   inferenceConfig?: { maxTokens?: number; temperature?: number };
-  toolConfig?: { tools: { toolSpec: ConverseToolSpec }[] };
+  // A Converse `Tool` is a union: toolSpec, cachePoint or systemTool.
+  toolConfig?: { tools: ConverseTool[] };
   outputConfig?: unknown;
 }
 
@@ -634,8 +641,12 @@ function validateConverseTools(req: ConverseRequest): string | undefined {
       if (tool === null) {
         return `Invalid request: toolConfig.tools[${i}] must not be null`;
       }
-      if (tool?.toolSpec === null || tool?.toolSpec === undefined) {
+      if (tool.toolSpec === null) {
         return `Invalid request: toolConfig.tools[${i}].toolSpec must not be null`;
+      }
+      // cachePoint and systemTool entries are valid Bedrock tools; the converter skips them.
+      if (!tool.toolSpec && !tool.cachePoint && !tool.systemTool) {
+        return `Invalid request: toolConfig.tools[${i}] must set toolSpec, cachePoint or systemTool`;
       }
     }
   }
@@ -736,16 +747,23 @@ export function converseToCompletionRequest(
   // Convert tools
   let tools: ToolDefinition[] | undefined;
   if (req.toolConfig?.tools && req.toolConfig.tools.length > 0) {
-    tools = req.toolConfig.tools.map((t) => ({
-      type: "function" as const,
-      function: {
-        name: t.toolSpec.name,
-        description: t.toolSpec.description,
-        parameters: (t.toolSpec.inputSchema && "json" in t.toolSpec.inputSchema
-          ? (t.toolSpec.inputSchema as Record<string, unknown>).json
-          : t.toolSpec.inputSchema) as object | undefined,
-      },
-    }));
+    tools = req.toolConfig.tools.flatMap((t) =>
+      t.toolSpec
+        ? [
+            {
+              type: "function" as const,
+              function: {
+                name: t.toolSpec.name,
+                description: t.toolSpec.description,
+                parameters: (t.toolSpec.inputSchema && "json" in t.toolSpec.inputSchema
+                  ? (t.toolSpec.inputSchema as Record<string, unknown>).json
+                  : t.toolSpec.inputSchema) as object | undefined,
+              },
+            },
+          ]
+        : [],
+    );
+    if (tools.length === 0) tools = undefined;
   }
 
   return {
