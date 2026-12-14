@@ -40,14 +40,70 @@ type JsonObject = { [key: string]: unknown };
 function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function object(value: unknown): JsonObject {
-  if (!isJsonObject(value)) {
-    throw new Error("Expected JSON object");
-  }
-  return value;
+// Contract errors name the API, the field path and a coarse type: the JSON
+// type, "missing" when absent, or why a number is out of range. They never
+// include a field value, and wire key names are cut to 64 characters, so each
+// error stays one short line that says which field drifted.
+function jsonType(value: unknown): string {
+  if (value === undefined) return "missing";
+  return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 }
-function readJson(bytes: Uint8Array): JsonObject {
-  return object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+function wireKey(key: string): string {
+  return JSON.stringify(key.length > 64 ? `${key.slice(0, 64)}…` : key);
+}
+function wireKeys(keys: string[]): string {
+  return `[${keys.map(wireKey).join(",")}]`;
+}
+class Contract {
+  constructor(private readonly api: "Invoke" | "Converse") {}
+  require(condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(`Invalid ${this.api} contract: ${message}`);
+  }
+  object(value: unknown, path: string): JsonObject {
+    this.require(isJsonObject(value), `${path}: expected object, got ${jsonType(value)}`);
+    return value;
+  }
+  array(value: unknown, path: string): unknown[] {
+    this.require(Array.isArray(value), `${path}: expected array, got ${jsonType(value)}`);
+    return value;
+  }
+  string(value: unknown, path: string, nonempty = false): string {
+    this.require(
+      typeof value === "string" && (!nonempty || value.length > 0),
+      `${path}: expected ${nonempty ? "non-empty " : ""}string, got ${
+        typeof value === "string" ? "empty string" : jsonType(value)
+      }`,
+    );
+    return value;
+  }
+  integer(value: unknown, path: string): number {
+    const got =
+      typeof value !== "number"
+        ? jsonType(value)
+        : value < 0
+          ? "negative number"
+          : Number.isFinite(value) && !Number.isInteger(value)
+            ? "fractional number"
+            : "unsafe number";
+    this.require(
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+      `${path}: expected non-negative integer, got ${got}`,
+    );
+    return value;
+  }
+  // Rejects the first key outside the allow-list, naming it and its type.
+  fields(data: JsonObject, path: string, allowed: string[]) {
+    const key = Object.keys(data).find((field) => !allowed.includes(field));
+    this.require(
+      key === undefined,
+      `${path} field ${wireKey(key ?? "")} is unexpected (${jsonType(data[key ?? ""])})`,
+    );
+  }
+}
+const invoke: Contract = new Contract("Invoke");
+const converse: Contract = new Contract("Converse");
+function readJson(bytes: Uint8Array, path: string): JsonObject {
+  return invoke.object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), path);
 }
 const modelId = "anthropic.claude-3-5-sonnet-20241022-v2:0";
 const schema = {
@@ -217,7 +273,7 @@ function invokeEvent(event: ResponseStream): JsonObject {
   if (!event.chunk?.bytes || Object.keys(event).length !== 1) {
     throw new Error("Invoke exception or unknown SDK event: " + JSON.stringify(event));
   }
-  return readJson(event.chunk.bytes);
+  return readJson(event.chunk.bytes, "event");
 }
 function converseEvent(event: ConverseStreamOutput): ConverseStreamOutput {
   const keys = Object.keys(event);
@@ -374,7 +430,7 @@ async function runAwsCell(
       const { body, ...envelope } = result;
       sdkResponse = envelope;
       if (!body) throw new Error("Missing Invoke body");
-      decoded = { wire: "invoke", stream: false, body: readJson(body) };
+      decoded = { wire: "invoke", stream: false, body: readJson(body, "message") };
     } else if (cell.wire === "invoke") {
       const result = await client.send(
         new InvokeModelWithResponseStreamCommand(invokeInput),
@@ -462,59 +518,70 @@ async function runAwsCell(
 }
 
 type Comparison = "TARGET_COMPARED" | "NOT_TRIGGERED";
-function requireContract(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(`Invalid Invoke contract: ${message}`);
-}
-function string(value: unknown, nonempty = false): string {
-  requireContract(typeof value === "string" && (!nonempty || value.length > 0), "string");
-  return value;
-}
-function integer(value: unknown): number {
-  requireContract(
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-    "integer",
-  );
-  return value;
-}
-function array(value: unknown): unknown[] {
-  requireContract(Array.isArray(value), "array");
-  return value;
-}
-function usage(value: unknown, initial: boolean) {
-  const data = object(value);
-  integer(data.output_tokens);
-  if (initial) integer(data.input_tokens);
+// Reads one Invoke usage object at `path`. message_delta usage is held to the
+// same rule as message usage: it may carry service_tier although the SDK's
+// MessageDeltaUsage type omits it, because no native stream capture shows
+// where Bedrock puts the field, and rejecting it there would guess.
+function usage(value: unknown, initial: boolean, path: string) {
+  const data = invoke.object(value, path);
+  invoke.fields(data, path, [
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens_details",
+    "cache_creation",
+    "service_tier",
+    "inference_geo",
+    "server_tool_use",
+  ]);
+  invoke.integer(data.output_tokens, `${path}.output_tokens`);
+  if (initial) invoke.integer(data.input_tokens, `${path}.input_tokens`);
   for (const [key, count] of Object.entries(data)) {
-    if (key === "output_tokens_details") {
-      const details = object(count);
-      requireContract(Object.keys(details).length === 1, "output token details");
-      integer(details.thinking_tokens);
+    // The SDK Usage type declares these fields nullable.
+    if (
+      count === null &&
+      [
+        "cache_creation",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+        "inference_geo",
+        "server_tool_use",
+      ].includes(key)
+    )
+      continue;
+    if (key === "inference_geo") invoke.string(count, `${path}.inference_geo`);
+    else if (key === "server_tool_use") {
+      const tools = invoke.object(count, `${path}.server_tool_use`);
+      invoke.fields(tools, `${path}.server_tool_use`, [
+        "web_fetch_requests",
+        "web_search_requests",
+      ]);
+      for (const field of ["web_fetch_requests", "web_search_requests"])
+        invoke.integer(tools[field], `${path}.server_tool_use.${field}`);
+    } else if (key === "output_tokens_details") {
+      const details = invoke.object(count, `${path}.output_tokens_details`);
+      invoke.fields(details, `${path}.output_tokens_details`, ["thinking_tokens"]);
+      invoke.integer(details.thinking_tokens, `${path}.output_tokens_details.thinking_tokens`);
     } else if (key === "cache_creation") {
-      const cache = object(count);
-      for (const [field, tokens] of Object.entries(cache)) {
-        requireContract(
-          ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].includes(field),
-          "cache usage field",
-        );
-        integer(tokens);
-      }
-    } else {
-      requireContract(
-        [
-          "input_tokens",
-          "output_tokens",
-          "cache_creation_input_tokens",
-          "cache_read_input_tokens",
-        ].includes(key),
-        "usage field",
-      );
-      integer(count);
-    }
+      const cache = invoke.object(count, `${path}.cache_creation`);
+      invoke.fields(cache, `${path}.cache_creation`, [
+        "ephemeral_5m_input_tokens",
+        "ephemeral_1h_input_tokens",
+      ]);
+      for (const [field, tokens] of Object.entries(cache))
+        invoke.integer(tokens, `${path}.cache_creation.${field}`);
+    } else if (key === "service_tier") {
+      // The Anthropic SDK Usage type declares service_tier as
+      // "standard" | "priority" | "batch" | null. Any non-empty string is
+      // accepted so a new tier label is not reported as drift.
+      if (count !== null) invoke.string(count, `${path}.service_tier`, true);
+    } else invoke.integer(count, `${path}.${key}`);
   }
 }
-function terminal(value: unknown): string {
-  const stop = string(value, true);
-  requireContract(
+function terminal(value: unknown, path: string): string {
+  const stop = invoke.string(value, path, true);
+  invoke.require(
     [
       "end_turn",
       "max_tokens",
@@ -524,20 +591,25 @@ function terminal(value: unknown): string {
       "refusal",
       "model_context_window_exceeded",
     ].includes(stop),
-    "stop reason",
+    `${path}: unknown stop reason`,
   );
   return stop;
 }
-function stopFields(data: JsonObject) {
-  requireContract(
+function stopFields(data: JsonObject, path: string) {
+  invoke.require(
     data.stop_sequence === null || typeof data.stop_sequence === "string",
-    "stop sequence",
+    `${path}.stop_sequence: expected string or null, got ${jsonType(data.stop_sequence)}`,
   );
-  if (data.stop_reason === "stop_sequence") string(data.stop_sequence, true);
-  else requireContract(data.stop_sequence === null, "contradictory stop sequence");
-  requireContract(
+  if (data.stop_reason === "stop_sequence")
+    invoke.string(data.stop_sequence, `${path}.stop_sequence`, true);
+  else
+    invoke.require(
+      data.stop_sequence === null,
+      `${path}.stop_sequence: set without a stop_sequence stop reason`,
+    );
+  invoke.require(
     data.stop_details === undefined || data.stop_details === null,
-    "unsupported stop details",
+    `${path}.stop_details: unsupported, got ${jsonType(data.stop_details)}`,
   );
 }
 type InvokeBlock = {
@@ -549,8 +621,8 @@ type InvokeBlock = {
   deltas: number;
   closed: boolean;
 };
-function block(value: unknown, opening: boolean): InvokeBlock {
-  const data = object(value);
+function block(value: unknown, opening: boolean, path: string): InvokeBlock {
+  const data = invoke.object(value, path);
   const result: InvokeBlock = {
     type: "text",
     text: "",
@@ -561,19 +633,25 @@ function block(value: unknown, opening: boolean): InvokeBlock {
     closed: !opening,
   };
   if (data.type === "text") {
-    result.text = string(data.text);
+    result.text = invoke.string(data.text, `${path}.text`);
   } else if (data.type === "thinking") {
     result.type = "thinking";
-    result.text = string(data.thinking);
+    result.text = invoke.string(data.thinking, `${path}.thinking`);
     result.signature =
-      opening && data.signature === undefined ? "" : string(data.signature, !opening);
+      opening && data.signature === undefined
+        ? ""
+        : invoke.string(data.signature, `${path}.signature`, !opening);
   } else if (data.type === "tool_use") {
     result.type = "tool_use";
-    string(data.id, true);
-    string(data.name, true);
-    result.input = object(data.input);
-    if (opening) requireContract(Object.keys(result.input).length === 0, "tool opener input");
-  } else throw new Error("Invalid Invoke contract: unknown block");
+    invoke.string(data.id, `${path}.id`, true);
+    invoke.string(data.name, `${path}.name`, true);
+    result.input = invoke.object(data.input, `${path}.input`);
+    if (opening)
+      invoke.require(
+        Object.keys(result.input).length === 0,
+        `${path}.input: expected empty object on a tool opener`,
+      );
+  } else invoke.require(false, `${path}.type: unknown block type (${jsonType(data.type)})`);
   // Reject contradictory recognized union fields instead of dropping them.
   for (const field of ["text", "thinking", "signature", "id", "name", "input", "data"]) {
     const allowed =
@@ -582,54 +660,57 @@ function block(value: unknown, opening: boolean): InvokeBlock {
         : data.type === "thinking"
           ? ["thinking", "signature"]
           : ["id", "name", "input"];
-    requireContract(!(field in data) || allowed.includes(field), "contradictory block field");
+    invoke.require(
+      !(field in data) || allowed.includes(field),
+      `${path}.${field}: not allowed on a ${String(data.type)} block (${jsonType(data[field])})`,
+    );
   }
   return result;
 }
-function messageHeader(data: JsonObject, opening: boolean) {
-  requireContract(data.type === "message" && data.role === "assistant", "message envelope");
-  string(data.id, true);
-  string(data.model, true);
-  usage(data.usage, true);
-  stopFields(data);
+function messageHeader(data: JsonObject, opening: boolean, path: string) {
+  invoke.require(data.type === "message", `${path}.type: expected "message"`);
+  invoke.require(data.role === "assistant", `${path}.role: expected "assistant"`);
+  invoke.string(data.id, `${path}.id`, true);
+  invoke.string(data.model, `${path}.model`, true);
+  usage(data.usage, true, `${path}.usage`);
+  stopFields(data, path);
   if (opening) {
-    requireContract(
-      data.stop_reason === null && array(data.content).length === 0,
-      "message opener",
+    invoke.require(data.stop_reason === null, `${path}.stop_reason: expected null on opener`);
+    invoke.require(
+      invoke.array(data.content, `${path}.content`).length === 0,
+      `${path}.content: expected empty on opener`,
     );
   }
 }
-function converseFields(data: JsonObject, allowed: string[]) {
-  requireContract(
-    Object.keys(data).every((key) => allowed.includes(key)),
-    "Converse field",
+function converseUnion(value: unknown, path: string): [string, unknown] {
+  const entries = Object.entries(converse.object(value, path));
+  converse.require(
+    entries.length === 1,
+    `${path}: expected one member, got fields ${wireKeys(entries.map(([key]) => key))}`,
   );
-}
-function converseUnion(value: unknown): [string, unknown] {
-  const entries = Object.entries(object(value));
-  requireContract(entries.length === 1, "Converse union");
   return entries[0];
 }
-function converseUsage(value: unknown, metrics: unknown) {
-  const data = object(value);
-  converseFields(data, [
+function converseUsage(value: unknown, metrics: unknown, prefix: string) {
+  const data = converse.object(value, `${prefix}usage`);
+  converse.fields(data, `${prefix}usage`, [
     "inputTokens",
     "outputTokens",
     "totalTokens",
     "cacheReadInputTokens",
     "cacheWriteInputTokens",
   ]);
-  integer(data.inputTokens);
-  integer(data.outputTokens);
-  integer(data.totalTokens);
-  Object.values(data).forEach(integer);
-  const timing = object(metrics);
-  converseFields(timing, ["latencyMs"]);
-  integer(timing.latencyMs);
+  converse.integer(data.inputTokens, `${prefix}usage.inputTokens`);
+  converse.integer(data.outputTokens, `${prefix}usage.outputTokens`);
+  converse.integer(data.totalTokens, `${prefix}usage.totalTokens`);
+  for (const [key, tokens] of Object.entries(data))
+    converse.integer(tokens, `${prefix}usage.${key}`);
+  const timing = converse.object(metrics, `${prefix}metrics`);
+  converse.fields(timing, `${prefix}metrics`, ["latencyMs"]);
+  converse.integer(timing.latencyMs, `${prefix}metrics.latencyMs`);
 }
-function converseTerminal(value: unknown): string {
-  const stop = string(value, true);
-  requireContract(
+function converseTerminal(value: unknown, path: string): string {
+  const stop = converse.string(value, path, true);
+  converse.require(
     [
       "end_turn",
       "tool_use",
@@ -639,7 +720,7 @@ function converseTerminal(value: unknown): string {
       "content_filtered",
       "model_context_window_exceeded",
     ].includes(stop),
-    "Converse stop reason",
+    `${path}: unknown stop reason`,
   );
   return stop;
 }
@@ -654,16 +735,18 @@ type ConverseBlock = {
 function converseBlock(type: ConverseBlock["type"]): ConverseBlock {
   return { type, text: "", signature: "", input: {}, partial: "", deltas: 0 };
 }
-function converseTool(value: unknown, opening: boolean): JsonObject {
-  const data = object(value);
-  converseFields(
+function converseTool(value: unknown, opening: boolean, path: string): JsonObject {
+  const data = converse.object(value, path);
+  converse.fields(
     data,
+    path,
     opening ? ["toolUseId", "name", "type"] : ["toolUseId", "name", "type", "input"],
   );
-  string(data.toolUseId, true);
-  string(data.name, true);
-  if (data.type !== undefined) requireContract(data.type === "tool_use", "Converse tool type");
-  return opening ? {} : object(data.input);
+  converse.string(data.toolUseId, `${path}.toolUseId`, true);
+  converse.string(data.name, `${path}.name`, true);
+  if (data.type !== undefined)
+    converse.require(data.type === "tool_use", `${path}.type: expected "tool_use"`);
+  return opening ? {} : converse.object(data.input, `${path}.input`);
 }
 function classifyConverse(
   cell: Cell,
@@ -672,157 +755,182 @@ function classifyConverse(
 ): Comparison {
   const blocks: ConverseBlock[] = [];
   let stop: string | undefined;
-  const reasoningComplete = (block: ConverseBlock) => {
+  const reasoningComplete = (block: ConverseBlock, path: string) => {
     if (block.type === "reasoning") {
-      string(block.text, true);
-      if (source === "native") string(block.signature, true);
+      converse.string(block.text, `${path} reasoning text`, true);
+      if (source === "native") converse.string(block.signature, `${path} signature`, true);
     }
   };
   if (!decoded.stream) {
-    const body = object(decoded.body);
-    converseFields(body, ["output", "stopReason", "usage", "metrics", "$metadata"]);
-    converseUsage(body.usage, body.metrics);
-    stop = converseTerminal(body.stopReason);
-    const [kind, value] = converseUnion(body.output);
-    requireContract(kind === "message", "Converse output union");
-    const message = object(value);
-    converseFields(message, ["role", "content"]);
-    requireContract(message.role === "assistant", "Converse message role");
-    for (const content of array(message.content)) {
-      const [kind, value] = converseUnion(content);
+    const body = converse.object(decoded.body, "body");
+    converse.fields(body, "body", ["output", "stopReason", "usage", "metrics", "$metadata"]);
+    converseUsage(body.usage, body.metrics, "");
+    stop = converseTerminal(body.stopReason, "stopReason");
+    const [kind, value] = converseUnion(body.output, "output");
+    converse.require(kind === "message", `output: unsupported member ${wireKey(kind)}`);
+    const message = converse.object(value, "output.message");
+    converse.fields(message, "output.message", ["role", "content"]);
+    converse.require(message.role === "assistant", `output.message.role: expected "assistant"`);
+    for (const [i, content] of converse
+      .array(message.content, "output.message.content")
+      .entries()) {
+      const path = `output.message.content[${i}]`;
+      const [kind, value] = converseUnion(content, path);
       const b = converseBlock(kind === "text" ? "text" : kind === "toolUse" ? "tool" : "reasoning");
-      if (kind === "text") b.text = string(value);
-      else if (kind === "toolUse") b.input = converseTool(value, false);
+      if (kind === "text") b.text = converse.string(value, `${path}.text`);
+      else if (kind === "toolUse") b.input = converseTool(value, false, `${path}.toolUse`);
       else {
-        requireContract(kind === "reasoningContent", "unsupported Converse block");
-        const [reasoningKind, reasoning] = converseUnion(value);
-        requireContract(reasoningKind === "reasoningText", "unsupported Converse reasoning");
-        const text = object(reasoning);
-        converseFields(text, ["text", "signature"]);
-        b.text = string(text.text);
-        if (text.signature !== undefined) b.signature = string(text.signature, true);
+        converse.require(
+          kind === "reasoningContent",
+          `${path}: unsupported block ${wireKey(kind)}`,
+        );
+        const [reasoningKind, reasoning] = converseUnion(value, `${path}.reasoningContent`);
+        converse.require(
+          reasoningKind === "reasoningText",
+          `${path}.reasoningContent: unsupported member ${wireKey(reasoningKind)}`,
+        );
+        const textPath = `${path}.reasoningContent.reasoningText`;
+        const text = converse.object(reasoning, textPath);
+        converse.fields(text, textPath, ["text", "signature"]);
+        b.text = converse.string(text.text, `${textPath}.text`);
+        if (text.signature !== undefined)
+          b.signature = converse.string(text.signature, `${textPath}.signature`, true);
       }
-      reasoningComplete(b);
+      reasoningComplete(b, path);
       blocks.push(b);
     }
   } else {
     let phase: "start" | "blocks" | "metadata" | "done" = "start";
     let active: ConverseBlock | undefined;
     for (const event of decoded.events) {
-      const [kind, value] = converseUnion(event);
-      const data = object(value);
+      const [kind, value] = converseUnion(event, "event");
+      const data = converse.object(value, kind);
       if (kind === "messageStart") {
-        converseFields(data, ["role"]);
-        requireContract(phase === "start" && data.role === "assistant", "Converse message start");
+        converse.fields(data, kind, ["role"]);
+        converse.require(phase === "start", "messageStart: out of order");
+        converse.require(data.role === "assistant", `messageStart.role: expected "assistant"`);
         phase = "blocks";
       } else if (kind === "contentBlockStart") {
-        converseFields(data, ["contentBlockIndex", "start"]);
-        requireContract(
-          phase === "blocks" && !active && integer(data.contentBlockIndex) === blocks.length,
-          "Converse block start order",
+        converse.fields(data, kind, ["contentBlockIndex", "start"]);
+        converse.require(phase === "blocks" && !active, "contentBlockStart: out of order");
+        converse.require(
+          converse.integer(data.contentBlockIndex, `${kind}.contentBlockIndex`) === blocks.length,
+          `${kind}.contentBlockIndex: out of order`,
         );
-        const start = object(data.start);
+        const start = converse.object(data.start, `${kind}.start`);
         if (Object.keys(start).length === 0) active = converseBlock("text");
         else {
-          const [kind, value] = converseUnion(start);
+          const [kind, value] = converseUnion(start, "contentBlockStart.start");
           if (kind === "toolUse") {
-            converseTool(value, true);
+            converseTool(value, true, "contentBlockStart.start.toolUse");
             active = converseBlock("tool");
           } else {
             // The installed SDK exposes aimock's reasoning opener as $unknown.
             // Accept exactly that local extension, never unknown native reasoning.
-            const unknown = array(value);
-            requireContract(
+            const path = `contentBlockStart.start.${kind}`;
+            const unknown = converse.array(value, path);
+            converse.require(
               source === "local" &&
                 kind === "$unknown" &&
                 unknown.length === 2 &&
                 unknown[0] === "reasoningContent" &&
-                Object.keys(object(unknown[1])).length === 0,
-              "Converse reasoning opener",
+                Object.keys(converse.object(unknown[1], `${path}[1]`)).length === 0,
+              `${path}: unsupported reasoning opener`,
             );
             active = converseBlock("reasoning");
           }
         }
         blocks.push(active);
       } else if (kind === "contentBlockDelta") {
-        converseFields(data, ["contentBlockIndex", "delta"]);
-        requireContract(phase === "blocks", "Converse delta phase");
-        const [kind, value] = converseUnion(data.delta);
+        converse.fields(data, "contentBlockDelta", ["contentBlockIndex", "delta"]);
+        converse.require(phase === "blocks", "contentBlockDelta: out of order");
+        const [kind, value] = converseUnion(data.delta, "contentBlockDelta.delta");
+        const index = converse.integer(
+          data.contentBlockIndex,
+          "contentBlockDelta.contentBlockIndex",
+        );
         if (!active) {
-          requireContract(
+          converse.require(
             source === "native" &&
               (kind === "text" || kind === "reasoningContent") &&
-              integer(data.contentBlockIndex) === blocks.length,
-            "Converse delta-first block",
+              index === blocks.length,
+            "contentBlockDelta: delta-first block",
           );
           active = converseBlock(kind === "text" ? "text" : "reasoning");
           blocks.push(active);
         }
-        requireContract(
-          integer(data.contentBlockIndex) === blocks.length - 1,
-          "Converse delta index",
+        converse.require(
+          index === blocks.length - 1,
+          "contentBlockDelta.contentBlockIndex: out of order",
         );
+        const path = `contentBlockDelta.delta.${kind}`;
         if (kind === "text") {
-          requireContract(active.type === "text", "Converse text delta");
-          active.text += string(value);
+          converse.require(active.type === "text", `${path}: not a text block`);
+          active.text += converse.string(value, path);
         } else if (kind === "toolUse") {
-          requireContract(active.type === "tool", "Converse tool delta");
-          const input = object(value);
-          converseFields(input, ["input"]);
-          active.partial += string(input.input);
+          converse.require(active.type === "tool", `${path}: not a tool block`);
+          const input = converse.object(value, path);
+          converse.fields(input, path, ["input"]);
+          active.partial += converse.string(input.input, `${path}.input`);
         } else {
-          requireContract(
+          converse.require(
             kind === "reasoningContent" && active.type === "reasoning",
-            "Converse reasoning delta",
+            `${path}: unsupported delta for this block`,
           );
-          const [reasoningKind, reasoningValue] = converseUnion(value);
+          const [reasoningKind, reasoningValue] = converseUnion(value, path);
           if (reasoningKind === "text") {
-            requireContract(!active.signature, "Converse reasoning after signature");
-            active.text += string(reasoningValue);
+            converse.require(!active.signature, `${path}.text: after signature`);
+            active.text += converse.string(reasoningValue, `${path}.text`);
           } else {
-            requireContract(reasoningKind === "signature", "unsupported Converse reasoning delta");
-            active.signature += string(reasoningValue, true);
+            converse.require(
+              reasoningKind === "signature",
+              `${path}: unsupported member ${wireKey(reasoningKind)}`,
+            );
+            active.signature += converse.string(reasoningValue, `${path}.signature`, true);
           }
         }
         active.deltas++;
       } else if (kind === "contentBlockStop") {
-        converseFields(data, ["contentBlockIndex"]);
-        requireContract(
-          phase === "blocks" && active && integer(data.contentBlockIndex) === blocks.length - 1,
-          "Converse block stop order",
+        converse.fields(data, kind, ["contentBlockIndex"]);
+        converse.require(
+          phase === "blocks" &&
+            active &&
+            converse.integer(data.contentBlockIndex, `${kind}.contentBlockIndex`) ===
+              blocks.length - 1,
+          "contentBlockStop: out of order",
         );
-        reasoningComplete(active);
+        reasoningComplete(active, `content block ${blocks.length - 1}`);
         active = undefined;
       } else if (kind === "messageStop") {
-        converseFields(data, ["stopReason"]);
-        requireContract(phase === "blocks" && !active, "Converse message stop order");
-        stop = converseTerminal(data.stopReason);
+        converse.fields(data, kind, ["stopReason"]);
+        converse.require(phase === "blocks" && !active, "messageStop: out of order");
+        stop = converseTerminal(data.stopReason, "messageStop.stopReason");
         phase = "metadata";
       } else if (kind === "metadata") {
-        converseFields(data, ["usage", "metrics"]);
-        requireContract(phase === "metadata", "Converse metadata order");
-        converseUsage(data.usage, data.metrics);
+        converse.fields(data, kind, ["usage", "metrics"]);
+        converse.require(phase === "metadata", "metadata: out of order");
+        converseUsage(data.usage, data.metrics, "metadata.");
         phase = "done";
-      } else throw new Error("Unsupported Converse event");
+      } else converse.require(false, `event: unsupported member ${wireKey(kind)}`);
     }
-    requireContract(phase === "done", "Converse stream closure");
+    converse.require(phase === "done", "stream: not closed");
   }
   const hasTool = blocks.some((block) => block.type === "tool");
-  requireContract(stop !== "tool_use" || hasTool, "Converse tool terminal without tool");
-  requireContract(stop !== "end_turn" || !hasTool, "Converse end_turn with tool");
+  converse.require(stop !== "tool_use" || hasTool, "Converse tool terminal without tool");
+  converse.require(stop !== "end_turn" || !hasTool, "Converse end_turn with tool");
   if (cell.fault === "K5") {
-    requireContract(stop === "max_tokens", "Converse K5 terminal");
+    converse.require(stop === "max_tokens", "Converse K5 terminal");
     const cut = blocks.at(-1);
-    requireContract(
+    converse.require(
       cut?.type === "tool" && blocks.slice(0, -1).every((b) => b.type === "text"),
       "Converse K5 final tool",
     );
-    if (source === "local") requireContract(blocks.length === 1, "local Converse K5 blocks");
-    requireContract(Object.keys(cut.input).length === 0, "Converse K5 input");
+    if (source === "local") converse.require(blocks.length === 1, "local Converse K5 blocks");
+    converse.require(Object.keys(cut.input).length === 0, "Converse K5 input");
     if (decoded.stream) {
-      requireContract(cut.deltas > 0, "Converse K5 argument delta");
+      converse.require(cut.deltas > 0, "Converse K5 argument delta");
       if (source === "local")
-        requireContract(cut.partial === '{"city":', "local Converse K5 prefix");
+        converse.require(cut.partial === '{"city":', "local Converse K5 prefix");
       if (cut.partial) {
         let complete = false;
         try {
@@ -831,22 +939,24 @@ function classifyConverse(
         } catch {
           /* Expected incomplete JSON. */
         }
-        requireContract(!complete, "Converse K5 complete arguments");
+        converse.require(!complete, "Converse K5 complete arguments");
       }
     }
     return "TARGET_COMPARED";
   }
   // Validate complete tool argument documents even for a native nontrigger.
   if (decoded.stream)
-    for (const b of blocks) if (b.type === "tool") b.input = object(JSON.parse(b.partial));
+    for (const [i, b] of blocks.entries())
+      if (b.type === "tool")
+        b.input = converse.object(JSON.parse(b.partial), `content block ${i} tool input`);
   const thoughtOnly = blocks.length > 0 && blocks.every((b) => b.type === "reasoning");
   if (!thoughtOnly) {
-    requireContract(source === "native", "local Converse K9 visible output");
+    converse.require(source === "native", "local Converse K9 visible output");
     return "NOT_TRIGGERED";
   }
-  requireContract(stop === "max_tokens", "Converse K9 thought-only terminal");
+  converse.require(stop === "max_tokens", "Converse K9 thought-only terminal");
   if (source === "local")
-    requireContract(
+    converse.require(
       blocks.length === 1 && blocks[0].text === "Checking.",
       "local Converse K9 reasoning",
     );
@@ -855,13 +965,14 @@ function classifyConverse(
 
 function classify(cell: Cell, observation: Observation, source: "local" | "native"): Comparison {
   const decoded = observation.decoded;
-  requireContract(cell.wire === decoded.wire && cell.stream === decoded.stream, "cell mismatch");
-  requireContract(observation.networkEnded && observation.rawWire.length > 0, "incomplete body");
-  requireContract(
+  const api: Contract = decoded.wire === "converse" ? converse : invoke;
+  api.require(cell.wire === decoded.wire && cell.stream === decoded.stream, "cell mismatch");
+  api.require(observation.networkEnded && observation.rawWire.length > 0, "incomplete body");
+  api.require(
     observation.http?.statusCode === 200 && observation.metadata.httpStatusCode === 200,
     "HTTP status",
   );
-  requireContract(
+  api.require(
     observation.http.contentType?.split(";")[0] ===
       (cell.stream ? "application/vnd.amazon.eventstream" : "application/json"),
     "content type",
@@ -870,29 +981,42 @@ function classify(cell: Cell, observation: Observation, source: "local" | "nativ
   const blocks: InvokeBlock[] = [];
   let stop: string;
   if (!decoded.stream) {
-    messageHeader(decoded.body, false);
-    stop = terminal(decoded.body.stop_reason);
-    blocks.push(...array(decoded.body.content).map((value) => block(value, false)));
+    messageHeader(decoded.body, false, "message");
+    stop = terminal(decoded.body.stop_reason, "message.stop_reason");
+    blocks.push(
+      ...invoke
+        .array(decoded.body.content, "message.content")
+        .map((value, i) => block(value, false, `message.content[${i}]`)),
+    );
   } else {
     let phase: "start" | "blocks" | "terminal" | "done" = "start";
     let active: InvokeBlock | undefined;
     let finalStop: string | undefined;
     for (const event of decoded.events) {
       if (event.type === "message_start") {
-        requireContract(phase === "start", "duplicate message start");
-        messageHeader(object(event.message), true);
+        invoke.require(phase === "start", "message_start: duplicate");
+        messageHeader(
+          invoke.object(event.message, "message_start.message"),
+          true,
+          "message_start.message",
+        );
         phase = "blocks";
       } else if (event.type === "content_block_start") {
-        requireContract(phase === "blocks" && !active, "block start order");
-        requireContract(integer(event.index) === blocks.length, "block index");
-        active = block(event.content_block, true);
+        invoke.require(phase === "blocks" && !active, "content_block_start: out of order");
+        invoke.require(
+          invoke.integer(event.index, "content_block_start.index") === blocks.length,
+          "content_block_start.index: out of order",
+        );
+        active = block(event.content_block, true, "content_block_start.content_block");
         blocks.push(active);
       } else if (event.type === "content_block_delta") {
-        requireContract(
-          phase === "blocks" && active && integer(event.index) === blocks.length - 1,
-          "delta order",
+        invoke.require(
+          phase === "blocks" &&
+            active &&
+            invoke.integer(event.index, "content_block_delta.index") === blocks.length - 1,
+          "content_block_delta: out of order",
         );
-        const delta = object(event.delta);
+        const delta = invoke.object(event.delta, "content_block_delta.delta");
         const field =
           delta.type === "text_delta"
             ? "text"
@@ -903,85 +1027,100 @@ function classify(cell: Cell, observation: Observation, source: "local" | "nativ
                 : delta.type === "input_json_delta"
                   ? "partial_json"
                   : undefined;
-        requireContract(field && Object.keys(delta).length === 2, "unknown or contradictory delta");
-        const text = string(delta[field]);
+        invoke.require(
+          field && Object.keys(delta).length === 2,
+          `content_block_delta.delta: unknown or contradictory delta, got fields ${wireKeys(
+            Object.keys(delta),
+          )}`,
+        );
+        const text = invoke.string(delta[field], `content_block_delta.delta.${field}`);
         if (delta.type === "text_delta") {
-          requireContract(active.type === "text", "text delta block");
+          invoke.require(active.type === "text", "content_block_delta: text delta block");
           active.text += text;
         } else if (delta.type === "thinking_delta") {
-          requireContract(active.type === "thinking" && !active.signature, "thinking delta order");
+          invoke.require(
+            active.type === "thinking" && !active.signature,
+            "content_block_delta: thinking delta order",
+          );
           active.text += text;
         } else if (delta.type === "signature_delta") {
-          requireContract(active.type === "thinking", "signature delta block");
+          invoke.require(active.type === "thinking", "content_block_delta: signature delta block");
           active.signature += text;
         } else {
-          requireContract(active.type === "tool_use", "input delta block");
+          invoke.require(active.type === "tool_use", "content_block_delta: input delta block");
           active.partial += text;
         }
         active.deltas++;
       } else if (event.type === "content_block_stop") {
-        requireContract(
-          phase === "blocks" && active && integer(event.index) === blocks.length - 1,
-          "block stop order",
+        invoke.require(
+          phase === "blocks" &&
+            active &&
+            invoke.integer(event.index, "content_block_stop.index") === blocks.length - 1,
+          "content_block_stop: out of order",
         );
-        if (active.type === "thinking") string(active.signature, true);
+        if (active.type === "thinking")
+          invoke.string(active.signature, "content_block_stop: thinking signature", true);
         if (active.type === "tool_use" && active.partial)
-          active.input = object(JSON.parse(active.partial));
+          active.input = invoke.object(
+            JSON.parse(active.partial),
+            "content_block_stop: tool input",
+          );
         active.closed = true;
         active = undefined;
       } else if (event.type === "message_delta") {
-        requireContract(phase === "blocks", "message delta order");
-        const delta = object(event.delta);
-        finalStop = terminal(delta.stop_reason);
-        stopFields(delta);
-        usage(event.usage, false);
-        requireContract(
+        invoke.require(phase === "blocks", "message_delta: out of order");
+        const delta = invoke.object(event.delta, "message_delta.delta");
+        finalStop = terminal(delta.stop_reason, "message_delta.delta.stop_reason");
+        stopFields(delta, "message_delta.delta");
+        usage(event.usage, false, "message_delta.usage");
+        invoke.require(
           !active ||
             (cell.fault === "K5" && active.type === "tool_use" && finalStop === "max_tokens"),
-          "unfinished block",
+          "message_delta: unfinished block",
         );
         phase = "terminal";
       } else if (event.type === "message_stop") {
-        requireContract(phase === "terminal", "message stop order");
+        invoke.require(phase === "terminal", "message_stop: out of order");
         const metrics = event["amazon-bedrock-invocationMetrics"];
         if (metrics !== undefined) {
-          const data = object(metrics);
+          const path = "message_stop.amazon-bedrock-invocationMetrics";
+          const data = invoke.object(metrics, path);
           for (const field of [
             "inputTokenCount",
             "outputTokenCount",
             "invocationLatency",
             "firstByteLatency",
           ])
-            integer(data[field]);
+            invoke.integer(data[field], `${path}.${field}`);
         }
         phase = "done";
-      } else throw new Error("Invalid Invoke contract: unknown event");
+      } else invoke.require(false, `event.type: unknown event (${jsonType(event.type)})`);
     }
-    requireContract(phase === "done" && finalStop, "missing terminal");
+    invoke.require(phase === "done" && finalStop, "stream: missing terminal");
     stop = finalStop;
   }
   if (stop === "tool_use")
-    requireContract(
+    invoke.require(
       blocks.some((b) => b.type === "tool_use"),
       "tool terminal without tool",
     );
   if (stop === "end_turn")
-    requireContract(
+    invoke.require(
       blocks.every((b) => b.type !== "tool_use"),
       "end_turn with tool",
     );
   if (cell.fault === "K5") {
-    requireContract(stop === "max_tokens" && blocks.length > 0, "K5 terminal");
+    invoke.require(stop === "max_tokens" && blocks.length > 0, "K5 terminal");
     const cut = blocks[blocks.length - 1];
-    requireContract(cut.type === "tool_use" && Object.keys(cut.input).length === 0, "K5 cut tool");
-    requireContract(
+    invoke.require(cut.type === "tool_use" && Object.keys(cut.input).length === 0, "K5 cut tool");
+    invoke.require(
       blocks.slice(0, -1).every((b) => b.type === "text" && b.closed),
       "K5 prefix",
     );
-    if (source === "local") requireContract(blocks.length === 1, "local K5 blocks");
+    if (source === "local") invoke.require(blocks.length === 1, "local K5 blocks");
     if (decoded.stream) {
-      requireContract(!cut.closed && cut.deltas > 0, "K5 cut lifecycle");
-      if (source === "local") requireContract(cut.partial === '{"city":', "local K5 prefix");
+      invoke.require(!cut.closed && cut.deltas > 0, "K5 cut lifecycle");
+      if (source === "local") invoke.require(cut.partial === '{"city":', "local K5 prefix");
       if (cut.partial) {
         let complete = false;
         try {
@@ -990,23 +1129,23 @@ function classify(cell: Cell, observation: Observation, source: "local" | "nativ
         } catch {
           /* Expected incomplete JSON. */
         }
-        requireContract(!complete, "K5 complete arguments");
+        invoke.require(!complete, "K5 complete arguments");
       }
     }
     return "TARGET_COMPARED";
   }
   const thoughtOnly = blocks.length > 0 && blocks.every((b) => b.type === "thinking");
   if (!thoughtOnly) {
-    requireContract(source === "native", "local K9 visible output");
+    invoke.require(source === "native", "local K9 visible output");
     return "NOT_TRIGGERED";
   }
-  requireContract(stop === "max_tokens", "K9 thought-only terminal");
-  requireContract(
+  invoke.require(stop === "max_tokens", "K9 thought-only terminal");
+  invoke.require(
     blocks.every((b) => b.closed && b.text.length > 0 && b.signature.length > 0),
     "K9 thinking contract",
   );
   if (source === "local")
-    requireContract(blocks.length === 1 && blocks[0].text === "Checking.", "local K9 thinking");
+    invoke.require(blocks.length === 1 && blocks[0].text === "Checking.", "local K9 thinking");
   return "TARGET_COMPARED";
 }
 
@@ -1052,7 +1191,7 @@ async function assertLocalCell(cell: Cell) {
           });
           const deltas = data.events
             .filter((e) => e.type === "content_block_delta")
-            .map((e) => object(e.delta));
+            .map((e) => invoke.object(e.delta, "content_block_delta.delta"));
           if (cell.fault === "K5")
             expect(deltas.map((d) => d.partial_json ?? "").join("")).toBe('{"city":');
           else expect(deltas.map((d) => d.thinking ?? "").join("")).toBe("Checking.");
@@ -1301,7 +1440,7 @@ function capturedInvoke(index: number): Observation {
     ? capture.decodedText
         .trim()
         .split("\n")
-        .map((line) => readJson(Buffer.from(line)))
+        .map((line) => readJson(Buffer.from(line), "event"))
     : [];
   return {
     requestCount: 1,
@@ -1313,11 +1452,15 @@ function capturedInvoke(index: number): Observation {
     rawWire: Buffer.from(capture.rawBase64, "base64"),
     decoded: capture.stream
       ? { wire: "invoke", stream: true, events }
-      : { wire: "invoke", stream: false, body: readJson(Buffer.from(capture.decodedText)) },
+      : {
+          wire: "invoke",
+          stream: false,
+          body: readJson(Buffer.from(capture.decodedText), "message"),
+        },
   };
 }
 // Retain the same decoded capture surface for RED/GREEN reader regressions.
-function inspectCapturedInvoke(index: number, mutate?: (data: Observation) => void) {
+function inspectCapturedInvoke(index: number, mutate?: (data: Observation) => void): Comparison {
   const observation = capturedInvoke(index);
   mutate?.(observation);
   const data = observation.decoded;
@@ -1326,39 +1469,186 @@ function inspectCapturedInvoke(index: number, mutate?: (data: Observation) => vo
     data.events.forEach((event) =>
       invokeEvent({ chunk: { bytes: Buffer.from(JSON.stringify(event)) } }),
     );
-  else readJson(Buffer.from(JSON.stringify(data.body)));
-  classify(
+  else readJson(Buffer.from(JSON.stringify(data.body)), "message");
+  return classify(
     { wire: "invoke", fault: invokeCaptures[index].fault, stream: invokeCaptures[index].stream },
     observation,
     "native",
   );
-  return observation;
+}
+// Patches the usage object of the non-stream body, the message_start message or
+// the first message_delta event.
+function withUsage(patch: JsonObject, event: "message" | "message_delta" = "message") {
+  return (observation: Observation) => {
+    const d = observation.decoded;
+    if (d.wire !== "invoke") throw new Error("Expected Invoke");
+    const usage = !d.stream
+      ? invoke.object(d.body.usage, "message.usage")
+      : event === "message"
+        ? invoke.object(
+            invoke.object(d.events[0].message, "message_start.message").usage,
+            "message_start.message.usage",
+          )
+        : invoke.object(
+            d.events.find((e) => e.type === "message_delta")?.usage,
+            "message_delta.usage",
+          );
+    Object.assign(usage, patch);
+  };
+}
+// Reader field paths: the non-stream body is the message; a stream opens it in
+// message_start.
+function messagePath(index: number) {
+  return invokeCaptures[index].stream ? "message_start.message" : "message";
 }
 for (const index of [0, 1, 2, 3]) {
+  const genuine = invokeCaptures[index].fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED";
+  const usagePath = `${messagePath(index)}.usage`;
   it(`Invoke reader genuine control ${index}`, () => {
     const capture = invokeCaptures[index];
-    const observation = inspectCapturedInvoke(index);
+    const observation = capturedInvoke(index);
     expect(createHash("sha256").update(observation.rawWire).digest("hex")).toBe(capture.rawSha256);
     expect(createHash("sha256").update(capture.decodedText).digest("hex")).toBe(
       capture.decodedSha256,
     );
-    expect(
-      classify(
-        { wire: "invoke", fault: capture.fault, stream: capture.stream },
-        observation,
-        "native",
-      ),
-    ).toBe(capture.fault === "K5" ? "TARGET_COMPARED" : "NOT_TRIGGERED");
+    expect(inspectCapturedInvoke(index)).toBe(genuine);
   });
   it(`Invoke reader synthetic string usage ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ input_tokens: "692" }))).toThrow(
+      `Invalid Invoke contract: ${usagePath}.input_tokens: expected non-negative integer, got string`,
+    );
+  });
+  it(`Invoke reader names a missing message field ${index}`, () => {
     expect(() =>
       inspectCapturedInvoke(index, (observation) => {
         const d = observation.decoded;
         if (d.wire !== "invoke") throw new Error("Expected Invoke");
-        const usage = d.stream ? object(object(d.events[0].message).usage) : object(d.body.usage);
-        usage.input_tokens = "692";
+        delete (d.stream ? invoke.object(d.events[0].message, "message_start.message") : d.body).id;
       }),
-    ).toThrow();
+    ).toThrow(
+      `Invalid Invoke contract: ${messagePath(index)}.id: expected non-empty string, got missing`,
+    );
+  });
+  it(`Invoke reader accepts synthetic usage service_tier ${index}`, () => {
+    expect(inspectCapturedInvoke(index, withUsage({ service_tier: "standard" }))).toBe(genuine);
+  });
+  it(`Invoke reader accepts null usage service_tier ${index}`, () => {
+    expect(inspectCapturedInvoke(index, withUsage({ service_tier: null }))).toBe(genuine);
+  });
+  if (invokeCaptures[index].stream) {
+    it(`Invoke reader accepts message_delta usage service_tier ${index}`, () => {
+      expect(
+        inspectCapturedInvoke(index, withUsage({ service_tier: "standard" }, "message_delta")),
+      ).toBe(genuine);
+    });
+    it(`Invoke reader names bad message_delta usage service_tier ${index}`, () => {
+      expect(() =>
+        inspectCapturedInvoke(index, withUsage({ service_tier: 1 }, "message_delta")),
+      ).toThrow(
+        "Invalid Invoke contract: message_delta.usage.service_tier: expected non-empty string, got number",
+      );
+    });
+    for (const [value, type] of [
+      ["0", "string"],
+      [-1, "negative number"],
+      [0.5, "fractional number"],
+      [2 ** 53, "unsafe number"],
+    ] as const) {
+      it(`Invoke reader names bad content_block_start.index (${type}) ${index}`, () => {
+        expect(() =>
+          inspectCapturedInvoke(index, (observation) => {
+            const d = observation.decoded;
+            if (d.wire !== "invoke" || !d.stream) throw new Error("Expected Invoke stream");
+            const start = d.events.find((e) => e.type === "content_block_start");
+            if (!start) throw new Error("Expected content_block_start");
+            start.index = value;
+          }),
+        ).toThrow(
+          `Invalid Invoke contract: content_block_start.index: expected non-negative integer, got ${type}`,
+        );
+      });
+    }
+  }
+  it(`Invoke reader synthetic numeric service_tier ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: 1 }))).toThrow(
+      `Invalid Invoke contract: ${usagePath}.service_tier: expected non-empty string, got number`,
+    );
+  });
+  it(`Invoke reader synthetic empty service_tier ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: "" }))).toThrow(
+      `Invalid Invoke contract: ${usagePath}.service_tier: expected non-empty string, got empty string`,
+    );
+  });
+  for (const [value, type] of [
+    [{ tier: "standard" }, "object"],
+    [["standard"], "array"],
+  ] as const) {
+    it(`Invoke reader synthetic ${type} service_tier ${index}`, () => {
+      expect(() => inspectCapturedInvoke(index, withUsage({ service_tier: value }))).toThrow(
+        `Invalid Invoke contract: ${usagePath}.service_tier: expected non-empty string, got ${type}`,
+      );
+    });
+  }
+  // Every field the Anthropic SDK Usage type declares, with its declared type.
+  for (const [name, patch] of [
+    ["inference_geo", { inference_geo: "us" }],
+    ["null inference_geo", { inference_geo: null }],
+    ["server_tool_use", { server_tool_use: { web_fetch_requests: 0, web_search_requests: 1 } }],
+    ["null server_tool_use", { server_tool_use: null }],
+    ["null cache_creation", { cache_creation: null }],
+    ["null cache_creation_input_tokens", { cache_creation_input_tokens: null }],
+    ["null cache_read_input_tokens", { cache_read_input_tokens: null }],
+  ] as const) {
+    it(`Invoke reader accepts usage ${name} ${index}`, () => {
+      expect(inspectCapturedInvoke(index, withUsage(patch))).toBe(genuine);
+    });
+  }
+  for (const [name, patch, message] of [
+    ["inference_geo", { inference_geo: 1 }, "inference_geo: expected string, got number"],
+    ["server_tool_use", { server_tool_use: "1" }, "server_tool_use: expected object, got string"],
+    [
+      "server_tool_use count",
+      { server_tool_use: { web_fetch_requests: 0, web_search_requests: "1" } },
+      "server_tool_use.web_search_requests: expected non-negative integer, got string",
+    ],
+    [
+      "server_tool_use field",
+      { server_tool_use: { web_fetch_requests: 0, web_search_requests: 1, extra: 1 } },
+      'server_tool_use field "extra" is unexpected (number)',
+    ],
+  ] as const) {
+    it(`Invoke reader names bad usage ${name} ${index}`, () => {
+      expect(() => inspectCapturedInvoke(index, withUsage(patch))).toThrow(
+        `Invalid Invoke contract: ${usagePath}.${message}`,
+      );
+    });
+  }
+  it(`Invoke reader names unexpected usage field ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ foo: 1 }))).toThrow(
+      `Invalid Invoke contract: ${usagePath} field "foo" is unexpected (number)`,
+    );
+  });
+  it(`Invoke reader truncates a long unexpected usage key ${index}`, () => {
+    expect(() => inspectCapturedInvoke(index, withUsage({ ["k".repeat(100)]: 1 }))).toThrow(
+      `Invalid Invoke contract: ${usagePath} field "${"k".repeat(64)}…" is unexpected (number)`,
+    );
+  });
+  it(`Invoke reader names unexpected cache_creation field ${index}`, () => {
+    expect(() =>
+      inspectCapturedInvoke(index, withUsage({ cache_creation: { ephemeral_future: 0 } })),
+    ).toThrow(
+      `Invalid Invoke contract: ${usagePath}.cache_creation field "ephemeral_future" is unexpected (number)`,
+    );
+  });
+  it(`Invoke reader names unexpected output_tokens_details field ${index}`, () => {
+    expect(() =>
+      inspectCapturedInvoke(
+        index,
+        withUsage({ output_tokens_details: { thinking_tokens: 1, extra: 1 } }),
+      ),
+    ).toThrow(
+      `Invalid Invoke contract: ${usagePath}.output_tokens_details field "extra" is unexpected (number)`,
+    );
   });
   it(`Invoke reader synthetic unknown terminal ${index}`, () => {
     expect(() =>
@@ -1366,8 +1656,10 @@ for (const index of [0, 1, 2, 3]) {
         const d = observation.decoded;
         if (d.wire !== "invoke") throw new Error("Expected Invoke");
         if (d.stream)
-          object(d.events.find((e) => e.type === "message_delta")?.delta).stop_reason =
-            "future_terminal";
+          invoke.object(
+            d.events.find((e) => e.type === "message_delta")?.delta,
+            "message_delta.delta",
+          ).stop_reason = "future_terminal";
         else d.body.stop_reason = "future_terminal";
       }),
     ).toThrow();
@@ -1400,7 +1692,10 @@ const invokeDerivatives: {
     index: 2,
     mutate: (o: Observation) => {
       if (o.decoded.wire === "invoke" && !o.decoded.stream)
-        object(array(o.decoded.body.content)[0])[field] = 7;
+        invoke.object(
+          invoke.array(o.decoded.body.content, "message.content")[0],
+          "message.content[0]",
+        )[field] = 7;
     },
   })),
   {
@@ -1408,7 +1703,10 @@ const invokeDerivatives: {
     index: 2,
     mutate: (o) => {
       if (o.decoded.wire === "invoke" && !o.decoded.stream)
-        object(array(o.decoded.body.content)[1]).text = 7;
+        invoke.object(
+          invoke.array(o.decoded.body.content, "message.content")[1],
+          "message.content[1]",
+        ).text = 7;
     },
   },
   {
@@ -1423,7 +1721,10 @@ const invokeDerivatives: {
     index: 2,
     mutate: (o) => {
       if (o.decoded.wire === "invoke" && !o.decoded.stream)
-        object(array(o.decoded.body.content)[0]).type = "redacted_thinking";
+        invoke.object(
+          invoke.array(o.decoded.body.content, "message.content")[0],
+          "message.content[0]",
+        ).type = "redacted_thinking";
     },
   },
   {
@@ -1438,14 +1739,18 @@ const invokeDerivatives: {
     index: 0,
     mutate: (o) => {
       if (o.decoded.wire === "invoke" && !o.decoded.stream)
-        object(array(o.decoded.body.content)[0]).input = { payload: "complete" };
+        invoke.object(
+          invoke.array(o.decoded.body.content, "message.content")[0],
+          "message.content[0]",
+        ).input = { payload: "complete" };
     },
   },
   {
     name: "K9 thought-only end_turn",
     index: 2,
     mutate: (o) => {
-      if (o.decoded.wire === "invoke" && !o.decoded.stream) array(o.decoded.body.content).pop();
+      if (o.decoded.wire === "invoke" && !o.decoded.stream)
+        invoke.array(o.decoded.body.content, "message.content").pop();
     },
   },
   {
@@ -1460,7 +1765,7 @@ const invokeDerivatives: {
     index: 3,
     mutate: (o) => {
       if (o.decoded.wire === "invoke" && o.decoded.stream)
-        object(o.decoded.events[2].delta).thinking = 7;
+        invoke.object(o.decoded.events[2].delta, "content_block_delta.delta").thinking = 7;
     },
   },
   {
@@ -1493,7 +1798,7 @@ const invokeDerivatives: {
     index: 1,
     mutate: (o) => {
       if (o.decoded.wire === "invoke" && o.decoded.stream)
-        object(o.decoded.events[3].delta).stop_reason = "tool_use";
+        invoke.object(o.decoded.events[3].delta, "message_delta.delta").stop_reason = "tool_use";
     },
   },
 ];
@@ -1516,7 +1821,7 @@ for (const index of [2, 3]) {
 it("Invoke reader accepts native K5 text only before cut", () => {
   const o = capturedInvoke(0);
   if (o.decoded.wire !== "invoke" || o.decoded.stream) throw new Error("Expected object");
-  const content = array(o.decoded.body.content);
+  const content = invoke.array(o.decoded.body.content, "message.content");
   content.unshift({ type: "text", text: "Before" });
   expect(classify(cells[0], o, "native")).toBe("TARGET_COMPARED");
   content.push({ type: "text", text: "After" });
@@ -1526,11 +1831,11 @@ it("Invoke reader preserves chunk segmentation equivalence", () => {
   const o = capturedInvoke(3);
   if (o.decoded.wire !== "invoke" || !o.decoded.stream) throw new Error("Expected stream");
   const event = o.decoded.events[2];
-  const delta = object(event.delta);
-  const text = string(delta.thinking);
+  const delta = invoke.object(event.delta, "content_block_delta.delta");
+  const text = invoke.string(delta.thinking, "content_block_delta.delta.thinking");
   const second = structuredClone(event);
   delta.thinking = text.slice(0, 1);
-  object(second.delta).thinking = text.slice(1);
+  invoke.object(second.delta, "content_block_delta.delta").thinking = text.slice(1);
   o.decoded.events.splice(3, 0, second);
   expect(classify(cells[3], o, "native")).toBe("NOT_TRIGGERED");
 });
@@ -1574,7 +1879,7 @@ const converseCaptures: {
                   input: {},
                   // Native capture has an enum value absent from the SDK declaration.
                   // Preserve it as untrusted data for converseTool to validate.
-                  ...object({ type: "tool_use" }),
+                  ...converse.object({ type: "tool_use" }, "toolUse"),
                 },
               },
             ],
@@ -1624,7 +1929,7 @@ const converseCaptures: {
                 name: "record_numbers",
                 // Native capture has an enum value absent from the SDK declaration.
                 // Preserve it as untrusted data for converseTool to validate.
-                ...object({ type: "tool_use" }),
+                ...converse.object({ type: "tool_use" }, "toolUse"),
               },
             },
             contentBlockIndex: 0,
@@ -2571,6 +2876,21 @@ for (const index of [0, 1, 2, 3]) {
     expect(createHash("sha256").update(c.decodedText).digest("hex")).toBe(c.decodedSha256);
     expect(inspectCapturedConverse(index)).toBe(index < 2 ? "TARGET_COMPARED" : "NOT_TRIGGERED");
   });
+  it(`Converse reader names string usage field ${index}`, () => {
+    const path = converseCaptures[index].decoded.stream ? "metadata.usage" : "usage";
+    expect(() =>
+      inspectCapturedConverse(index, (o) => {
+        const d = o.decoded;
+        if (d.wire !== "converse") throw new Error("Expected Converse");
+        converse.object(
+          d.stream ? d.events.at(-1)?.metadata?.usage : d.body.usage,
+          path,
+        ).inputTokens = "7";
+      }),
+    ).toThrow(
+      `Invalid Converse contract: ${path}.inputTokens: expected non-negative integer, got string`,
+    );
+  });
 }
 const converseDerivatives: { name: string; index: number; mutate: (o: Observation) => void }[] = [];
 for (const index of [0, 1, 2, 3]) {
@@ -2590,29 +2910,53 @@ for (const index of [0, 1, 2, 3]) {
         if (d.wire !== "converse") throw new Error("Expected Converse");
         if (d.stream) {
           const events = d.events;
-          if (name === "string usage") object(events.at(-1)?.metadata?.usage).inputTokens = "7";
+          if (name === "string usage")
+            converse.object(events.at(-1)?.metadata?.usage, "metadata.usage").inputTokens = "7";
           if (name === "unknown terminal")
-            object(events.find((e) => e.messageStop)?.messageStop).stopReason = "future";
+            converse.object(
+              events.find((e) => e.messageStop)?.messageStop,
+              "messageStop",
+            ).stopReason = "future";
           if (name === "wrong terminal type")
-            object(events.find((e) => e.messageStop)?.messageStop).stopReason = 7;
+            converse.object(
+              events.find((e) => e.messageStop)?.messageStop,
+              "messageStop",
+            ).stopReason = 7;
           if (name === "numeric text") {
-            const delta = object(events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta);
-            const field = object(delta.toolUse ?? delta.reasoningContent);
+            const delta = converse.object(
+              events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta,
+              "contentBlockDelta.delta",
+            );
+            const field = converse.object(
+              delta.toolUse ?? delta.reasoningContent,
+              "contentBlockDelta.delta member",
+            );
             field[delta.toolUse ? "input" : "text"] = 7;
           }
           if (name === "missing closure") events.pop();
           if (name === "unknown union")
-            object(events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta).future = {};
+            converse.object(
+              events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta,
+              "contentBlockDelta.delta",
+            ).future = {};
         } else {
           const body = d.body;
-          if (name === "string usage") object(body.usage).inputTokens = "7";
-          if (name === "unknown terminal") object(body).stopReason = "future";
-          if (name === "wrong terminal type") object(body).stopReason = 7;
+          if (name === "string usage") converse.object(body.usage, "usage").inputTokens = "7";
+          if (name === "unknown terminal") converse.object(body, "body").stopReason = "future";
+          if (name === "wrong terminal type") converse.object(body, "body").stopReason = 7;
           if (name === "missing closure") delete body.metrics;
-          const b = object(body.output?.message?.content?.[0]);
+          const b = converse.object(
+            body.output?.message?.content?.[0],
+            "output.message.content[0]",
+          );
           if (name === "numeric text") {
-            if (b.toolUse) object(b.toolUse).name = 7;
-            else object(object(b.reasoningContent).reasoningText).text = 7;
+            if (b.toolUse) converse.object(b.toolUse, "output.message.content[0].toolUse").name = 7;
+            else
+              converse.object(
+                converse.object(b.reasoningContent, "output.message.content[0].reasoningContent")
+                  .reasoningText,
+                "output.message.content[0].reasoningContent.reasoningText",
+              ).text = 7;
           }
           if (name === "unknown union") b.future = {};
         }
@@ -2626,7 +2970,10 @@ for (const [name, mutate] of Object.entries({
     events.splice(i, 0, structuredClone(events[i]));
   },
   "out of order index": (events: ConverseStreamOutput[]) => {
-    object(events.find((e) => e.contentBlockDelta)?.contentBlockDelta).contentBlockIndex = 99;
+    converse.object(
+      events.find((e) => e.contentBlockDelta)?.contentBlockDelta,
+      "contentBlockDelta",
+    ).contentBlockIndex = 99;
   },
   "missing block stop": (events: ConverseStreamOutput[]) => {
     events.splice(
@@ -2656,7 +3003,10 @@ for (const index of [0, 1]) {
       const d = o.decoded;
       if (d.wire !== "converse") throw new Error("Expected Converse");
       if (d.stream)
-        object(d.events.find((e) => e.messageStop)?.messageStop).stopReason = "tool_use";
+        converse.object(
+          d.events.find((e) => e.messageStop)?.messageStop,
+          "messageStop",
+        ).stopReason = "tool_use";
       else d.body.stopReason = "tool_use";
     },
   });
@@ -2678,15 +3028,22 @@ for (const index of [2, 3]) {
         if (!d.stream) {
           const content = d.body.output?.message?.content;
           if (!content) throw new Error("Expected content");
-          const reasoning = object(content[0].reasoningContent);
-          const text = object(reasoning.reasoningText);
+          const reasoning = converse.object(
+            content[0].reasoningContent,
+            "output.message.content[0].reasoningContent",
+          );
+          const text = converse.object(
+            reasoning.reasoningText,
+            "output.message.content[0].reasoningContent.reasoningText",
+          );
           if (name === "numeric signature") text.signature = 7;
           if (name === "missing signature") delete text.signature;
           if (name === "redacted reasoning") {
             delete reasoning.reasoningText;
             reasoning.redactedContent = new Uint8Array([1]);
           }
-          if (name === "numeric answer") object(content[1]).text = 7;
+          if (name === "numeric answer")
+            converse.object(content[1], "output.message.content[1]").text = 7;
           if (name === "thought-only end_turn") {
             content.pop();
             d.body.stopReason = "end_turn";
@@ -2694,19 +3051,26 @@ for (const index of [2, 3]) {
         } else {
           const sig = d.events.find((e) => e.contentBlockDelta?.delta?.reasoningContent?.signature);
           if (name === "numeric signature")
-            object(sig?.contentBlockDelta?.delta?.reasoningContent).signature = 7;
+            converse.object(
+              sig?.contentBlockDelta?.delta?.reasoningContent,
+              "contentBlockDelta.delta.reasoningContent",
+            ).signature = 7;
           if (name === "missing signature")
             d.events = d.events.filter(
               (e) => !e.contentBlockDelta?.delta?.reasoningContent?.signature,
             );
           if (name === "redacted reasoning") {
-            const r = object(d.events[1].contentBlockDelta?.delta?.reasoningContent);
+            const r = converse.object(
+              d.events[1].contentBlockDelta?.delta?.reasoningContent,
+              "contentBlockDelta.delta.reasoningContent",
+            );
             delete r.text;
             r.redactedContent = new Uint8Array([1]);
           }
           if (name === "numeric answer")
-            object(
+            converse.object(
               d.events.find((e) => e.contentBlockDelta?.delta?.text)?.contentBlockDelta?.delta,
+              "contentBlockDelta.delta",
             ).text = 7;
           if (name === "thought-only end_turn") {
             d.events = d.events.filter(
@@ -2714,7 +3078,10 @@ for (const index of [2, 3]) {
                 (e.contentBlockDelta?.contentBlockIndex ??
                   e.contentBlockStop?.contentBlockIndex) !== 1,
             );
-            object(d.events.find((e) => e.messageStop)?.messageStop).stopReason = "end_turn";
+            converse.object(
+              d.events.find((e) => e.messageStop)?.messageStop,
+              "messageStop",
+            ).stopReason = "end_turn";
           }
         }
       },
@@ -2744,10 +3111,19 @@ it("Converse reader preserves native segmentation and thought-only target", () =
   const d = o.decoded;
   if (d.wire !== "converse" || !d.stream) throw new Error("Expected Converse stream");
   const event = d.events[1];
-  const text = string(event.contentBlockDelta?.delta?.reasoningContent?.text);
+  const text = converse.string(
+    event.contentBlockDelta?.delta?.reasoningContent?.text,
+    "contentBlockDelta.delta.reasoningContent.text",
+  );
   const extra = structuredClone(event);
-  object(event.contentBlockDelta?.delta?.reasoningContent).text = text.slice(0, 1);
-  object(extra.contentBlockDelta?.delta?.reasoningContent).text = text.slice(1);
+  converse.object(
+    event.contentBlockDelta?.delta?.reasoningContent,
+    "contentBlockDelta.delta.reasoningContent",
+  ).text = text.slice(0, 1);
+  converse.object(
+    extra.contentBlockDelta?.delta?.reasoningContent,
+    "contentBlockDelta.delta.reasoningContent",
+  ).text = text.slice(1);
   d.events.splice(2, 0, extra);
   expect(classify(cells[7], o, "native")).toBe("NOT_TRIGGERED");
   d.events = d.events.filter(
@@ -2763,7 +3139,9 @@ for (const index of [2, 3]) {
     if (d.wire !== "converse") throw new Error("Expected Converse");
     const cell = { wire: "converse", fault: "K9", stream: d.stream } as const;
     expect(classify(cell, o, "native")).toBe("NOT_TRIGGERED");
-    if (d.stream) object(d.events.find((e) => e.messageStop)?.messageStop).stopReason = "tool_use";
+    if (d.stream)
+      converse.object(d.events.find((e) => e.messageStop)?.messageStop, "messageStop").stopReason =
+        "tool_use";
     else d.body.stopReason = "tool_use";
     expect(() => classify(cell, o, "native")).toThrow();
   });
@@ -2776,12 +3154,17 @@ for (const index of [0, 1]) {
     if (d.wire !== "converse") throw new Error("Expected Converse");
     const cell = { wire: "converse", fault: "K9", stream: d.stream } as const;
     if (d.stream) {
-      object(d.events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta?.toolUse).input =
-        "{}";
-      object(d.events.find((e) => e.messageStop)?.messageStop).stopReason = "tool_use";
+      converse.object(
+        d.events.find((e) => e.contentBlockDelta)?.contentBlockDelta?.delta?.toolUse,
+        "contentBlockDelta.delta.toolUse",
+      ).input = "{}";
+      converse.object(d.events.find((e) => e.messageStop)?.messageStop, "messageStop").stopReason =
+        "tool_use";
     } else d.body.stopReason = "tool_use";
     expect(classify(cell, o, "native")).toBe("NOT_TRIGGERED");
-    if (d.stream) object(d.events.find((e) => e.messageStop)?.messageStop).stopReason = "end_turn";
+    if (d.stream)
+      converse.object(d.events.find((e) => e.messageStop)?.messageStop, "messageStop").stopReason =
+        "end_turn";
     else d.body.stopReason = "end_turn";
     expect(() => classify(cell, o, "native")).toThrow();
   });
@@ -2793,10 +3176,10 @@ for (const cell of cells) {
     await withClaudeFault(undefined, async ({ mock, url }) => {
       const limits = { timeoutMs: 5000, nativeRequests: true };
       await runAwsCell(cell, url, limits);
-      const request = object(mock.getRequests()[0].body);
+      const request = invoke.object(mock.getRequests()[0].body, "request");
       console.log(JSON.stringify({ coordinatorRequest: cell, request }));
       expect(request.max_tokens).toBe(cell.fault === "K5" ? 32 : 1025);
-      expect(decodeURIComponent(string(request.model))).toBe(
+      expect(decodeURIComponent(invoke.string(request.model, "request.model"))).toBe(
         "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
       );
       expect(mock.getRequests()).toHaveLength(1);
