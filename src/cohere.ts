@@ -49,6 +49,7 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
   servedToolArgs,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
@@ -431,8 +432,7 @@ function buildCohereTextStreamEvents(
       index: contentIndex,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: contentIndex,
@@ -455,8 +455,7 @@ function buildCohereTextStreamEvents(
   });
 
   // content-delta — text chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       type: "content-delta",
       index: contentIndex,
@@ -518,8 +517,7 @@ function buildCohereToolCallStreamEvents(
       index: 0,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: 0,
@@ -638,8 +636,7 @@ function buildCohereContentWithToolCallsStreamEvents(
       index: contentIndex,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: contentIndex,
@@ -704,12 +701,12 @@ function buildCohereContentWithToolCallsStreamEvents(
           index: contentIndex,
           delta: { message: { content: { type: "text" } } },
         });
-        for (let i = 0; i < block.text.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
             type: "content-delta",
             index: contentIndex,
             delta: {
-              message: { content: { type: "text", text: block.text.slice(i, i + chunkSize) } },
+              message: { content: { type: "text", text: slice } },
             },
           });
         }
@@ -742,8 +739,7 @@ function buildCohereContentWithToolCallsStreamEvents(
   });
 
   // content-delta — text chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       type: "content-delta",
       index: contentIndex,
