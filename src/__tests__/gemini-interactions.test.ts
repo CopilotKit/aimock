@@ -1934,3 +1934,71 @@ describe("Gemini Interactions — edge cases", () => {
     expect(body.error.message).toBe("Fixture response did not match any known type");
   });
 });
+
+describe("Gemini Interactions — request validation", () => {
+  const text = { type: "text", text: "hello" };
+  const cases: [string, unknown, string][] = [
+    ["a null Turn", [{ role: "user", content: [text] }, null], "input[1] must be an object"],
+    [
+      "a non-object Turn",
+      [{ role: "user", content: [text] }, "oops"],
+      "input[1] must be an object",
+    ],
+    [
+      "Turn content that is not an array",
+      [{ role: "user", content: { text: "hello" } }],
+      "input[0].content must be an array",
+    ],
+    [
+      "Turn parts that are not an array",
+      [{ role: "user", parts: 5 }],
+      "input[0].parts must be an array",
+    ],
+    [
+      "a null Turn content block",
+      [{ role: "user", content: [null] }],
+      "input[0].content[0] must be an object",
+    ],
+    ["a null Step", [{ type: "user_input", content: [text] }, null], "input[1] must be an object"],
+    [
+      "Step content that is not an array",
+      [{ type: "user_input", content: "hello" }],
+      "input[0].content must be an array",
+    ],
+    [
+      "model_output Step content that is not an array",
+      [{ type: "model_output", content: 5 }],
+      "input[0].content must be an array",
+    ],
+    [
+      "a null Step content block",
+      [{ type: "user_input", content: [null] }],
+      "input[0].content[0] must be an object",
+    ],
+  ];
+
+  for (const stream of [false, true]) {
+    for (const [name, input, message] of cases) {
+      it(`returns 400 for ${name} (stream=${stream})`, async () => {
+        instance = await createServer([
+          { match: { userMessage: "hello" }, response: { content: "Hi" } },
+        ]);
+        const res = await post(`${instance.url}/v1beta/interactions`, { input, stream });
+        expect(res.status).toBe(400);
+        const body = JSON.parse(res.body);
+        expect(body.error.code).toBe("INVALID_ARGUMENT");
+        expect(body.error.message).toBe(message);
+      });
+    }
+  }
+
+  it("still accepts empty and falsy Turn content", async () => {
+    instance = await createServer([{ match: {}, response: { content: "Hi" } }]);
+    for (const content of [[], "", null, 0]) {
+      const res = await post(`${instance.url}/v1beta/interactions`, {
+        input: [{ role: "user", content }],
+      });
+      expect(res.status).toBe(200);
+    }
+  });
+});

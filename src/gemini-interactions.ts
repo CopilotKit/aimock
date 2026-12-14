@@ -136,6 +136,19 @@ interface InteractionsRequest {
   [key: string]: unknown;
 }
 
+// Reject a non-empty value that is not an array, and any content block that is
+// not an object. Falsy values and anything with `length` 0 (`""`, `[]`,
+// `{ length: 0 }`) bypass the converter's filters, so they stay accepted.
+function validateInteractionsBlocks(blocks: unknown, path: string): string | null {
+  if (!Array.isArray(blocks)) {
+    return !blocks || (blocks as { length?: unknown }).length === 0
+      ? null
+      : `${path} must be an array`;
+  }
+  const badIndex = blocks.findIndex((block) => !isJsonObject(block));
+  return badIndex === -1 ? null : `${path}[${badIndex}] must be an object`;
+}
+
 // Check unsupported numeric input and containers consumed by the selected variant.
 // Other values retain their existing normalization, including omitted input.
 function validateInteractionsInput(input: unknown): string | null {
@@ -144,18 +157,23 @@ function validateInteractionsInput(input: unknown): string | null {
   const first = input[0];
   if (isJsonObject(first) && "role" in first) {
     for (const [index, turn] of input.entries()) {
-      if (!isJsonObject(turn)) continue;
-      const blocks = turn.content ?? turn.parts;
-      // Empty strings, falsy values and empty arrays bypass the converter's
-      // filters. Preserve that behavior and the content ?? parts selection.
-      if (typeof blocks === "string" && blocks.length > 0) {
-        const field = turn.content != null ? "content" : "parts";
-        return `input[${index}].${field} must be an array`;
-      }
+      if (!isJsonObject(turn)) return `input[${index}] must be an object`;
+      const field = turn.content != null ? "content" : "parts";
+      const error = validateInteractionsBlocks(
+        turn.content ?? turn.parts,
+        `input[${index}].${field}`,
+      );
+      if (error) return error;
     }
-  } else if (
-    !(isJsonObject(first) && typeof first.type === "string" && STEP_TYPES.has(first.type))
-  ) {
+  } else if (isJsonObject(first) && typeof first.type === "string" && STEP_TYPES.has(first.type)) {
+    for (const [index, step] of input.entries()) {
+      if (!isJsonObject(step)) return `input[${index}] must be an object`;
+      // Only these two Step types read `content`; result steps read `result`.
+      if (step.type !== "user_input" && step.type !== "model_output") continue;
+      const error = validateInteractionsBlocks(step.content, `input[${index}].content`);
+      if (error) return error;
+    }
+  } else {
     const nullIndex = input.findIndex((part) => part === null);
     if (nullIndex !== -1) return `input[${nullIndex}] must be an object`;
   }
