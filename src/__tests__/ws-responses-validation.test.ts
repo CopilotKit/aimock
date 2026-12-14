@@ -64,6 +64,39 @@ describe("WebSocket /v1/responses request validation", () => {
     expect(last?.response.status).toBe(400);
   });
 
+  it("still continues a response when input is null, as before", async () => {
+    instance = await createServer(fixtures);
+    const ws = await connectWebSocket(instance.url, "/v1/responses");
+    try {
+      ws.send(
+        JSON.stringify({
+          type: "response.create",
+          model: "gpt-4",
+          input: [{ role: "user", content: "hello" }],
+        }),
+      );
+      const first = await ws.waitForMessages(9);
+      const completed = JSON.parse(first[first.length - 1]) as {
+        type: string;
+        response: { id: string };
+      };
+      expect(completed.type).toBe("response.completed");
+      ws.send(
+        JSON.stringify({
+          type: "response.create",
+          model: "gpt-4",
+          previous_response_id: completed.response.id,
+          input: null,
+        }),
+      );
+      const second = await ws.waitForMessages(18);
+      expect(JSON.parse(second[second.length - 1])).toMatchObject({ type: "response.completed" });
+    } finally {
+      ws.close();
+      await ws.waitForClose();
+    }
+  });
+
   it("still serves a valid request", async () => {
     instance = await createServer(fixtures);
     const ws = await connectWebSocket(instance.url, "/v1/responses");

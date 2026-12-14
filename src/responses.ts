@@ -588,14 +588,15 @@ export function validateResponsesTools(tools: unknown): string | undefined {
  * The request-shape check shared by the HTTP and WebSocket handlers. Guards only shapes consumed by
  * input conversion: other item fields may be intentionally ignored, and falsy message content
  * normalizes to empty text. Returns the 400 message, or `undefined` when the request is usable.
- * `requireInput: false` lets an absent `input` through (a WebSocket `response.create` may omit it).
+ * `requireInput: false` lets an absent or `null` `input` through (a WebSocket `response.create` may omit it,
+ * and the WebSocket handler has always read `null` as no new items).
  */
 export function validateResponsesRequestShape(
   req: ResponsesRequest,
   { requireInput = true }: { requireInput?: boolean } = {},
 ): string | undefined {
   const input: unknown = req.input;
-  if (input === undefined && !requireInput) return validateResponsesTools(req.tools);
+  if (input == null && !requireInput) return validateResponsesTools(req.tools);
   if (typeof input !== "string" && !Array.isArray(input)) {
     return "input must be a string or an array";
   }
