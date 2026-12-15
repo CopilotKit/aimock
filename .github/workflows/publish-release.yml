@@ -36,49 +36,6 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # tomllib (Python 3.11+) reads the pytest version below; pin the
-      # interpreter rather than trust the runner image's python3.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Check if pytest version is on PyPI
-        # This check runs here, in the ungated build job, so that publish-pytest
-        # (environment: pypi) is skipped when there is nothing to publish. A
-        # job skipped by its `if:` creates no pending deployment. Before this,
-        # every push to main that did not change a version still started
-        # publish-pytest, which then waited for a pypi approval it did not
-        # need. publish-pytest keeps its own pip check, which decides the
-        # build and the publish.
-        #
-        # 200 = on PyPI, 404 = not on PyPI. Any other answer is not a verdict:
-        # retry, then leave publish-pytest enabled with a warning, so that a
-        # real release is never skipped because PyPI was down.
-        id: pytest_check
-        run: |
-          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('packages/aimock-pytest/pyproject.toml', 'rb'))['project']['version'])")
-          echo "pytest_version=${VERSION}" >> "$GITHUB_OUTPUT"
-          URL="https://pypi.org/pypi/aimock-pytest/${VERSION}/json"
-          for ATTEMPT in 1 2 3; do
-            CODE=$(curl -sS -o /dev/null -w '%{http_code}' "${URL}" || true)
-            case "${CODE}" in
-              200)
-                echo "aimock-pytest ${VERSION} is on PyPI; publish-pytest will be skipped"
-                echo "pytest_published=true" >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-              404)
-                echo "aimock-pytest ${VERSION} is not on PyPI; publish-pytest will run"
-                echo "pytest_published=false" >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-            esac
-            echo "attempt ${ATTEMPT}: PyPI answered '${CODE}' for ${URL}"
-            if [ "${ATTEMPT}" -lt 3 ]; then sleep $((ATTEMPT * 5)); fi
-          done
-          echo "::warning::Could not tell whether aimock-pytest ${VERSION} is on PyPI; publish-pytest stays enabled and its own check decides"
-          echo "pytest_published=false" >> "$GITHUB_OUTPUT"
-
       - name: Sync package.json description from README
         if: steps.check.outputs.published == 'false'
         run: |
@@ -111,6 +68,58 @@ jobs:
           path: .
           include-hidden-files: true
           retention-days: 1
+
+      # tomllib (Python 3.11+) reads the pytest version below; pin the
+      # interpreter rather than trust the runner image's python3. Like the
+      # probe, it must not be able to fail the job that npm publish needs.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        continue-on-error: true
+        with:
+          python-version: "3.12"
+
+      - name: Check if pytest version is on PyPI
+        # This check runs in the ungated build job, so that publish-pytest
+        # (environment: pypi) is skipped when there is nothing to publish. A
+        # job skipped by its `if:` creates no pending deployment. Before this,
+        # every push to main that did not change a version still started
+        # publish-pytest, which then waited for a pypi approval it did not
+        # need. publish-pytest keeps its own pip check, which decides the
+        # build and the publish.
+        #
+        # It runs after "Upload workspace", is time-bounded, and cannot fail
+        # the job, so PyPI trouble never delays or blocks the npm publish.
+        #
+        # 200 = on PyPI, 404 = not on PyPI. Any other answer is not a verdict:
+        # retry, then leave publish-pytest enabled with a warning, so that a
+        # real release is never skipped because PyPI was down. If this step
+        # fails or times out, pytest_published is empty, which publish-pytest
+        # also treats as "not on PyPI".
+        id: pytest_check
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('packages/aimock-pytest/pyproject.toml', 'rb'))['project']['version'])")
+          echo "pytest_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          URL="https://pypi.org/pypi/aimock-pytest/${VERSION}/json"
+          for ATTEMPT in 1 2 3; do
+            CODE=$(curl -sS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "${URL}" || true)
+            case "${CODE}" in
+              200)
+                echo "aimock-pytest ${VERSION} is on PyPI; publish-pytest will be skipped"
+                echo "pytest_published=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              404)
+                echo "aimock-pytest ${VERSION} is not on PyPI; publish-pytest will run"
+                echo "pytest_published=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+            echo "attempt ${ATTEMPT}: PyPI answered '${CODE}' for ${URL}"
+            if [ "${ATTEMPT}" -lt 3 ]; then sleep $((ATTEMPT * 5)); fi
+          done
+          echo "::warning::Could not tell whether aimock-pytest ${VERSION} is on PyPI; publish-pytest stays enabled and its own check decides"
+          echo "pytest_published=false" >> "$GITHUB_OUTPUT"
 
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -207,7 +216,7 @@ jobs:
     # ran (and waited for pypi approval) on every push to main.
     if: >-
       always() &&
-      needs.build.outputs.pytest_published == 'false' &&
+      needs.build.outputs.pytest_published != 'true' &&
       (needs.publish.result == 'success' || needs.build.outputs.published == 'true')
     runs-on: ubuntu-latest
     environment: pypi

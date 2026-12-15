@@ -85,7 +85,11 @@ describe("release workflow pypi gate", () => {
   );
 
   /** Run the committed probe body with `curl` answering `codes` in turn. */
-  function observe(codes: string[]): { outputs: Record<string, string>; stdout: string } {
+  function observe(codes: string[]): {
+    outputs: Record<string, string>;
+    stdout: string;
+    curlArgs: string[];
+  } {
     const dir = mkdtempSync(join(tmpdir(), "pypi-probe-"));
     try {
       mkdirSync(join(dir, "packages/aimock-pytest"), { recursive: true });
@@ -115,16 +119,15 @@ describe("release workflow pypi gate", () => {
         encoding: "utf8",
       });
       expect(res.status, res.stdout + res.stderr).toBe(0);
-      expect(readFileSync(join(dir, "curl.log"), "utf8")).toContain(
-        "https://pypi.org/pypi/aimock-pytest/9.8.7/json",
-      );
+      const curlArgs = readFileSync(join(dir, "curl.log"), "utf8").split("\n").filter(Boolean);
+      expect(curlArgs.join("\n")).toContain("https://pypi.org/pypi/aimock-pytest/9.8.7/json");
       const outputs = Object.fromEntries(
         readFileSync(join(dir, "out"), "utf8")
           .split("\n")
           .filter(Boolean)
           .map((l) => l.split("=", 2) as [string, string]),
       );
-      return { outputs, stdout: res.stdout };
+      return { outputs, stdout: res.stdout, curlArgs };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -135,9 +138,38 @@ describe("release workflow pypi gate", () => {
     expect(build).not.toMatch(/^ {4}environment:/m);
     expect(build).toContain("pytest_published: ${{ steps.pytest_check.outputs.pytest_published }}");
     expect(jobBlock("publish-pytest")).toContain(
-      "needs.build.outputs.pytest_published == 'false' &&",
+      "needs.build.outputs.pytest_published != 'true' &&",
     );
   });
+
+  it("the PyPI probe runs after the npm artifact upload, with a step timeout", () => {
+    // PyPI trouble must never delay or block the npm publish, which waits on
+    // the "workspace" artifact uploaded earlier in this job.
+    const lines = jobBlock("build").split("\n");
+    const upload = lines.findIndex((l) => l.includes("- name: Upload workspace"));
+    const python = lines.findIndex((l) => l.includes("uses: actions/setup-python@"));
+    const probe = lines.findIndex((l) => l.includes(`- name: ${PROBE_STEP}`));
+    expect(upload, "no Upload workspace step").toBeGreaterThan(-1);
+    expect(python, "setup-python runs before the npm artifact upload").toBeGreaterThan(upload);
+    expect(probe, "the PyPI probe runs before the npm artifact upload").toBeGreaterThan(upload);
+    const next = lines.findIndex((l, i) => i > probe && /^\s*- (name|uses): /.test(l));
+    const step = lines.slice(probe, next === -1 ? undefined : next);
+    expect(step.some((l) => /^\s*timeout-minutes: \d+\s*$/.test(l))).toBe(true);
+    // A timed-out or failed probe must not fail the job that npm publish needs.
+    expect(step.some((l) => /^\s*continue-on-error: true\s*$/.test(l))).toBe(true);
+  });
+
+  it.skipIf(!PYTHON)(
+    "EXECUTED: every PyPI request is bounded by connect and total timeouts",
+    () => {
+      const { curlArgs } = observe(["000", "000", "000"]);
+      expect(curlArgs).toHaveLength(3);
+      for (const args of curlArgs) {
+        expect(args).toMatch(/--connect-timeout \d+/);
+        expect(args).toMatch(/--max-time \d+/);
+      }
+    },
+  );
 
   it("finds a python with tomllib (a skipped guard here proves nothing in CI)", () => {
     if (!PYTHON && process.env.CI) throw new Error("no python3 with tomllib on this runner");
