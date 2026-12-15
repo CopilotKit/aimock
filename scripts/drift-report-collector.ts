@@ -2471,7 +2471,8 @@ export function collectDriftEntries(results: VitestJsonResult): CollectResult {
   const entries: DriftEntry[] = [];
   const quarantine: QuarantineEntry[] = [];
   const timeouts: TimeoutEntry[] = [];
-  let unparseable = 0;
+  // Failures no recognizer claimed, with their raw pre-strip locations (O-1).
+  const unparseableFailures: { message: string; testName: string; rawLocation: string }[] = [];
 
   for (const file of results.testResults) {
     for (const assertion of file.assertionResults) {
@@ -2766,7 +2767,11 @@ export function collectDriftEntries(results: VitestJsonResult): CollectResult {
           continue;
         }
 
-        unparseable++;
+        unparseableFailures.push({
+          message: fullMessage,
+          testName,
+          rawLocation: extractRawLocation(fullMessage),
+        });
         continue;
       }
 
@@ -2851,44 +2856,12 @@ export function collectDriftEntries(results: VitestJsonResult): CollectResult {
       console.warn(`  - ${q.testName} @ ${q.rawLocation || "<no frame>"}`);
   }
 
-  if (unparseable > 0 && entries.length === 0) {
-    // Collect the unparseable failure messages (with their raw pre-strip
-    // locations) to classify them. O-1: capture file:line BEFORE stripping.
-    const unparseableFailures: { message: string; testName: string; rawLocation: string }[] = [];
-    for (const file of results.testResults) {
-      for (const assertion of file.assertionResults) {
-        if (assertion.status !== "failed" || assertion.failureMessages.length === 0) continue;
-        const fullMessage = assertion.failureMessages.join("\n");
-        const testName = `${assertion.ancestorTitles.join(" ")} > ${assertion.title}`;
-        const parsed = parseDriftBlock(fullMessage);
-        if (!parsed || parsed.diffs.length === 0) {
-          // Canary and WS-handshake shapes are handled above (they became
-          // entries) — only truly unparseable messages reach here. The handshake
-          // check is given the SAME `testName` the first pass used so the two
-          // passes cannot reach different verdicts on the same input. (This pass
-          // only runs when there are zero entries, which already implies the
-          // handshake recognizer claimed nothing, so no input distinguishes the
-          // two arguments today; passing the real name keeps that a property of
-          // the precondition rather than of a value chosen here.)
-          // Out-of-credit legs were claimed by the exit-6 lane in the pass above.
-          if (parseProviderQuotaExhausted(fullMessage) !== null) continue;
-          if (parseKnownModelsCanary(fullMessage) !== null) continue;
-          if (parseWSHandshakeFailure(fullMessage, testName) !== null) continue;
-          // Recognized zero-observation live timeouts were claimed by the
-          // timeout lane in the pass above; they are not unparseable.
-          if (parseLiveTimeout(fullMessage) !== null) continue;
-          // A recognized server close was claimed above too — either as an
-          // attributed refusal, an explicit quarantine entry, or the exit-6 lane.
-          if (parseWSServerClose(fullMessage) !== null) continue;
-          unparseableFailures.push({
-            message: fullMessage,
-            testName,
-            rawLocation: extractRawLocation(fullMessage),
-          });
-        }
-      }
-    }
-
+  // Classified whether or not other failures produced drift entries: a parseable
+  // critical entry must never hide an unparseable sibling. That gate masked real
+  // failures behind exit-2 nights (2026-11-15 to 2026-12-12). computeExitCode
+  // still ranks a critical (2) above a quarantine (5); the report and the alert
+  // summary carry both.
+  if (unparseableFailures.length > 0) {
     const unparseableMessages = unparseableFailures.map((f) => f.message);
     for (const msg of unparseableMessages) {
       console.warn(`  Unparseable failure message (first 300 chars): ${msg.slice(0, 300)}`);
@@ -2929,10 +2902,6 @@ export function collectDriftEntries(results: VitestJsonResult): CollectResult {
         });
       }
     }
-  } else if (unparseable > 0) {
-    console.warn(
-      `WARNING: ${unparseable} test failure(s) did not contain parseable drift data (${entries.length} drift entries collected).`,
-    );
   }
 
   const quotaLegs = timeouts.filter((t) => t.providerQuotaExhausted !== undefined);

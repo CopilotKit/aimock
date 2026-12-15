@@ -2781,12 +2781,91 @@ describe("collectDriftEntries", () => {
     expect(entries[0].builderFile).toBe("src/helpers.ts");
     expect(entries[0].diffs).toHaveLength(1);
     expect(entries[0].diffs[0].severity).toBe("critical");
-    // When real drift entries ARE present, a mixed-in unparseable sibling stays
-    // TOLERATED (warn-only) rather than quarantined — the quarantine path only
-    // fires for the all-unparseable, zero-entries case (former throw site).
-    expect(quarantineOf(result)).toEqual([]);
-    // A critical entry present → exit 2 (dominates any tolerated sibling).
+    // The unparseable sibling is quarantined even though a drift entry exists.
+    const q = quarantineOf(result);
+    expect(q).toHaveLength(1);
+    expect(q[0].testName).toBe("unrelated suite > some other failure");
+    // A critical entry present → exit 2: critical still outranks quarantine.
     expect(exitCodeOf(result)).toBe(2);
+  });
+
+  // Shape of the Drift Tests run 49075228027 (2026-12-12 PST): two critical
+  // /models canary entries plus unparseable live failures. The collector used to
+  // classify unparseable failures only when NO entries were collected, so these
+  // were dropped with a warning and the run exited 2 with an empty quarantine
+  // (2026-11-15 to 2026-12-12). Messages are the real ones, trimmed to the first
+  // line and frame (bedrock from run 49225447180, vertex from run 49476980356).
+  const MASKED_UNPARSEABLE = [
+    {
+      ancestorTitles: ["native AWS misbehavior"],
+      title: "invoke K5 stream=false",
+      message:
+        "Error: Invalid Invoke contract: usage field\n" +
+        "    at requireContract (/home/runner/work/aimock/aimock/src/__tests__/drift/bedrock-misbehavior-live.drift.ts:466:25)",
+    },
+    {
+      ancestorTitles: ["Vertex native recurring modeled-contract observations"],
+      title: "k5-object records a target comparison or approved non-trigger",
+      message:
+        'AssertionError: {"cell":"k5-object","classification":"FAILURE","terminal":"STOP","reason":"WIRE_OR_SDK_REJECTED"}: ' +
+        "expected [ 'TARGET_COMPARED', 'NOT_TRIGGERED' ] to include 'FAILURE'\n" +
+        "    at /home/runner/work/aimock/aimock/src/__tests__/drift/vertex-misbehavior.drift.ts:1961:11",
+    },
+  ];
+  function maskedRunResult(canaryDiffs: ShapeDiff[]) {
+    return makeResult([
+      makeAssertion({
+        status: "failed",
+        ancestorTitles: ["Google Gemini model-family availability"],
+        title: "live /models contains no unclassified family",
+        failureMessages: [
+          `AssertionError: ${formatDriftReport("Google Gemini (live /models family canary)", canaryDiffs)}: ` +
+            "expected [ 'gemini-transcribe-1' ] to deeply equal []",
+        ],
+      }),
+      ...MASKED_UNPARSEABLE.map((failure) =>
+        makeAssertion({
+          status: "failed",
+          ancestorTitles: failure.ancestorTitles,
+          title: failure.title,
+          failureMessages: [failure.message],
+        }),
+      ),
+    ]);
+  }
+  const CANARY_DIFF: ShapeDiff = {
+    path: "models/gemini-transcribe-1",
+    severity: "critical",
+    issue:
+      'Unclassified model family "gemini-transcribe-1" in gemini /models — add it to ' +
+      "includeFamilies (aimock mocks it) or excludeFamilies (non-text / retired / preview) in model-registry.ts",
+    expected: "(family in includeFamilies ∪ excludeFamilies)",
+    real: "gemini-transcribe-1",
+    mock: "<no mock leg — live /models family canary>",
+  };
+
+  it("quarantines unparseable failures beside a critical drift entry (2026-12-12 run shape)", () => {
+    const result = collectDriftEntries(maskedRunResult([CANARY_DIFF]));
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].provider).toBe("Google Gemini");
+    expect(result.quarantine.map((q) => q.testName)).toEqual([
+      "native AWS misbehavior > invoke K5 stream=false",
+      "Vertex native recurring modeled-contract observations > k5-object records a target comparison or approved non-trigger",
+    ]);
+    expect(result.quarantine.map((q) => q.rawLocation)).toEqual([
+      "/home/runner/work/aimock/aimock/src/__tests__/drift/bedrock-misbehavior-live.drift.ts:466:25",
+      "/home/runner/work/aimock/aimock/src/__tests__/drift/vertex-misbehavior.drift.ts:1961:11",
+    ]);
+    // Critical (2) still outranks quarantine (5); the report carries both.
+    expect(exitCodeOf(maskedRunResult([CANARY_DIFF]))).toBe(2);
+  });
+
+  it("exits 5 when unparseable failures sit beside only non-critical drift entries", () => {
+    const result = maskedRunResult([{ ...CANARY_DIFF, severity: "warning" }]);
+    expect(entriesOf(result)).toHaveLength(1);
+    expect(quarantineOf(result)).toHaveLength(2);
+    // Was 0 (clean) before: a warning-only entry hid both failures entirely.
+    expect(exitCodeOf(result)).toBe(5);
   });
 
   it("ignores passed assertions in a mixed result set", () => {
