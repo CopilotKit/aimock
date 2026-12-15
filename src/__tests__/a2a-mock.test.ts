@@ -869,6 +869,19 @@ describe("A2AMock", () => {
       expect(body.error.message).toBe("Parse error");
     });
 
+    it("returns -32601 for a method named after an Object.prototype member", async () => {
+      a2a = new A2AMock();
+      a2a.registerAgent({ name: "proto" });
+      const url = await a2a.start();
+
+      const res = await post(url, "/", jsonRpc("constructor", {}));
+
+      expect(res.status).toBe(200);
+      const body = JSON.parse(res.data);
+      expect(body.error.code).toBe(-32601);
+      expect(body.error.message).toBe("Method not found");
+    });
+
     it("throws when registering patterns for unregistered agent", () => {
       a2a = new A2AMock();
       expect(() => a2a!.onMessage("ghost", "x", [{ text: "y" }])).toThrow(
