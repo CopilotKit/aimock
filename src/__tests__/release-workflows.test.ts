@@ -23,7 +23,7 @@ const unitTests = readFileSync(resolve(__dirname, "../../.github/workflows/test-
 describe("release workflow sequencing", () => {
   it("publishes pytest only from the Release workflow after npm", () => {
     const pytestJob = release.slice(release.indexOf("  publish-pytest:"));
-    expect(pytestJob).toContain("needs: [build, publish]");
+    expect(pytestJob).toContain("needs: [build, publish, pytest-probe]");
     expect(pytestJob).toContain("environment: pypi");
     // Behaviour of this gate — including that it retries npm rather than
     // racing it — lives in npm-publish-verify-workflow.test.ts, which executes
@@ -45,11 +45,12 @@ describe("unit-test CLI coverage", () => {
  *
  * publish-pytest has `environment: pypi`. When its job `if:` passes, GitHub
  * creates a pending deployment and the run waits for approval. Before the
- * build job checked PyPI, that `if:` passed on every push to main where npm
+ * pytest-probe job checked PyPI, that `if:` passed on every push to main where npm
  * already had the version, so each such push left a Release run waiting.
  */
 describe("release workflow pypi gate", () => {
   const PROBE_STEP = "Check if pytest version is on PyPI";
+  const PROBE_JOB = "pytest-probe";
 
   function jobBlock(name: string): string {
     const start = release.indexOf(`\n  ${name}:\n`);
@@ -61,9 +62,9 @@ describe("release workflow pypi gate", () => {
 
   /** The probe step's `run: |` body, dedented. Throws if it is not found. */
   function probeBody(): string {
-    const lines = jobBlock("build").split("\n");
+    const lines = jobBlock(PROBE_JOB).split("\n");
     const at = lines.findIndex((l) => l.includes(`- name: ${PROBE_STEP}`));
-    if (at === -1) throw new Error(`build job: no step named ${PROBE_STEP}`);
+    if (at === -1) throw new Error(`${PROBE_JOB} job: no step named ${PROBE_STEP}`);
     let i = at + 1;
     while (i < lines.length && !/^\s*run: \|\s*$/.test(lines[i])) {
       if (/^\s*- (name|uses): /.test(lines[i])) throw new Error(`${PROBE_STEP}: no run block`);
@@ -79,7 +80,7 @@ describe("release workflow pypi gate", () => {
     return out.join("\n").trimEnd() + "\n";
   }
 
-  /** A python3 with tomllib (3.11+), as setup-python gives the build job. */
+  /** A python3 with tomllib (3.11+), as setup-python gives the probe job. */
   const PYTHON = ["python3.13", "python3.12", "python3.11", "python3"].find(
     (p) => spawnSync(p, ["-c", "import tomllib"], { stdio: "ignore" }).status === 0,
   );
@@ -133,30 +134,33 @@ describe("release workflow pypi gate", () => {
     }
   }
 
-  it("publish-pytest is skipped unless the build job found the pytest version missing", () => {
+  it("the PyPI probe is its own ungated job, with a job timeout", () => {
+    const probe = jobBlock(PROBE_JOB);
+    expect(probe, "the probe job must not have an approval gate").not.toMatch(/^ {4}environment:/m);
+    expect(probe).toMatch(/^ {4}timeout-minutes: \d+\s*$/m);
+    expect(probe).toContain(`- name: ${PROBE_STEP}`);
+    expect(probe).toContain("pytest_published: ${{ steps.pytest_check.outputs.pytest_published }}");
+    // PyPI trouble must never delay or block npm: nothing PyPI-related in build.
     const build = jobBlock("build");
-    expect(build).not.toMatch(/^ {4}environment:/m);
-    expect(build).toContain("pytest_published: ${{ steps.pytest_check.outputs.pytest_published }}");
-    expect(jobBlock("publish-pytest")).toContain(
-      "needs.build.outputs.pytest_published != 'true' &&",
-    );
+    expect(build).not.toContain(PROBE_STEP);
+    expect(build).not.toContain("actions/setup-python@");
+    expect(build).not.toContain("continue-on-error");
   });
 
-  it("the PyPI probe runs after the npm artifact upload, with a step timeout", () => {
-    // PyPI trouble must never delay or block the npm publish, which waits on
-    // the "workspace" artifact uploaded earlier in this job.
-    const lines = jobBlock("build").split("\n");
-    const upload = lines.findIndex((l) => l.includes("- name: Upload workspace"));
-    const python = lines.findIndex((l) => l.includes("uses: actions/setup-python@"));
-    const probe = lines.findIndex((l) => l.includes(`- name: ${PROBE_STEP}`));
-    expect(upload, "no Upload workspace step").toBeGreaterThan(-1);
-    expect(python, "setup-python runs before the npm artifact upload").toBeGreaterThan(upload);
-    expect(probe, "the PyPI probe runs before the npm artifact upload").toBeGreaterThan(upload);
-    const next = lines.findIndex((l, i) => i > probe && /^\s*- (name|uses): /.test(l));
-    const step = lines.slice(probe, next === -1 ? undefined : next);
-    expect(step.some((l) => /^\s*timeout-minutes: \d+\s*$/.test(l))).toBe(true);
-    // A timed-out or failed probe must not fail the job that npm publish needs.
-    expect(step.some((l) => /^\s*continue-on-error: true\s*$/.test(l))).toBe(true);
+  it("npm publish does not wait for the PyPI probe", () => {
+    const publish = jobBlock("publish");
+    expect(publish).toMatch(/^ {4}needs: build\s*$/m);
+    expect(publish).not.toContain(PROBE_JOB);
+  });
+
+  it("publish-pytest runs only when the probe did not find the version on PyPI", () => {
+    const job = jobBlock("publish-pytest");
+    expect(job).toContain(`needs: [build, publish, ${PROBE_JOB}]`);
+    // != true: an empty output (probe failed or timed out) fails open.
+    expect(job).toContain(`needs.${PROBE_JOB}.outputs.pytest_published != 'true'`);
+    // A cancelled run must not open a pypi pending deployment.
+    expect(job).toContain("!cancelled()");
+    expect(job).not.toContain("always()");
   });
 
   it.skipIf(!PYTHON)(
