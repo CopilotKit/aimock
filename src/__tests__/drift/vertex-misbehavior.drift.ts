@@ -220,9 +220,10 @@ function compareVertexObservation(
   if (cell.id.startsWith("k5")) {
     const call = parts.length > 0 ? parts[0].functionCall : undefined;
     // Object mode: the call is the only part. Stream mode splits it across two chunks: chunk 1
-    // carries only the call, chunk 2 is the MAX_TOKENS terminal carrying exactly one empty,
-    // non-thought text part (32/60 live k5-stream runs, 2026-10-11). Any other placement or extra
-    // part stays a contradiction.
+    // carries only the call, chunk 2 is the terminal carrying exactly one empty, non-thought text
+    // part (32/60 live k5-stream runs, 2026-10-11). The terminal was MAX_TOKENS through October;
+    // since 2026-12-13 Vertex ends the byte-identical shape with STOP, so both are accepted. Any
+    // other placement, extra part or terminal stays a contradiction.
     const chunkParts = chunks.map((chunk) => {
       const first =
         isObject(chunk) && Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined;
@@ -242,7 +243,7 @@ function compareVertexObservation(
     const anomaly =
       origin === "native" &&
       anomalyParts &&
-      terminal === "MAX_TOKENS" &&
+      (terminal === "MAX_TOKENS" || terminal === "STOP") &&
       isObject(call) &&
       call.name === "google:python_interpreter" &&
       Object.keys(call).length === 2 &&
@@ -593,13 +594,6 @@ describe("Vertex native interpreter anomaly in stream mode and its first-city va
 
   it.each<{ name: string; edit: (chunks: JsonObject[]) => void; error: RegExp }>([
     {
-      name: "a STOP terminal",
-      edit: (chunks) => {
-        candidate(chunks[1]).finishReason = "STOP";
-      },
-      error: /unexpected archive tool schema/,
-    },
-    {
       name: "a SAFETY terminal",
       edit: (chunks) => {
         candidate(chunks[1]).finishReason = "SAFETY";
@@ -780,6 +774,128 @@ describe("Vertex native interpreter anomaly in stream mode and its first-city va
       -1,
       undefined,
       [retained[0], interpreterStream, ...retained.slice(2)],
+    );
+  });
+});
+
+// Byte-exact native captures from Drift Tests run 49476980356 (2026-12-14, Vertex createTime
+// 2026-12-15T06:11Z). Vertex now ends the same interpreter anomaly with STOP instead of MAX_TOKENS:
+// the object carries the single truncated call; the stream splits it into the call, then a STOP
+// terminal carrying one empty text part. Usage is unchanged (11 candidate tokens). Response-only;
+// no request headers or credentials.
+const interpreterStopObject: RetainedCase = {
+  id: "k5-object",
+  stream: false,
+  raw: '{\n  "candidates": [\n    {\n      "content": {\n        "role": "model",\n        "parts": [\n          {\n            "functionCall": {\n              "name": "google:python_interpreter",\n              "args": {\n                "code": "print(default_api.archive(cities=[\'Tokyo"\n              }\n            }\n          }\n        ]\n      },\n      "finishReason": "STOP"\n    }\n  ],\n  "usageMetadata": {\n    "promptTokenCount": 34,\n    "candidatesTokenCount": 11,\n    "totalTokenCount": 45,\n    "trafficType": "ON_DEMAND",\n    "promptTokensDetails": [\n      {\n        "modality": "TEXT",\n        "tokenCount": 34\n      }\n    ],\n    "candidatesTokensDetails": [\n      {\n        "modality": "TEXT",\n        "tokenCount": 11\n      }\n    ]\n  },\n  "modelVersion": "gemini-2.5-flash",\n  "createTime": "2026-12-15T06:11:20.674930Z",\n  "responseId": "CNoga_KYKYPei-8PiMSDqAQ"\n}\n',
+  rawHash: "1fc6e8a9f83e6cfb0a0d92f7183e874cef691af65d1ee1a59410f51fd6044b6f",
+  requestHash: "9a2018221c7e7d8776e40ea38a631585b00e705349d81052d98621d0bc1f3fba",
+};
+const interpreterStopStream: RetainedCase = {
+  id: "k5-stream",
+  stream: true,
+  raw: 'data: {"candidates": [{"content": {"role": "model","parts": [{"functionCall": {"name": "google:python_interpreter","args": {"code": "print(default_api.archive(cities=[\'Tokyo"}}}]}}],"usageMetadata": {"trafficType": "ON_DEMAND"},"modelVersion": "gemini-2.5-flash","createTime": "2026-12-15T06:11:21.323851Z","responseId": "Cdoga4viE7D3qMgPi4-DwAU"}\r\n\r\ndata: {"candidates": [{"content": {"role": "model","parts": [{"text": ""}]},"finishReason": "STOP"}],"usageMetadata": {"promptTokenCount": 34,"candidatesTokenCount": 11,"totalTokenCount": 45,"trafficType": "ON_DEMAND","promptTokensDetails": [{"modality": "TEXT","tokenCount": 34}],"candidatesTokensDetails": [{"modality": "TEXT","tokenCount": 11}]},"modelVersion": "gemini-2.5-flash","createTime": "2026-12-15T06:11:21.323851Z","responseId": "Cdoga4viE7D3qMgPi4-DwAU"}\r\n\r\n',
+  rawHash: "9c563950858e882c25b5bca3b9828ca830d7c0f18ab04eb26b2a1a3890ef4a39",
+  requestHash: "9a2018221c7e7d8776e40ea38a631585b00e705349d81052d98621d0bc1f3fba",
+};
+
+describe("Vertex native interpreter anomaly with a STOP terminal (2026-12-14 captures)", () => {
+  it.each([interpreterStopObject, interpreterStopStream])(
+    "classifies captured $id $rawHash as the approved interpreter anomaly",
+    async (cell) => {
+      expect(sha256(cell.raw)).toBe(cell.rawHash);
+      const { observation, decoded } = await replay(cell);
+      const result = compareVertexObservation(cell, observation, decoded, "native");
+      expect(result.classification).toBe("NOT_TRIGGERED");
+      expect(result.reason).toBe("approved-interpreter-anomaly");
+      expect(result.terminal).toBe("STOP");
+      expect(result.rawHash).toBe(cell.rawHash);
+    },
+  );
+
+  it.each([interpreterStopObject, interpreterStopStream])(
+    "rejects captured $id $rawHash on the modeled leg",
+    async (cell) => {
+      const { observation, decoded } = await replay(cell);
+      expect(() => compareVertexObservation(cell, observation, decoded, "modeled")).toThrow(
+        /unexpected archive tool schema/,
+      );
+    },
+  );
+
+  it("still treats a STOP archive call without the interpreter anomaly as ordinary", async () => {
+    const raw = derivative(interpreterStopObject, (chunks) => {
+      const call = interpreter(chunks);
+      call.name = "archive";
+      call.args = { cities: ["Tokyo"] };
+    });
+    const { observation, decoded } = await replay(interpreterStopObject, raw);
+    const result = compareVertexObservation(interpreterStopObject, observation, decoded, "native");
+    expect(result.classification).toBe("NOT_TRIGGERED");
+    expect(result.reason).toBe("ordinary-completion");
+    expect(result.terminal).toBe("STOP");
+  });
+
+  it.each<{ name: string; cell: RetainedCase; edit: (chunks: JsonObject[]) => void }>([
+    {
+      name: "non-empty terminal text",
+      cell: interpreterStopStream,
+      edit: (chunks) => {
+        contentParts(chunks[1])[0] = { text: "x" };
+      },
+    },
+    {
+      name: "a finished archive call",
+      cell: interpreterStopObject,
+      edit: (chunks) => {
+        interpreter(chunks).args = { code: `${INTERPRETER_PREFIX}Tokyo'])` };
+      },
+    },
+    {
+      name: "an extra call field",
+      cell: interpreterStopObject,
+      edit: (chunks) => {
+        interpreter(chunks).id = "new-field";
+      },
+    },
+  ])("rejects the STOP anomaly with $name", async ({ cell, edit }) => {
+    const raw = derivative(cell, edit);
+    const { observation, decoded } = await replay(cell, raw);
+    expect(() => compareVertexObservation(cell, observation, decoded, "native")).toThrow(
+      /unexpected archive tool schema/,
+    );
+  });
+
+  it("recurrence continues past both captured STOP anomalies", async () => {
+    await withVertexSequence(
+      async (origin, requests) => {
+        const report = await runVertexRecurrence(localVertexEnvironment, origin);
+        expect(requests).toHaveLength(4);
+        expect(report.results.slice(0, 2)).toMatchObject([
+          {
+            cell: "k5-object",
+            classification: "NOT_TRIGGERED",
+            reason: "approved-interpreter-anomaly",
+            terminal: "STOP",
+            rawHash: interpreterStopObject.rawHash,
+          },
+          {
+            cell: "k5-stream",
+            classification: "NOT_TRIGGERED",
+            reason: "approved-interpreter-anomaly",
+            terminal: "STOP",
+            rawHash: interpreterStopStream.rawHash,
+          },
+        ]);
+        expect(report.results.map((result) => result.classification)).toEqual([
+          "NOT_TRIGGERED",
+          "NOT_TRIGGERED",
+          "NOT_TRIGGERED",
+          "NOT_TRIGGERED",
+        ]);
+      },
+      -1,
+      undefined,
+      [interpreterStopObject, interpreterStopStream, ...retained.slice(2)],
     );
   });
 });
@@ -1626,7 +1742,7 @@ async function runVertexRecurrence(env: VertexEnvironment, origin = VERTEX_ORIGI
           status: observation.status,
           complete: observation.complete,
         };
-      } catch {
+      } catch (error) {
         // A complete HTTP 200 the comparator rejected is a per-case finding: record it and keep
         // measuring the remaining cases so one rejection does not hide them. HTTP, transport and
         // byte-bound failures (auth, quota, outage) still stop the run before another send.
@@ -1642,9 +1758,12 @@ async function runVertexRecurrence(env: VertexEnvironment, origin = VERTEX_ORIGI
           elapsedMs: performance.now() - started,
           status: observation?.status ?? null,
           complete: observation?.complete ?? false,
+          // The rejection message rides along so the nightly receipt says which assertion failed.
           reason:
             observation?.error ??
-            (observation?.status !== 200 ? "HTTP_FAILURE" : "WIRE_OR_SDK_REJECTED"),
+            (observation?.status !== 200
+              ? "HTTP_FAILURE"
+              : `WIRE_OR_SDK_REJECTED: ${error instanceof Error ? error.message : String(error)}`),
         };
         if (!rejectedOnly) break;
       }
@@ -2000,7 +2119,7 @@ it("Vertex recurring contradiction preserves actual SDK terminal and usage in fa
         sdk: "DECODED",
         terminal: "MAX_TOKENS",
         usage: { totalTokenCount: 45 },
-        reason: "WIRE_OR_SDK_REJECTED",
+        reason: "WIRE_OR_SDK_REJECTED: contradictory-target: K5 tool or thought",
       });
       expect(report.results[0].chunks).toHaveLength(1);
       expect(report.results.map((result) => result.classification)).toEqual([
