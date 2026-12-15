@@ -43,6 +43,7 @@ import {
   servedToolArgs,
   prepareOpenAIChatMisbehavior,
   resolveOpenAIChatMisbehaviorUsage,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { interactionsResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic } from "./router.js";
@@ -563,8 +564,7 @@ export function buildInteractionsTextSSEEvents(
       event_id: nextEventId(),
     });
   } else {
-    for (let i = 0; i < content.length; i += chunkSize) {
-      const slice = content.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(content, chunkSize)) {
       events.push({
         event_type: "step.delta",
         index: 0,
@@ -689,8 +689,7 @@ function pushTextStepEvents(
       event_id: nextEventId(),
     });
   } else {
-    for (let i = 0; i < content.length; i += chunkSize) {
-      const slice = content.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(content, chunkSize)) {
       events.push({
         event_type: "step.delta",
         index,
