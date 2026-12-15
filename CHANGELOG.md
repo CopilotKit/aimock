@@ -6,6 +6,10 @@
 
 - A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
 
+### Tests
+
+- Vertex k5 drift accepts the `google:python_interpreter` anomaly ending in `STOP` as well as `MAX_TOKENS`; a rejected case names the failed check; test-only (#755)
+
 ## [1.59.1] - 2026-12-14
 
 ### Changed
