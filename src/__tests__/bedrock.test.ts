@@ -1931,3 +1931,81 @@ describe("POST /model/{modelId}/converse (strict mode)", () => {
     expect(body.error.message).toMatch(SKIPPED_BY_STATE_RE);
   });
 });
+
+describe("Bedrock Converse request validation", () => {
+  const user = { role: "user", content: [{ text: "hello" }] };
+  const cases: [string, object, string][] = [
+    [
+      "assistant content that is not an array",
+      { messages: [user, { role: "assistant", content: "oops" }] },
+      "messages[1].content must be an array",
+    ],
+    [
+      "a null assistant content block",
+      { messages: [user, { role: "assistant", content: [null] }] },
+      "messages[1].content[0] must not be null",
+    ],
+    [
+      "a null toolResult.content item",
+      {
+        messages: [
+          { role: "user", content: [{ toolResult: { toolUseId: "t1", content: [null] } }] },
+        ],
+      },
+      "messages[0].content[0].toolResult.content[0] must not be null",
+    ],
+    [
+      "a null toolConfig.tools entry",
+      { messages: [user], toolConfig: { tools: [null] } },
+      "toolConfig.tools[0] must not be null",
+    ],
+    [
+      "a toolConfig.tools entry without toolSpec",
+      { messages: [user], toolConfig: { tools: [{}] } },
+      "toolConfig.tools[0] must set toolSpec, cachePoint or systemTool",
+    ],
+    [
+      "a null toolSpec",
+      { messages: [user], toolConfig: { tools: [{ toolSpec: null }] } },
+      "toolConfig.tools[0].toolSpec must not be null",
+    ],
+  ];
+
+  for (const path of ["converse", "converse-stream"]) {
+    for (const [name, body, message] of cases) {
+      it(`/${path} returns 400 for ${name}`, async () => {
+        instance = await createServer([
+          { match: { userMessage: "hello" }, response: { content: "Hi" } },
+        ]);
+        const res = await post(
+          `${instance.url}/model/anthropic.claude-3-5-sonnet-20241022-v2:0/${path}`,
+          body,
+        );
+        expect(res.status).toBe(400);
+        expect(JSON.parse(res.body).error.message).toBe(`Invalid request: ${message}`);
+      });
+    }
+
+    // A Converse Tool is a union of toolSpec, cachePoint and systemTool: the last two are valid
+    // and must not be refused, nor crash the toolSpec conversion.
+    it(`/${path} accepts cachePoint and systemTool entries in toolConfig.tools`, async () => {
+      instance = await createServer([
+        { match: { userMessage: "hello" }, response: { content: "Hi" } },
+      ]);
+      const res = await post(
+        `${instance.url}/model/anthropic.claude-3-5-sonnet-20241022-v2:0/${path}`,
+        {
+          messages: [user],
+          toolConfig: {
+            tools: [
+              { toolSpec: { name: "get_weather", inputSchema: { json: { type: "object" } } } },
+              { cachePoint: { type: "default" } },
+              { systemTool: { name: "nova_grounding" } },
+            ],
+          },
+        },
+      );
+      expect(res.status).toBe(200);
+    });
+  }
+});
