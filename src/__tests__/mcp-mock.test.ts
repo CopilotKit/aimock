@@ -926,6 +926,19 @@ describe("MCPMock", () => {
       expect(data.error.code).toBe(-32700);
     });
 
+    it("method named after an Object.prototype member returns -32601", async () => {
+      mcp = new MCPMock();
+      const url = await mcp.start();
+      const sessionId = await initSession(url);
+
+      const res = await jsonRpc(url, "/", "__proto__", {}, 2, { "mcp-session-id": sessionId });
+
+      expect(res.status).toBe(200);
+      const data = JSON.parse(res.body);
+      expect(data.error.code).toBe(-32601);
+      expect(data.error.message).toBe("Method not found");
+    });
+
     it("non-POST/non-DELETE method is rejected in mounted mode", async () => {
       mcp = new MCPMock();
       llm = new LLMock();

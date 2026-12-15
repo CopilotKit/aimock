@@ -512,4 +512,71 @@ describe("createJsonRpcDispatcher", () => {
     // Handlers called with null id for each notification
     expect(handler).toHaveBeenCalledTimes(2);
   });
+
+  // Inherited Object.prototype members are not registered methods.
+  const inheritedNames = ["constructor", "toString", "__proto__", "valueOf", "hasOwnProperty"];
+
+  it.each(inheritedNames)("returns -32601 for request method %s", async (method) => {
+    const dispatch = createJsonRpcDispatcher({ methods: { echo: echoHandler } });
+    const { req, res } = makeReqRes();
+
+    await dispatch(req, res, JSON.stringify({ jsonrpc: "2.0", method, params: { a: 1 }, id: 7 }));
+
+    expect(res._statusCode).toBe(200);
+    expect(parseBody(res)).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      error: { code: -32601, message: "Method not found" },
+    });
+    expect(echoHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(inheritedNames)("ignores notification method %s", async (method) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onNotification = vi.fn();
+    const dispatch = createJsonRpcDispatcher({ methods: { echo: echoHandler }, onNotification });
+    const { req, res } = makeReqRes();
+
+    try {
+      await dispatch(req, res, JSON.stringify({ jsonrpc: "2.0", method, params: { a: 1 } }));
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(res._statusCode).toBe(202);
+    expect(res._body).toBe("");
+    expect(onNotification).toHaveBeenCalledWith(method, { a: 1 });
+    expect(echoHandler).not.toHaveBeenCalled();
+  });
+
+  it("answers inherited names in a batch per entry, next to a registered method", async () => {
+    const dispatch = createJsonRpcDispatcher({ methods: { echo: echoHandler } });
+    const { req, res } = makeReqRes();
+
+    const batch = [
+      { jsonrpc: "2.0", method: "echo", params: { a: 1 }, id: 1 },
+      { jsonrpc: "2.0", method: "toString", id: 2 },
+      { jsonrpc: "2.0", method: "constructor", params: { b: 2 }, id: 3 },
+    ];
+    await dispatch(req, res, JSON.stringify(batch));
+
+    expect(parseBody(res)).toEqual([
+      { jsonrpc: "2.0", id: 1, result: { a: 1 } },
+      { jsonrpc: "2.0", id: 2, error: { code: -32601, message: "Method not found" } },
+      { jsonrpc: "2.0", id: 3, error: { code: -32601, message: "Method not found" } },
+    ]);
+  });
+
+  it("dispatches a registered method from a null-prototype methods object", async () => {
+    const methods = Object.assign(Object.create(null) as Record<string, MethodHandler>, {
+      echo: echoHandler,
+    });
+    const dispatch = createJsonRpcDispatcher({ methods });
+    const { req, res } = makeReqRes();
+
+    await dispatch(req, res, JSON.stringify({ jsonrpc: "2.0", method: "echo", params: 1, id: 1 }));
+
+    expect(parseBody(res)).toEqual({ jsonrpc: "2.0", id: 1, result: 1 });
+  });
 });

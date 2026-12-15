@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
+
 ## [1.59.1] - 2026-12-14
 
 ### Changed

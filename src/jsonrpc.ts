@@ -30,6 +30,16 @@ function isObject(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
+// Own property only: `methods[method]` walks `Object.prototype`, so `toString`,
+// `constructor` and friends would resolve to an inherited function instead of
+// `undefined` and be called as handlers.
+function lookupMethod(
+  methods: Record<string, MethodHandler>,
+  method: string,
+): MethodHandler | undefined {
+  return Object.hasOwn(methods, method) ? methods[method] : undefined;
+}
+
 async function processOne(
   entry: unknown,
   methods: Record<string, MethodHandler>,
@@ -56,7 +66,7 @@ async function processOne(
     }
     // Invoke the method handler for side effects (e.g., MCP notifications/initialized),
     // but discard the result — notifications MUST NOT produce responses per JSON-RPC 2.0.
-    const handler = methods[method];
+    const handler = lookupMethod(methods, method);
     if (handler) {
       try {
         await handler(params, null as unknown as string | number, req);
@@ -69,7 +79,7 @@ async function processOne(
 
   const reqId = typeof id === "string" || typeof id === "number" ? id : null;
 
-  const handler = methods[method];
+  const handler = lookupMethod(methods, method);
   if (!handler) {
     return errorResponse(-32601, "Method not found", reqId);
   }
