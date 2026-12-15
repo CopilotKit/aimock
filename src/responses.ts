@@ -584,6 +584,41 @@ export function validateResponsesTools(tools: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * The request-shape check shared by the HTTP and WebSocket handlers. Guards only shapes consumed by
+ * input conversion: other item fields may be intentionally ignored, and falsy message content
+ * normalizes to empty text. Returns the 400 message, or `undefined` when the request is usable.
+ * `requireInput: false` lets an absent or `null` `input` through (a WebSocket `response.create` may omit it,
+ * and the WebSocket handler has always read `null` as no new items).
+ */
+export function validateResponsesRequestShape(
+  req: ResponsesRequest,
+  { requireInput = true }: { requireInput?: boolean } = {},
+): string | undefined {
+  const input: unknown = req.input;
+  if (input == null && !requireInput) return validateResponsesTools(req.tools);
+  if (typeof input !== "string" && !Array.isArray(input)) {
+    return "input must be a string or an array";
+  }
+  if (Array.isArray(input)) {
+    for (const [index, item] of (input as Array<ResponsesInputItem | null>).entries()) {
+      if (item === null) return `input[${index}] must not be null`;
+      if (
+        (item.role === "system" ||
+          item.role === "developer" ||
+          item.role === "user" ||
+          item.role === "assistant") &&
+        item.content &&
+        typeof item.content !== "string" &&
+        !Array.isArray(item.content)
+      ) {
+        return `input[${index}].content must be a string or an array`;
+      }
+    }
+  }
+  return validateResponsesTools(req.tools);
+}
+
 // ─── Response building: fixture → Responses API format ──────────────────────
 
 function responsesStatus(finishReason: string | undefined, defaultStatus: string): string {
@@ -2099,32 +2134,7 @@ export async function handleResponses(
   // From here on, each journal entry keeps the body as the client sent it.
   journal = journal.withEntryFields({ requestBody: responsesReq });
 
-  // Guard only shapes consumed by input conversion. Other item fields may be
-  // intentionally ignored, and falsy message content normalizes to empty text.
-  let inputError: string | undefined;
-  if (typeof responsesReq.input !== "string" && !Array.isArray(responsesReq.input)) {
-    inputError = "input must be a string or an array";
-  } else if (Array.isArray(responsesReq.input)) {
-    for (const [index, item] of responsesReq.input.entries()) {
-      if (item === null) {
-        inputError = `input[${index}] must not be null`;
-        break;
-      }
-      if (
-        (item.role === "system" ||
-          item.role === "developer" ||
-          item.role === "user" ||
-          item.role === "assistant") &&
-        item.content &&
-        typeof item.content !== "string" &&
-        !Array.isArray(item.content)
-      ) {
-        inputError = `input[${index}].content must be a string or an array`;
-        break;
-      }
-    }
-  }
-  const validationError = inputError ?? validateResponsesTools(responsesReq.tools);
+  const validationError = validateResponsesRequestShape(responsesReq);
   if (validationError) {
     journal.add({
       method: req.method ?? "POST",

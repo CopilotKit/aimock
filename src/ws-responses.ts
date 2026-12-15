@@ -34,6 +34,7 @@ import {
   prepareResponsesMisbehavior,
   buildResponsesMisbehavior,
   type ResponsesRequest,
+  validateResponsesRequestShape,
   type ResponsesSSEEvent,
   type ResponsesInputItem,
   type ResponsesToolDef,
@@ -252,6 +253,22 @@ async function processMessage(
   const laneKey = streamId ?? "";
   const lane = state.lanes.get(laneKey) ?? {};
   state.lanes.set(laneKey, lane);
+
+  // Same shape check as the HTTP handler: a malformed `input` or `tools` is a 400, not a conversion crash.
+  const shapeError = validateResponsesRequestShape(parsed as unknown as ResponsesRequest, {
+    requireInput: false,
+  });
+  if (shapeError) {
+    journal.add({
+      method: "WS",
+      path: "/v1/responses",
+      headers: flattenHeaders(defaults.upgradeHeaders ?? {}),
+      body: parsed,
+      response: { status: 400, fixture: null },
+    });
+    send(buildErrorEvent(shapeError, "invalid_request_error", undefined, 400));
+    return;
+  }
 
   // Continuation: the conversation so far is the referenced response's context
   // and output, held by this connection; the request brings only what is new.
