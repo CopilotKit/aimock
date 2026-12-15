@@ -372,6 +372,7 @@ export const ADOPTER_DISPLAY: Record<string, AdopterDisplay> = {
   "rongxinzy/RongxinAI": { name: "RongxinAI", url: "https://www.rongxzyai.com" },
   // No homepage: the repo declares none, so the repo URL stands in, as for Ant Chat.
   "robertziel/busyyaks": { name: "BusyYaks", url: "https://github.com/robertziel/busyyaks" },
+  "langgenius/dify": { name: "Dify", url: "https://dify.ai" },
 };
 
 /**
@@ -435,6 +436,8 @@ export const EXCLUDED_ADOPTERS: Record<string, string> = {
     "Not an aimock user: an auto-generated list of the owner's starred repos, and the only occurrence is stars/CopilotKit/aimock.md, the generated entry for starring aimock. A star is not usage.",
   "ngophatneknha/ai-engineering-hub":
     "Copied content, not usage: every occurrence is under curated-courses/awesome-llm-apps/, copied from Shubhamsaboo/awesome-llm-apps, which is already on the wall. Personal learning hub; not a GitHub fork.",
+  "ogkai11/selene":
+    "Not an aimock user: tercumantanumut/selene under a new owner (same GitHub repo id, 1127266686), excluded on 11/30; the rename moved it past that entry. Still no package.json declares @copilotkit/aimock or @copilotkit/llmock, and every code-search hit is vitest's clearAllMocks or a local aiMocks variable.",
   "podhmo/llm-wiki-compiler":
     'Self-declared copy: README\'s first line is "Personal fork of https://github.com/atomicstrata/llm-wiki-compiler — do not merge". atomicstrata/llm-wiki-compiler is the original and is already on the wall.',
   "rivet-dev/agentos":
