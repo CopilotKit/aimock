@@ -41,6 +41,7 @@ import {
   toolArgsForWire,
   servedToolArgs,
   InvalidToolArgumentsError,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { converseResponseFormat, responseFormatField } from "./response-format.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
@@ -93,6 +94,7 @@ interface ConverseRequest {
   messages: ConverseMessage[];
   system?: { text: string }[];
   inferenceConfig?: { maxTokens?: number; temperature?: number };
+  // A Converse `Tool` is a union: toolSpec, cachePoint or systemTool (see validateConverseTools).
   toolConfig?: { tools: { toolSpec: ConverseToolSpec }[] };
   outputConfig?: unknown;
 }
@@ -308,12 +310,12 @@ function buildBedrockStreamTextEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: blockIndex, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -328,12 +330,12 @@ function buildBedrockStreamTextEvents(
     eventType: "contentBlockStart",
     payload: { contentBlockIndex: textBlockIndex, start: {} },
   });
-  for (let i = 0; i < content.length; i += chunkSize) {
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       eventType: "contentBlockDelta",
       payload: {
         contentBlockIndex: textBlockIndex,
-        delta: { text: content.slice(i, i + chunkSize) },
+        delta: { text: slice },
       },
     });
   }
@@ -378,12 +380,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
         eventType: "contentBlockStart",
         payload: { contentBlockIndex: blockIndex, start: { reasoningContent: {} } },
       });
-      for (let i = 0; i < reasoning.length; i += chunkSize) {
+      for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
         events.push({
           eventType: "contentBlockDelta",
           payload: {
             contentBlockIndex: blockIndex,
-            delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+            delta: { reasoningContent: { text: slice } },
           },
         });
       }
@@ -402,12 +404,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
           eventType: "contentBlockStart",
           payload: { contentBlockIndex: blockIndex, start: {} },
         });
-        for (let i = 0; i < block.text.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
             eventType: "contentBlockDelta",
             payload: {
               contentBlockIndex: blockIndex,
-              delta: { text: block.text.slice(i, i + chunkSize) },
+              delta: { text: slice },
             },
           });
         }
@@ -428,12 +430,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
           { name: block.name, arguments: block.arguments } as ToolCall,
           logger,
         );
-        for (let i = 0; i < argsStr.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
           events.push({
             eventType: "contentBlockDelta",
             payload: {
               contentBlockIndex: blockIndex,
-              delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+              delta: { toolUse: { input: slice } },
             },
           });
         }
@@ -481,12 +483,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
       },
     });
     const argsStr = parseConverseToolArgumentsForStream(tc, logger);
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+          delta: { toolUse: { input: slice } },
         },
       });
     }
@@ -527,12 +529,12 @@ function buildBedrockStreamToolCallEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: reasoningBlockIndex, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: reasoningBlockIndex,
-          delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -556,12 +558,12 @@ function buildBedrockStreamToolCallEvents(
       },
     });
     const argsStr = parseConverseToolArgumentsForStream(tc, logger);
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+          delta: { toolUse: { input: slice } },
         },
       });
     }
@@ -584,12 +586,12 @@ function buildBedrockStreamToolCallEvents(
 
 // ─── Input conversion: Converse → ChatCompletionRequest ─────────────────────
 
-/** Validate only message fields consumed by the user-message converter. */
+/** Validate only message fields consumed by the user- and assistant-message converters. */
 function validateConverseMessages(req: ConverseRequest): string | undefined {
   for (const [i, message] of req.messages.entries()) {
     if (message === null) return `Invalid request: messages[${i}] must not be null`;
     // Unknown roles are intentionally skipped; assistant toolResult is inert.
-    if (message.role !== "user") continue;
+    if (message.role !== "user" && message.role !== "assistant") continue;
     if (!Array.isArray(message.content)) {
       return `Invalid request: messages[${i}].content must be an array`;
     }
@@ -597,8 +599,14 @@ function validateConverseMessages(req: ConverseRequest): string | undefined {
       if (block === null) {
         return `Invalid request: messages[${i}].content[${j}] must not be null`;
       }
-      if (block.toolResult && !Array.isArray(block.toolResult.content)) {
+      if (message.role !== "user" || !block.toolResult) continue;
+      if (!Array.isArray(block.toolResult.content)) {
         return `Invalid request: messages[${i}].content[${j}].toolResult.content must be an array`;
+      }
+      for (const [k, item] of block.toolResult.content.entries()) {
+        if (item === null) {
+          return `Invalid request: messages[${i}].content[${j}].toolResult.content[${k}] must not be null`;
+        }
       }
     }
   }
@@ -624,9 +632,21 @@ function validateConverseTools(req: ConverseRequest): string | undefined {
     if (!Array.isArray(req.toolConfig.tools)) {
       return "Invalid request: toolConfig.tools must be an array";
     }
-    for (const [i, tool] of req.toolConfig.tools.entries()) {
-      if (tool?.toolSpec === null) {
+    for (const [i, entry] of req.toolConfig.tools.entries()) {
+      const tool = entry as {
+        toolSpec?: unknown;
+        cachePoint?: unknown;
+        systemTool?: unknown;
+      } | null;
+      if (tool === null) {
+        return `Invalid request: toolConfig.tools[${i}] must not be null`;
+      }
+      if (tool.toolSpec === null) {
         return `Invalid request: toolConfig.tools[${i}].toolSpec must not be null`;
+      }
+      // cachePoint and systemTool entries are valid Bedrock tools; the converter skips them.
+      if (!tool.toolSpec && !tool.cachePoint && !tool.systemTool) {
+        return `Invalid request: toolConfig.tools[${i}] must set toolSpec, cachePoint or systemTool`;
       }
     }
   }
@@ -727,16 +747,24 @@ export function converseToCompletionRequest(
   // Convert tools
   let tools: ToolDefinition[] | undefined;
   if (req.toolConfig?.tools && req.toolConfig.tools.length > 0) {
-    tools = req.toolConfig.tools.map((t) => ({
-      type: "function" as const,
-      function: {
-        name: t.toolSpec.name,
-        description: t.toolSpec.description,
-        parameters: (t.toolSpec.inputSchema && "json" in t.toolSpec.inputSchema
-          ? (t.toolSpec.inputSchema as Record<string, unknown>).json
-          : t.toolSpec.inputSchema) as object | undefined,
-      },
-    }));
+    // cachePoint and systemTool entries carry no function to convert.
+    tools = req.toolConfig.tools.flatMap((t: { toolSpec?: ConverseToolSpec }) =>
+      t.toolSpec
+        ? [
+            {
+              type: "function" as const,
+              function: {
+                name: t.toolSpec.name,
+                description: t.toolSpec.description,
+                parameters: (t.toolSpec.inputSchema && "json" in t.toolSpec.inputSchema
+                  ? (t.toolSpec.inputSchema as Record<string, unknown>).json
+                  : t.toolSpec.inputSchema) as object | undefined,
+              },
+            },
+          ]
+        : [],
+    );
+    if (tools.length === 0) tools = undefined;
   }
 
   return {
@@ -1018,12 +1046,12 @@ function buildConverseMisbehaviorEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: index, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < prepared.reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(prepared.reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: index,
-          delta: { reasoningContent: { text: prepared.reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -1039,8 +1067,7 @@ function buildConverseMisbehaviorEvents(
       },
     });
     const value = block.type === "text" ? block.text : block.arguments;
-    for (let i = 0; i < value.length; i += chunkSize) {
-      const part = value.slice(i, i + chunkSize);
+    for (const part of surrogateSafeChunks(value, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {

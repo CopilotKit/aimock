@@ -1279,7 +1279,11 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
             <tr>
               <td>chunkSize</td>
               <td>number</td>
-              <td>Characters per SSE chunk (streaming)</td>
+              <td>
+                Characters (UTF-16 units) per streamed chunk. A chunk never splits an emoji or other
+                surrogate pair: the cut moves before it, or after it when <code>chunkSize</code> is
+                1
+              </td>
             </tr>
             <tr>
               <td>truncateAfterChunks</td>

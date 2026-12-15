@@ -49,6 +49,7 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
   servedToolArgs,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
@@ -431,8 +432,7 @@ function buildCohereTextStreamEvents(
       index: contentIndex,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: contentIndex,
@@ -455,8 +455,7 @@ function buildCohereTextStreamEvents(
   });
 
   // content-delta — text chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       type: "content-delta",
       index: contentIndex,
@@ -518,8 +517,7 @@ function buildCohereToolCallStreamEvents(
       index: 0,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: 0,
@@ -566,8 +564,7 @@ function buildCohereToolCallStreamEvents(
     });
 
     // tool-call-delta — chunked arguments
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "tool-call-delta",
         index: idx,
@@ -638,8 +635,7 @@ function buildCohereContentWithToolCallsStreamEvents(
       index: contentIndex,
       delta: { message: { content: { type: "text" } } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "content-delta",
         index: contentIndex,
@@ -685,13 +681,13 @@ function buildCohereContentWithToolCallsStreamEvents(
             },
           },
         });
-        for (let i = 0; i < argsJson.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
           events.push({
             type: "tool-call-delta",
             index: toolIdx,
             delta: {
               message: {
-                tool_calls: { function: { arguments: argsJson.slice(i, i + chunkSize) } },
+                tool_calls: { function: { arguments: slice } },
               },
             },
           });
@@ -704,12 +700,12 @@ function buildCohereContentWithToolCallsStreamEvents(
           index: contentIndex,
           delta: { message: { content: { type: "text" } } },
         });
-        for (let i = 0; i < block.text.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
             type: "content-delta",
             index: contentIndex,
             delta: {
-              message: { content: { type: "text", text: block.text.slice(i, i + chunkSize) } },
+              message: { content: { type: "text", text: slice } },
             },
           });
         }
@@ -742,8 +738,7 @@ function buildCohereContentWithToolCallsStreamEvents(
   });
 
   // content-delta — text chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       type: "content-delta",
       index: contentIndex,
@@ -798,8 +793,7 @@ function buildCohereContentWithToolCallsStreamEvents(
     });
 
     // tool-call-delta — chunked arguments
-    for (let i = 0; i < argsJson.length; i += chunkSize) {
-      const slice = argsJson.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsJson, chunkSize)) {
       events.push({
         type: "tool-call-delta",
         index: idx,

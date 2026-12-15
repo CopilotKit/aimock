@@ -635,8 +635,7 @@ function buildGeminiTextStreamChunks(
 
   // Reasoning chunks (thought: true)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         candidates: [
           {
@@ -729,8 +728,7 @@ function buildGeminiToolCallStreamChunks(
   // Reasoning chunks (thought: true) — mirror the content+tool / text paths so a
   // tool-only fixture on a reasoning-capable model still emits its thought channel.
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         candidates: [
           {
@@ -831,8 +829,7 @@ function buildGeminiContentWithToolCallsStreamChunks(
 
   // Reasoning chunks (thought: true)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         candidates: [
           {

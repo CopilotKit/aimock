@@ -36,6 +36,7 @@ import {
   resolveOpenAIChatMisbehaviorUsage,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import {
@@ -76,7 +77,7 @@ function realtimeId(prefix: string): string {
 
 /** Stream hold: the counted delta frames one text or args segment sends. */
 function holdFrames(text: string, chunkSize: number): number {
-  return Math.ceil(text.length / chunkSize);
+  return surrogateSafeChunks(text, chunkSize).length;
 }
 
 /**
@@ -1225,7 +1226,7 @@ async function emitLiveTranscriptionEvents(
   );
   const gate = hold?.gate;
   let chunkIndex = 0;
-  for (let index = 0; index < transcript.length; index += chunkSize) {
+  for (const slice of surrogateSafeChunks(transcript, chunkSize)) {
     const chunkDelay = calculateDelayWithJitter(
       chunkIndex,
       fixture.streamingProfile,
@@ -1255,7 +1256,7 @@ async function emitLiveTranscriptionEvents(
         type: "conversation.item.input_audio_transcription.delta",
         item_id: itemId,
         content_index: 0,
-        delta: transcript.slice(index, index + chunkSize),
+        delta: slice,
       },
       isBeta,
     );
@@ -1787,7 +1788,7 @@ async function handleResponseCreate(
     const replaySpeed = fixture.replaySpeed ?? defaults.replaySpeed;
     const { recordedTimings } = fixture;
     let eventIndex = 0;
-    for (let i = 0; i < content.length; i += chunkSize) {
+    for (const chunk of surrogateSafeChunks(content, chunkSize)) {
       if (ws.isClosed) break;
       const chunkDelay = calculateDelay(
         eventIndex,
@@ -1806,7 +1807,6 @@ async function handleResponseCreate(
         interrupted = true;
         break;
       }
-      const chunk = content.slice(i, i + chunkSize);
       try {
         sendEvent(
           ws,
@@ -1963,7 +1963,7 @@ async function handleResponseCreate(
       // response.function_call_arguments.delta (chunked)
       // Continue eventIndex from content chunks to avoid re-triggering TTFT
       const args = tc.arguments;
-      for (let i = 0; i < args.length; i += chunkSize) {
+      for (const chunk of surrogateSafeChunks(args, chunkSize)) {
         if (ws.isClosed) break;
         const chunkDelay = calculateDelay(
           eventIndex,
@@ -1982,7 +1982,6 @@ async function handleResponseCreate(
           interrupted = true;
           break;
         }
-        const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
             ws,
@@ -2205,7 +2204,7 @@ async function handleResponseCreate(
     let interrupted = false;
     let eventIndex = 0;
 
-    for (let i = 0; i < content.length; i += chunkSize) {
+    for (const chunk of surrogateSafeChunks(content, chunkSize)) {
       if (ws.isClosed) break;
       const chunkDelay = calculateDelay(
         eventIndex,
@@ -2224,7 +2223,6 @@ async function handleResponseCreate(
         interrupted = true;
         break;
       }
-      const chunk = content.slice(i, i + chunkSize);
       try {
         sendEvent(
           ws,
@@ -2440,7 +2438,7 @@ async function handleResponseCreate(
       // response.function_call_arguments.delta (chunked)
       // eventIndex is continuous across all tool calls to avoid re-triggering TTFT
       const args = tc.arguments;
-      for (let i = 0; i < args.length; i += chunkSize) {
+      for (const chunk of surrogateSafeChunks(args, chunkSize)) {
         if (ws.isClosed) break;
         const chunkDelay = calculateDelay(
           eventIndex,
@@ -2459,7 +2457,6 @@ async function handleResponseCreate(
           interrupted = true;
           break;
         }
-        const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
             ws,
@@ -2720,7 +2717,7 @@ async function streamRealtimeBlocks(
         isBeta,
       );
 
-      for (let i = 0; i < text.length; i += chunkSize) {
+      for (const chunk of surrogateSafeChunks(text, chunkSize)) {
         if (ws.isClosed) break;
         const chunkDelay = calculateDelay(
           eventIndex,
@@ -2739,7 +2736,6 @@ async function streamRealtimeBlocks(
           interrupted = true;
           break;
         }
-        const chunk = text.slice(i, i + chunkSize);
         try {
           sendEvent(
             ws,
@@ -2865,7 +2861,7 @@ async function streamRealtimeBlocks(
         isBeta,
       );
 
-      for (let i = 0; i < args.length; i += chunkSize) {
+      for (const chunk of surrogateSafeChunks(args, chunkSize)) {
         if (ws.isClosed) break;
         const chunkDelay = calculateDelay(
           eventIndex,
@@ -2884,7 +2880,6 @@ async function streamRealtimeBlocks(
           interrupted = true;
           break;
         }
-        const chunk = args.slice(i, i + chunkSize);
         try {
           sendEvent(
             ws,

@@ -53,6 +53,7 @@ import {
   validateChatMessages,
   validateToolsField,
   servedToolArgs,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { claudeResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -1165,8 +1166,7 @@ export function buildBedrockStreamTextEvents(
       },
     });
 
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
         payload: {
@@ -1204,8 +1204,7 @@ export function buildBedrockStreamTextEvents(
     },
   });
 
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
       payload: {
@@ -1259,8 +1258,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
         content_block: { type: "thinking", thinking: "", signature: "" },
       },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
         payload: {
@@ -1303,8 +1301,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
             content_block: { type: "text", text: "" },
           },
         });
-        for (let i = 0; i < block.text.length; i += chunkSize) {
-          const slice = block.text.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
             eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
             payload: {
@@ -1338,8 +1335,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
           { name: block.name, arguments: block.arguments } as ToolCall,
           logger,
         );
-        for (let i = 0; i < argsStr.length; i += chunkSize) {
-          const slice = argsStr.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
           events.push({
             eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
             payload: {
@@ -1377,8 +1373,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
       content_block: { type: "text", text: "" },
     },
   });
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
       payload: {
@@ -1416,8 +1411,7 @@ export function buildBedrockStreamContentWithToolCallsEvents(
 
     const argsStr = parseToolArgumentsForStream(tc, logger);
 
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
-      const slice = argsStr.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
         payload: {
@@ -1470,8 +1464,7 @@ export function buildBedrockStreamToolCallEvents(
         content_block: { type: "thinking", thinking: "", signature: "" },
       },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
         payload: {
@@ -1517,8 +1510,7 @@ export function buildBedrockStreamToolCallEvents(
 
     const argsStr = parseToolArgumentsForStream(tc, logger);
 
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
-      const slice = argsStr.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: BEDROCK_INVOKE_STREAM_EVENT_TYPE,
         payload: {
