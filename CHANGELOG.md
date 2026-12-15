@@ -7,6 +7,7 @@
 - Streamed text, reasoning and tool-argument deltas no longer split emoji on any wire (#745)
 - Bedrock Converse: 400, not 500, for malformed messages and tools; cachePoint tools work (#747)
 - Responses WebSocket answers malformed `input` or `tools` with a 400 `invalid_request_error` (#751)
+- Gemini Interactions returns 400, not 500, for malformed Turn, Step and content input (#750)
 
 ### Tests
 
