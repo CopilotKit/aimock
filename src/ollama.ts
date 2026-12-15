@@ -53,6 +53,7 @@ import {
   InvalidToolArgumentsError,
   servedToolArgs,
   extractOverrides,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { ollamaResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -247,8 +248,7 @@ function buildOllamaChatTextChunks(
 
   // Reasoning chunks (before content)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         model,
         created_at: createdAt,
@@ -258,8 +258,7 @@ function buildOllamaChatTextChunks(
     }
   }
 
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     chunks.push({
       model,
       created_at: createdAt,
@@ -308,8 +307,7 @@ function buildOllamaChatToolCallChunks(
 
   // Reasoning chunks (before tool calls)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         model,
         created_at: createdAt,
@@ -398,8 +396,7 @@ function buildOllamaChatContentWithToolCallsChunks(
 
     // Reasoning chunks (before everything else), identical to legacy.
     if (reasoning) {
-      for (let i = 0; i < reasoning.length; i += chunkSize) {
-        const slice = reasoning.slice(i, i + chunkSize);
+      for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
         chunks.push({
           model,
           created_at: createdAt,
@@ -411,8 +408,7 @@ function buildOllamaChatContentWithToolCallsChunks(
 
     for (const block of ordered) {
       if (block.type === "text") {
-        for (let i = 0; i < block.text.length; i += chunkSize) {
-          const slice = block.text.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           chunks.push({
             model,
             created_at: createdAt,
@@ -449,8 +445,7 @@ function buildOllamaChatContentWithToolCallsChunks(
   // ── Legacy path (UNCHANGED) ──────────────────────────────────────────────
   // Reasoning chunks (before content)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         model,
         created_at: createdAt,
@@ -461,8 +456,7 @@ function buildOllamaChatContentWithToolCallsChunks(
   }
 
   // Content chunks first
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     chunks.push({
       model,
       created_at: createdAt,
@@ -626,13 +620,13 @@ function prepareOllamaMisbehavior(
       const base = { model, created_at: createdAt };
       if (stream) {
         chunks = [];
-        for (let i = 0; i < reasoning.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
           chunks.push({
             ...base,
             message: {
               role: "assistant",
               content: "",
-              thinking: reasoning.slice(i, i + chunkSize),
+              thinking: slice,
             },
             done: false,
           });
@@ -706,8 +700,7 @@ function buildOllamaGenerateTextChunks(
 
   // Reasoning chunks (before content)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         model,
         created_at: createdAt,
@@ -718,8 +711,7 @@ function buildOllamaGenerateTextChunks(
     }
   }
 
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     chunks.push({
       model,
       created_at: createdAt,

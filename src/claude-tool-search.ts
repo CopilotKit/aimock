@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { surrogateSafeChunks } from "./helpers.js";
 import type { Logger } from "./logger.js";
 import type { FixtureResponse, ToolSearch, WireId } from "./types.js";
 
@@ -125,11 +126,11 @@ export function toolSearchStreamEvents(
       content_block: { type: "server_tool_use", id: search.id, name: search.name, input: {} },
     });
     const json = JSON.stringify(search.input);
-    for (let i = 0; i < json.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(json, chunkSize)) {
       events.push({
         type: "content_block_delta",
         index,
-        delta: { type: "input_json_delta", partial_json: json.slice(i, i + chunkSize) },
+        delta: { type: "input_json_delta", partial_json: slice },
       });
     }
     events.push({ type: "content_block_stop", index });

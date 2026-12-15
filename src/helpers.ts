@@ -2267,8 +2267,7 @@ export function buildTextChunks(
 
   // Reasoning chunks (emitted before content, OpenRouter format)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
@@ -2300,8 +2299,7 @@ export function buildTextChunks(
   });
 
   // Content chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     chunks.push({
       id,
       object: "chat.completion.chunk",
@@ -2570,10 +2568,13 @@ export function layoutToolCallChunks(
   } else {
     laid = ordered.map(([index, entry]) => chunk([head(index, entry, "")]));
     const size = Math.max(1, chunkSize);
-    const longest = Math.max(0, ...ordered.map(([, entry]) => entry.args.length));
-    for (let at = 0; at < longest; at += size) {
-      for (const [index, entry] of ordered) {
-        const slice = entry.args.slice(at, at + size);
+    const sliced = ordered.map(
+      ([index, entry]) => [index, surrogateSafeChunks(entry.args, size)] as const,
+    );
+    const longest = Math.max(0, ...sliced.map(([, slices]) => slices.length));
+    for (let at = 0; at < longest; at++) {
+      for (const [index, slices] of sliced) {
+        const slice = slices[at];
         if (slice) laid.push(chunk([{ index, function: { arguments: slice } }]));
       }
     }
@@ -2600,8 +2601,7 @@ export function buildToolCallChunks(
 
   // Reasoning chunks (emitted before tool calls, OpenRouter format)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
@@ -2665,8 +2665,7 @@ export function buildToolCallChunks(
 
     // Argument streaming chunks
     const args = tc.arguments;
-    for (let i = 0; i < args.length; i += chunkSize) {
-      const slice = args.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(args, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
@@ -2814,8 +2813,7 @@ export function buildContentWithToolCallsChunks(
 
     // Reasoning chunks (emitted first, OpenRouter format) — unchanged from legacy.
     if (reasoning) {
-      for (let i = 0; i < reasoning.length; i += chunkSize) {
-        const slice = reasoning.slice(i, i + chunkSize);
+      for (const [i, slice] of surrogateSafeChunks(reasoning, chunkSize).entries()) {
         chunks.push({
           id,
           object: "chat.completion.chunk",
@@ -2858,8 +2856,7 @@ export function buildContentWithToolCallsChunks(
     let tcIdx = 0;
     for (const block of ordered) {
       if (block.type === "text") {
-        for (let i = 0; i < block.text.length; i += chunkSize) {
-          const slice = block.text.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           chunks.push({
             id,
             object: "chat.completion.chunk",
@@ -2900,8 +2897,7 @@ export function buildContentWithToolCallsChunks(
 
         // Argument streaming chunks
         const args = block.arguments;
-        for (let i = 0; i < args.length; i += chunkSize) {
-          const slice = args.slice(i, i + chunkSize);
+        for (const slice of surrogateSafeChunks(args, chunkSize)) {
           chunks.push({
             id,
             object: "chat.completion.chunk",
@@ -2957,8 +2953,7 @@ export function buildContentWithToolCallsChunks(
   // (chatAnnotationChunks) emitted before the finish chunk.
   // Reasoning chunks (emitted before content, OpenRouter format)
   if (reasoning) {
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const [i, slice] of surrogateSafeChunks(reasoning, chunkSize).entries()) {
       chunks.push({
         id,
         object: "chat.completion.chunk",
@@ -2998,8 +2993,7 @@ export function buildContentWithToolCallsChunks(
   });
 
   // Content chunks
-  for (let i = 0; i < content.length; i += chunkSize) {
-    const slice = content.slice(i, i + chunkSize);
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     chunks.push({
       id,
       object: "chat.completion.chunk",
@@ -3043,8 +3037,7 @@ export function buildContentWithToolCallsChunks(
 
     // Argument streaming chunks
     const args = tc.arguments;
-    for (let i = 0; i < args.length; i += chunkSize) {
-      const slice = args.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(args, chunkSize)) {
       chunks.push({
         id,
         object: "chat.completion.chunk",

@@ -47,6 +47,7 @@ import {
   resolveResponse,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import {
   markInterrupted,
@@ -422,7 +423,8 @@ function rejectUnstreamedHold(
 }
 
 /** Text frames for `text` at `chunkSize`: what the loops below send. */
-const textFrames = (text: string, chunkSize: number): number => Math.ceil(text.length / chunkSize);
+const textFrames = (text: string, chunkSize: number): number =>
+  surrogateSafeChunks(text, chunkSize).length;
 
 // ─── Main handler ───────────────────────────────────────────────────────────
 
@@ -1042,7 +1044,7 @@ async function processMessage(
               // accounting correct.
               continue;
             }
-            for (let i = 0; i < text.length; i += chunkSize) {
+            for (const slice of surrogateSafeChunks(text, chunkSize)) {
               if (ws.isClosed) break outer;
               const chunkDelay = calculateDelay(
                 chunkIndex,
@@ -1065,7 +1067,7 @@ async function processMessage(
                 ws.send(
                   JSON.stringify({
                     serverContent: {
-                      modelTurn: { parts: [{ text: text.slice(i, i + chunkSize) }] },
+                      modelTurn: { parts: [{ text: slice }] },
                     },
                   }),
                 );
@@ -1131,10 +1133,7 @@ async function processMessage(
 
     const functionToolCalls = preflightToolArguments(response, journalEntry);
     const content = response.content ?? "";
-    const chunkList: string[] = [];
-    for (let i = 0; i < content.length; i += chunkSize) {
-      chunkList.push(content.slice(i, i + chunkSize));
-    }
+    const chunkList = surrogateSafeChunks(content, chunkSize);
 
     const holdRegistry = turnHoldRegistry(ws, fixture);
     const lifecycle = wsLifecycle(ws, fixture);
@@ -1332,10 +1331,7 @@ async function processMessage(
     }
 
     // Chunk the content
-    const chunks: string[] = [];
-    for (let i = 0; i < content.length; i += chunkSize) {
-      chunks.push(content.slice(i, i + chunkSize));
-    }
+    const chunks = surrogateSafeChunks(content, chunkSize);
 
     const holdRegistry = turnHoldRegistry(ws, fixture);
     const lifecycle = wsLifecycle(ws, fixture);
