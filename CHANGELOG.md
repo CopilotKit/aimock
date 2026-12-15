@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Streamed text, reasoning and tool-argument deltas no longer split emoji on any wire (#745)
 - Bedrock Converse: 400, not 500, for malformed messages and tools; cachePoint tools work (#747)
 
 ### Tests

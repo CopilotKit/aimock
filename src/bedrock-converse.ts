@@ -41,6 +41,7 @@ import {
   toolArgsForWire,
   servedToolArgs,
   InvalidToolArgumentsError,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { converseResponseFormat, responseFormatField } from "./response-format.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
@@ -309,12 +310,12 @@ function buildBedrockStreamTextEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: blockIndex, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -329,12 +330,12 @@ function buildBedrockStreamTextEvents(
     eventType: "contentBlockStart",
     payload: { contentBlockIndex: textBlockIndex, start: {} },
   });
-  for (let i = 0; i < content.length; i += chunkSize) {
+  for (const slice of surrogateSafeChunks(content, chunkSize)) {
     events.push({
       eventType: "contentBlockDelta",
       payload: {
         contentBlockIndex: textBlockIndex,
-        delta: { text: content.slice(i, i + chunkSize) },
+        delta: { text: slice },
       },
     });
   }
@@ -379,12 +380,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
         eventType: "contentBlockStart",
         payload: { contentBlockIndex: blockIndex, start: { reasoningContent: {} } },
       });
-      for (let i = 0; i < reasoning.length; i += chunkSize) {
+      for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
         events.push({
           eventType: "contentBlockDelta",
           payload: {
             contentBlockIndex: blockIndex,
-            delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+            delta: { reasoningContent: { text: slice } },
           },
         });
       }
@@ -403,12 +404,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
           eventType: "contentBlockStart",
           payload: { contentBlockIndex: blockIndex, start: {} },
         });
-        for (let i = 0; i < block.text.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
             eventType: "contentBlockDelta",
             payload: {
               contentBlockIndex: blockIndex,
-              delta: { text: block.text.slice(i, i + chunkSize) },
+              delta: { text: slice },
             },
           });
         }
@@ -429,12 +430,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
           { name: block.name, arguments: block.arguments } as ToolCall,
           logger,
         );
-        for (let i = 0; i < argsStr.length; i += chunkSize) {
+        for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
           events.push({
             eventType: "contentBlockDelta",
             payload: {
               contentBlockIndex: blockIndex,
-              delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+              delta: { toolUse: { input: slice } },
             },
           });
         }
@@ -482,12 +483,12 @@ function buildBedrockStreamContentWithToolCallsEvents(
       },
     });
     const argsStr = parseConverseToolArgumentsForStream(tc, logger);
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+          delta: { toolUse: { input: slice } },
         },
       });
     }
@@ -528,12 +529,12 @@ function buildBedrockStreamToolCallEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: reasoningBlockIndex, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: reasoningBlockIndex,
-          delta: { reasoningContent: { text: reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -557,12 +558,12 @@ function buildBedrockStreamToolCallEvents(
       },
     });
     const argsStr = parseConverseToolArgumentsForStream(tc, logger);
-    for (let i = 0; i < argsStr.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(argsStr, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: blockIndex,
-          delta: { toolUse: { input: argsStr.slice(i, i + chunkSize) } },
+          delta: { toolUse: { input: slice } },
         },
       });
     }
@@ -1045,12 +1046,12 @@ function buildConverseMisbehaviorEvents(
       eventType: "contentBlockStart",
       payload: { contentBlockIndex: index, start: { reasoningContent: {} } },
     });
-    for (let i = 0; i < prepared.reasoning.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(prepared.reasoning, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {
           contentBlockIndex: index,
-          delta: { reasoningContent: { text: prepared.reasoning.slice(i, i + chunkSize) } },
+          delta: { reasoningContent: { text: slice } },
         },
       });
     }
@@ -1066,8 +1067,7 @@ function buildConverseMisbehaviorEvents(
       },
     });
     const value = block.type === "text" ? block.text : block.arguments;
-    for (let i = 0; i < value.length; i += chunkSize) {
-      const part = value.slice(i, i + chunkSize);
+    for (const part of surrogateSafeChunks(value, chunkSize)) {
       events.push({
         eventType: "contentBlockDelta",
         payload: {

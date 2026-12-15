@@ -1062,8 +1062,7 @@ function buildReasoningStreamEvents(
       part: { type: "summary_text", text: "" },
     });
 
-    for (let i = 0; i < reasoning.length; i += chunkSize) {
-      const slice = reasoning.slice(i, i + chunkSize);
+    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
         type: "response.reasoning_summary_text.delta",
         item_id: reasoningId,
@@ -1472,13 +1471,13 @@ function buildMessagePartsOutputEvents(
       part: { type: "output_text", text: "", annotations: [] },
     });
 
-    for (let i = 0; i < content.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(content, chunkSize)) {
       events.push({
         type: "response.output_text.delta",
         item_id: msgId,
         output_index: outputIndex,
         content_index: contentIndex,
-        delta: content.slice(i, i + chunkSize),
+        delta: slice,
       });
     }
 
@@ -1587,12 +1586,12 @@ function buildFunctionCallOutputEvents(
     item: functionCallItem(toolCall, fcId, callId, "", "in_progress"),
   });
 
-  for (let i = 0; i < args.length; i += chunkSize) {
+  for (const slice of surrogateSafeChunks(args, chunkSize)) {
     events.push({
       type: "response.function_call_arguments.delta",
       item_id: fcId,
       output_index: outputIndex,
-      delta: args.slice(i, i + chunkSize),
+      delta: slice,
     });
   }
 
@@ -2785,11 +2784,11 @@ export function buildResponsesMisbehavior(
       },
       { type: "response.content_part.added", ...position, part: { type: "refusal", refusal: "" } },
     );
-    for (let i = 0; i < plan.refusal.length; i += chunkSize) {
+    for (const slice of surrogateSafeChunks(plan.refusal, chunkSize)) {
       events.push({
         type: "response.refusal.delta",
         ...position,
-        delta: plan.refusal.slice(i, i + chunkSize),
+        delta: slice,
       });
     }
     events.push(

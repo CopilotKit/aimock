@@ -16,6 +16,7 @@ import {
   getContext,
   strictNoMatchMessage,
   strictNoMatchLogLine,
+  surrogateSafeChunks,
 } from "./helpers.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { sseCodec, writeErrorResponse } from "./sse-writer.js";
@@ -314,8 +315,8 @@ export async function handleTranscription(
     };
     const chunkSize = Math.max(1, fixture.chunkSize ?? defaults.chunkSize);
     const frames: TranscriptDelta[] = [];
-    for (let index = 0; index < t.text.length; index += chunkSize) {
-      frames.push({ type: "transcript.text.delta", delta: t.text.slice(index, index + chunkSize) });
+    for (const slice of surrogateSafeChunks(t.text, chunkSize)) {
+      frames.push({ type: "transcript.text.delta", delta: slice });
     }
     // The live `gpt-transcribe&stream=true` stream ends with the `[DONE]`
     // sentinel after `transcript.text.done`. Omitting it leaves clients that
