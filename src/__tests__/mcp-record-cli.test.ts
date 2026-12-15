@@ -805,8 +805,8 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
 
     /**
      * The CLI prints "listening on" before it arms `fs.watch`; "Watching ..."
-     * is printed once the watcher is armed. A file change in between can be
-     * lost (no event, no reload), so wait for the armed line first.
+     * is printed once every later change is certain to reload (on macOS, once
+     * FSEvents is live), so a test changes a fixture only after that line.
      */
     async function watchCli(args: string[]): Promise<CliHandle> {
       const c = await cli(LLMOCK, ["--fixtures", ...args, "--watch"]);
@@ -857,6 +857,21 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
         unlinkSync(join(fx, "llm", "a.json"));
         await until(() => c.stdout().includes("Reloaded 1 fixture(s)"), 10_000, "the reload");
         expect(c.stdout()).toContain(RELOADING);
+      });
+
+      it(`editing an LLM fixture right after "Watching" reloads (${recording ? "with" : "without"} --mcp-record)`, async () => {
+        const fx = watchDir();
+        const c = recording ? await recorderCli(fx) : await watchCli([fx]);
+        writeFileSync(
+          join(fx, "llm", "a.json"),
+          JSON.stringify({
+            fixtures: [
+              ...CHAT_FIXTURE.fixtures,
+              { match: { userMessage: "again" }, response: { content: "and again" } },
+            ],
+          }),
+        );
+        await until(() => c.stdout().includes("Reloaded 3 fixture(s)"), 10_000, "the reload");
       });
     }
 

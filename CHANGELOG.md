@@ -5,6 +5,7 @@
 ### Fixed
 
 - A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
+- `--watch` no longer misses fixture changes made right after startup or dropped by the OS watcher under load (#756)
 
 ### Tests
 

@@ -931,12 +931,16 @@ async function main() {
         }
         return loaded.fixtures;
       };
-      watcher = watchFixtures(primary.path, fixtures, loadFn, {
+      const fixtureWatcher = watchFixtures(primary.path, fixtures, loadFn, {
         logger: new WatchLogger(logLevel),
         validate: validateOnLoad,
         validateFn: validateFixtures,
         ...recorderWatch(primary, (moved) => (primaryFakes = moved(primaryFakes))),
       });
+      watcher = fixtureWatcher;
+      // On macOS the watcher goes live a moment after it is created: announce
+      // it only once it is live.
+      await fixtureWatcher.ready;
       logger.info(`Watching ${primary.path} for changes`);
     }
   }
