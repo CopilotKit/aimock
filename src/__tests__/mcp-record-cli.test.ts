@@ -788,7 +788,7 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
 
   // Explicit, not the 5 s default: a CLI start plus a `until` deadline must
   // fit inside the test, or vitest times out before `until` can report.
-  describe("--watch with a recorder (MR13)", { timeout: 30_000 }, () => {
+  describe("--watch with a recorder (MR13)", { timeout: 60_000 }, () => {
     /** A fixture dir with two LLM fixture files under llm/. */
     function watchDir(): string {
       const fx = tmp("watch");
@@ -810,7 +810,7 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
      */
     async function watchCli(args: string[]): Promise<CliHandle> {
       const c = await cli(LLMOCK, ["--fixtures", ...args, "--watch"]);
-      await until(() => c.stdout().includes("Watching "), 10_000, "the watcher to arm");
+      await until(() => c.stdout().includes("Watching "), 20_000, "the watcher to arm");
       return c;
     }
 

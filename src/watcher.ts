@@ -25,10 +25,16 @@ const DEBOUNCE_MS = 500;
  * process into one shared stream, so an event for a file written into a private
  * temp dir proves that the fixture watcher is live too. Closing the probe watcher
  * rebuilds that stream and opens the blind window again, so it stays open until
- * `close()`. Nothing is ever written into the fixture path.
+ * `close()`. Nothing is ever written into the fixture path. A single fixture file
+ * is watched with kqueue, live when `watch()` returns, so it needs no probe.
+ *
+ * The wait is capped at 2 s: idle-machine readiness was measured at 0.05-0.7 s,
+ * moderate load at 0.8-2.1 s, heavy load at 3-9.4 s. Past the cap, waiting buys
+ * nothing: the periodic recheck reloads a change made after `ready` within about
+ * 2 s (one interval plus the debounce) whether or not FSEvents is live yet.
  */
 const PROBE_INTERVAL_MS = 25;
-const READY_TIMEOUT_MS = 10_000;
+const READY_TIMEOUT_MS = 2000;
 const PROBE_FILE = /^p\d+$/;
 
 /**
@@ -150,6 +156,8 @@ export function watchFixtures(
     // What this reload reads is now the baseline: a recheck after it does not
     // reload again for a change an event already reloaded.
     if (baseline) baseline = snapshot(fixturePath, RECHECK_MAX_ENTRIES) ?? baseline;
+    // Before `ready`, move the startup snapshot so the reconcile does not reload twice.
+    else before = snapshot(fixturePath) ?? before;
     logger.info(`File changed — reloading fixtures from ${fixturePath}...`);
 
     let newFixtures: Fixture[];
@@ -207,7 +215,7 @@ export function watchFixtures(
     }
   }
 
-  const before = snapshot(fixturePath) ?? new Map<string, string>();
+  let before = snapshot(fixturePath) ?? new Map<string, string>();
 
   const watcher: FSWatcher = watch(fixturePath, { recursive: true }, (_event, filename) => {
     if (filename && ignored(join(fixturePath, filename))) return;
@@ -255,8 +263,14 @@ export function watchFixtures(
     resolveReady();
   }
 
-  if (process.platform !== "darwin") {
-    // inotify and ReadDirectoryChangesW are live when watch() returns.
+  let isDir = false;
+  try {
+    isDir = statSync(fixturePath).isDirectory();
+  } catch {
+    /* gone: no probe; the recheck reports nothing either */
+  }
+  if (process.platform !== "darwin" || !isDir) {
+    // inotify, ReadDirectoryChangesW and kqueue (one file) are live when watch() returns.
     settle();
   } else {
     try {
@@ -271,7 +285,7 @@ export function watchFixtures(
       const tick = (): void => {
         if (settled) return;
         if (Date.now() > deadline) {
-          logger.warn(
+          logger.debug(
             `File watcher on ${fixturePath} did not confirm it is live within ${READY_TIMEOUT_MS} ms; changes are still caught by the periodic recheck`,
           );
           settle();

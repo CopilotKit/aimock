@@ -10,7 +10,7 @@ import {
   type WatchListener,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { watchFixtures } from "../watcher.js";
 import { loadFixturesFromDir } from "../fixture-loader.js";
 import { Logger } from "../logger.js";
@@ -21,6 +21,8 @@ import type { Fixture } from "../types.js";
 // does under heavy filesystem load elsewhere, with nothing delivered to say so.
 const fsState = vi.hoisted(() => ({
   deaf: new Set<string>(),
+  /** Drop every event of the macOS readiness probe too, so `ready` waits its full cap. */
+  deafProbe: false,
   watchers: [] as FSWatcher[],
   listeners: [] as WatchListener<string>[],
 }));
@@ -31,7 +33,9 @@ vi.mock("node:fs", async (importOriginal) => {
     options: { recursive?: boolean },
     listener: WatchListener<string>,
   ) => {
-    const deaf = fsState.deaf.has(path);
+    const deaf =
+      fsState.deaf.has(path) ||
+      (fsState.deafProbe && basename(path).startsWith("aimock-watch-ready-"));
     const w = real.watch(path, options, deaf ? () => {} : listener);
     if (deaf) {
       fsState.watchers.push(w);
@@ -45,7 +49,13 @@ vi.mock("node:fs", async (importOriginal) => {
 const RECHECK_INTERVAL_MS = 1500;
 const DEBOUNCE_MS = 500;
 /** One recheck interval plus the debounce, and slack for a loaded machine. */
-const RECHECK_BOUND_MS = RECHECK_INTERVAL_MS + DEBOUNCE_MS + 2000;
+const RECHECK_BOUND_MS = RECHECK_INTERVAL_MS + DEBOUNCE_MS + 8000;
+/**
+ * Per test and per hook. Under heavy filesystem load an FSEvents `close()` was
+ * measured blocking 1-7.6 s (it is synchronous), and each test closes two
+ * watchers on top of `ready` (capped at 2 s) and a poll.
+ */
+const LOAD_BUDGET_MS = 60_000;
 
 const fixture = (msg: string) => ({ match: { userMessage: msg }, response: { content: msg } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,10 +64,11 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()!();
   fsState.deaf.clear();
+  fsState.deafProbe = false;
   fsState.watchers.length = 0;
   fsState.listeners.length = 0;
   vi.restoreAllMocks();
-});
+}, LOAD_BUDGET_MS);
 
 function fixtureDir(): { dir: string; a: string } {
   const dir = mkdtempSync(join(tmpdir(), "aimock-watcher-"));
@@ -86,7 +97,7 @@ function watched(dir: string) {
   return { w, fixtures, loads: () => loads };
 }
 
-describe("watchFixtures readiness", { timeout: 20_000 }, () => {
+describe("watchFixtures readiness", { timeout: LOAD_BUDGET_MS }, () => {
   it("a fixture deleted right after `ready` reloads", async () => {
     const { dir, a } = fixtureDir();
     const { w, fixtures } = watched(dir);
@@ -123,6 +134,22 @@ describe("watchFixtures readiness", { timeout: 20_000 }, () => {
     expect(readdirSync(dir, { recursive: true }).sort()).toEqual(before);
   });
 
+  it("a reload before the watcher is live is not repeated by the startup reconcile", async () => {
+    // macOS: with the probe deaf, `ready` waits its full cap, so the event's
+    // debounced reload runs first. Elsewhere `ready` is immediate and this
+    // only checks the single reload.
+    const { dir, a } = fixtureDir();
+    fsState.deaf.add(dir);
+    fsState.deafProbe = true;
+    const { w, fixtures, loads } = watched(dir);
+    writeFileSync(a, JSON.stringify({ fixtures: [fixture("a"), fixture("again")] }));
+    fsState.listeners[0]("change", join("llm", "a.json"));
+    await expect.poll(() => fixtures.length, { timeout: RECHECK_BOUND_MS }).toBe(3);
+    await w.ready;
+    await sleep(DEBOUNCE_MS + 500);
+    expect(loads()).toBe(1);
+  });
+
   it("close() before the watcher is live resolves `ready` without a reload", async () => {
     const { dir, a } = fixtureDir();
     const { w, loads } = watched(dir);
@@ -134,7 +161,7 @@ describe("watchFixtures readiness", { timeout: 20_000 }, () => {
   });
 });
 
-describe("watchFixtures periodic recheck", { timeout: 20_000 }, () => {
+describe("watchFixtures periodic recheck", { timeout: LOAD_BUDGET_MS }, () => {
   it("an edit whose file event was dropped reloads within one interval", async () => {
     const { dir, a } = fixtureDir();
     fsState.deaf.add(dir);

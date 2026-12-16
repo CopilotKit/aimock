@@ -707,7 +707,9 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: --validate-on-load", () => {
   });
 });
 
-describe.skipIf(!CLI_AVAILABLE)("CLI: --watch", () => {
+// Explicit, not the 5 s default: on a loaded machine the CLI start plus
+// "Watching" (a 2 s readiness cap on macOS) plus a reload outrun it.
+describe.skipIf(!CLI_AVAILABLE)("CLI: --watch", { timeout: 40_000 }, () => {
   let tmpDir: string;
 
   beforeEach(() => {
@@ -746,7 +748,7 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: --watch", () => {
     // The watcher is started AFTER the readiness line is logged, so waiting for
     // "listening on" and then asserting "Watching" is already present races the child.
     // Wait for the line that actually marks the watcher as up.
-    await child.waitForOutput(/Watching/i, 5000);
+    await child.waitForOutput(/Watching/i, 15_000);
 
     // Modify the fixture file
     writeFileSync(
@@ -763,7 +765,7 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: --watch", () => {
     );
 
     // Wait for reload
-    await child.waitForOutput(/Reloaded/i, 5000);
+    await child.waitForOutput(/Reloaded/i, 15_000);
     expect(child.stdout()).toContain("Reloaded 1 fixture(s)");
 
     child.kill("SIGTERM");
