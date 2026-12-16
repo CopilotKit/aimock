@@ -1,4 +1,8 @@
 name: PR Notification
+# `pull_request_target` is needed so fork PRs can read `secrets.SLACK_WEBHOOK`.
+# It is safe here: no checkout, no PR code runs, `permissions: {}` gives the
+# token no scopes, and PR fields reach the shell only through `env:`.
+# Never add `actions/checkout` of the PR head or inline `${{ }}` in `run:`.
 on:
   pull_request_target:
     types: [opened]
@@ -8,6 +12,7 @@ permissions: {}
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Notify Slack
         env:
@@ -18,9 +23,15 @@ jobs:
           PR_NUM: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$SLACK_WEBHOOK" ]; then echo "SLACK_WEBHOOK not set, skipping"; exit 0; fi
+          # Escape Slack control characters in PR-controlled text, so a title
+          # cannot add mentions like <!channel> or change the link target.
           PAYLOAD=$(jq -n \
-            --arg text "New PR #${PR_NUM} on aimock by *${PR_AUTHOR}*: <${PR_URL}|${PR_TITLE}>" \
-            '{text: $text}')
-          curl -sf -X POST "$SLACK_WEBHOOK" \
+            --arg num "$PR_NUM" \
+            --arg author "$PR_AUTHOR" \
+            --arg url "$PR_URL" \
+            --arg title "$PR_TITLE" \
+            'def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+             {text: "New PR #\($num) on aimock by *\($author | esc)*: <\($url)|\($title | esc)>"}')
+          curl -sf --max-time 30 -X POST "$SLACK_WEBHOOK" \
             -H "Content-Type: application/json" \
             -d "$PAYLOAD"
