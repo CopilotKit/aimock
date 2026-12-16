@@ -727,14 +727,16 @@ class WatchLogger extends Logger {
 /**
  * MR13: --watch with record mounts. (a) An event for a recorder temp file, or
  * for a file whose bytes are exactly what a recorder last wrote there, or for
- * a folder, does not reload; everything else (a delete, a user edit) reloads
- * as on main. (b) Each recorder write moves the --watch baseline of that file,
- * so the next reload does not reject the recording as a changed `mcpFakes`.
+ * a folder while the periodic recheck is on, does not reload; everything else
+ * (a delete, a user edit) reloads as on main. (b) Each recorder write moves
+ * the --watch baseline of that file, so the next reload does not reject the
+ * recording as a changed `mcpFakes`.
  * Without record mounts (or for a file source), --watch is exactly as on main.
  */
 function recorderWatch(
   primary: ResolvedFixtureSource,
   moveBaseline: (moved: (boot: McpFakeSource[]) => McpFakeSource[]) => void,
+  rechecking: () => boolean,
 ): { ignore?: (absPath: string) => boolean } {
   const events = mcpRecordMounts.map((m) => m.handler.recorderEvents()).filter((ev) => ev !== null);
   if (events.length === 0 || !primary.isDir) return {};
@@ -763,11 +765,12 @@ function recorderWatch(
       } catch {
         return false; // gone: a user deleted a fixture — this MUST reload (r2 N2)
       }
-      // A folder event alone does not reload while recording. The recorder
-      // creates folders, and under load FSEvents can deliver that event
-      // seconds late. A fixture file in a folder has its own event, and the
-      // periodic recheck (which stats files, not folders) also finds it.
-      if (st.isDirectory()) return true;
+      // A folder event alone does not reload while recording, as long as the
+      // periodic recheck (which stats files, not folders) is on to find any
+      // fixture in it. The recorder creates folders, and under load FSEvents
+      // can deliver that event seconds late. A folder moved in gets one event
+      // that names only the folder, so with the recheck off it must reload.
+      if (st.isDirectory()) return rechecking();
       let data: Buffer;
       try {
         data = readFileSync(absPath);
@@ -935,11 +938,17 @@ async function main() {
         }
         return loaded.fixtures;
       };
-      const fixtureWatcher = watchFixtures(primary.path, fixtures, loadFn, {
+      // Set before any event can arrive: watchFixtures never calls `ignore` synchronously.
+      let fixtureWatcher: ReturnType<typeof watchFixtures> | null = null;
+      fixtureWatcher = watchFixtures(primary.path, fixtures, loadFn, {
         logger: new WatchLogger(logLevel),
         validate: validateOnLoad,
         validateFn: validateFixtures,
-        ...recorderWatch(primary, (moved) => (primaryFakes = moved(primaryFakes))),
+        ...recorderWatch(
+          primary,
+          (moved) => (primaryFakes = moved(primaryFakes)),
+          () => fixtureWatcher?.rechecking() ?? false,
+        ),
       });
       watcher = fixtureWatcher;
       // On macOS the watcher goes live a moment after it is created: announce

@@ -120,6 +120,11 @@ export function watchFixtures(
    * file event the OS dropped.
    */
   ready: Promise<void>;
+  /**
+   * True while the periodic recheck covers every file (it is on, or starts at
+   * `ready`); false once it stopped past the entry cap, on error or on close.
+   */
+  rechecking: () => boolean;
 } {
   const { logger, validate, validateFn, ignore } = opts;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -127,6 +132,7 @@ export function watchFixtures(
   // The tree as last seen by a reload, the startup reconcile or a recheck.
   let baseline: Map<string, string> | null = null;
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
+  let recheckCapped = false;
 
   function stopRecheck() {
     if (recheckTimer) clearInterval(recheckTimer);
@@ -141,6 +147,7 @@ export function watchFixtures(
       logger.warn(
         `${fixturePath} has over ${RECHECK_MAX_ENTRIES} entries; periodic recheck stopped, reloads rely on file events only`,
       );
+      recheckCapped = true;
       stopRecheck();
       return;
     }
@@ -308,6 +315,7 @@ export function watchFixtures(
 
   return {
     ready,
+    rechecking: () => !closed && !recheckCapped,
     close() {
       closed = true;
       if (debounceTimer) clearTimeout(debounceTimer);

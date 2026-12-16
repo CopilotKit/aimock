@@ -18,6 +18,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -820,6 +821,10 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
     }
 
     const RELOADING = "File changed — reloading";
+    // As watcher.ts: one recheck interval plus the debounce, and slack for load.
+    const RECHECK_INTERVAL_MS = 1500;
+    const DEBOUNCE_MS = 500;
+    const RECHECK_BOUND_MS = RECHECK_INTERVAL_MS + DEBOUNCE_MS + 8000;
     const REJECTED = "mcp-fakes/watch-reload-changed";
 
     it("a recording write is not a rejected reload; a second write into the file does not reload", async () => {
@@ -858,8 +863,45 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
           fixtures: [{ match: { userMessage: "again" }, response: { content: "and again" } }],
         }),
       );
-      // 1.5 s recheck + 0.5 s debounce, with 1 s of slack for a loaded machine.
-      await until(() => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"), 3000, "reload");
+      await until(
+        () => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"),
+        RECHECK_BOUND_MS,
+        "reload",
+      );
+    });
+
+    it("a folder with a fixture moved in while recording reloads, even with the recheck off", async () => {
+      // Past 10,000 entries the periodic recheck stops, so a folder event is
+      // then the only sign of a folder moved in: it must reload.
+      const fx = watchDir();
+      // Built outside and moved in, so the CLI gets one folder event, not
+      // 10,001 file events that FSEvents may deliver after "Watching".
+      const bulk = join(tmp("bulk"), "bulk");
+      mkdirSync(bulk);
+      for (let i = 0; i <= 10_000; i++) writeFileSync(join(bulk, `n${i}.txt`), "");
+      renameSync(bulk, join(fx, "bulk"));
+      const c = await recorderCli(fx);
+      await until(
+        () => c.stderr().includes("periodic recheck stopped"),
+        20_000,
+        "the recheck to stop",
+      );
+      await sleep(3000); // let any startup reload settle before the mark
+      const incoming = join(tmp("incoming"), "extra");
+      mkdirSync(incoming);
+      writeFileSync(
+        join(incoming, "c.json"),
+        JSON.stringify({
+          fixtures: [{ match: { userMessage: "again" }, response: { content: "and again" } }],
+        }),
+      );
+      const mark = c.stdout().length;
+      renameSync(incoming, join(fx, "extra"));
+      await until(
+        () => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"),
+        RECHECK_BOUND_MS,
+        "reload",
+      );
     });
 
     it("a stray temp file written and deleted at once neither crashes nor logs a stack", async () => {
