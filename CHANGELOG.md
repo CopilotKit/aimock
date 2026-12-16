@@ -5,11 +5,15 @@
 ### Fixed
 
 - A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
+- `--watch` no longer misses fixture changes made right after startup or dropped by the OS watcher under load (#756)
+- `--watch` with `--mcp-record` no longer reloads for a new folder alone, such as the recorder's `recorded/` folder (#756)
 
 ### Tests
 
 - Vertex k5 drift accepts the `google:python_interpreter` anomaly ending in `STOP` as well as `MAX_TOKENS`; a rejected case names the failed check; test-only (#755)
 - Drift collector quarantines unparseable failures even when other failures produced drift entries; CI-only (#755)
+- A9 memory witness reads available, not free, memory; it no longer fails on macOS (#756)
+- `validate` CLI malformed-match cases get a 30 s timeout for their 12 spawns (#756)
 
 ## [1.59.1] - 2026-12-14
 

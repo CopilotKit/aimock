@@ -309,7 +309,13 @@
             </tr>
             <tr>
               <td><code>-w, --watch</code></td>
-              <td>Watch fixture path for changes and reload</td>
+              <td>
+                Watch fixture path for changes and reload. The <code>Watching</code> log line
+                appears once the watcher is live (on macOS, a moment after startup). A change the OS
+                watcher drops under heavy filesystem load is caught by a recheck every 1.5 s. With
+                <code>--mcp-record</code>, a new folder alone does not reload; a fixture file in it
+                does
+              </td>
             </tr>
             <tr>
               <td><code>--log-level &lt;level&gt;</code></td>

@@ -1235,56 +1235,64 @@ describe("aimock validate CLI — run-level containment and reporting", () => {
 
   // Known malformed matches are rejected before conversion; valid siblings
   // still participate in rules using their original source indices.
+  // Explicit timeout, not the 5 s default: 12 CLI spawns per case outrun it
+  // under full-suite load.
   it.each([
     ["string", "nope", "a string"],
     ["number", 42, "a number"],
     ["array", [], "an array"],
     ["boolean", true, "a boolean"],
-  ])("rejects a %s match without losing siblings or source indices", (_label, match, got) => {
-    for (const invalidIndex of [0, 1, 2]) {
-      const fixtures: { match: unknown; response: { content: string } }[] = [
-        { match: { userMessage: "hi" }, response: { content: "a" } },
-        { match: { userMessage: "hi" }, response: { content: "b" } },
-      ];
-      fixtures.splice(invalidIndex, 0, { match, response: { content: "bad" } });
-      const f = write("malformed-match.json", JSON.stringify({ fixtures }));
-      const validIndices = [0, 1, 2].filter((index) => index !== invalidIndex);
-      const duplicate = `duplicate userMessage 'hi' — shadows fixture ${validIndices[0]}`;
-      const expectedError = `Invalid fixture entry #${invalidIndex}: "match" is ${got}, expected an object`;
+  ])(
+    "rejects a %s match without losing siblings or source indices",
+    (_label, match, got) => {
+      for (const invalidIndex of [0, 1, 2]) {
+        const fixtures: { match: unknown; response: { content: string } }[] = [
+          { match: { userMessage: "hi" }, response: { content: "a" } },
+          { match: { userMessage: "hi" }, response: { content: "b" } },
+        ];
+        fixtures.splice(invalidIndex, 0, { match, response: { content: "bad" } });
+        const f = write("malformed-match.json", JSON.stringify({ fixtures }));
+        const validIndices = [0, 1, 2].filter((index) => index !== invalidIndex);
+        const duplicate = `duplicate userMessage 'hi' — shadows fixture ${validIndices[0]}`;
+        const expectedError = `Invalid fixture entry #${invalidIndex}: "match" is ${got}, expected an object`;
 
-      // Exercise the installed entry point and real files, with no dist skip.
-      for (const strict of [false, true]) {
-        for (const json of [false, true]) {
-          const args = [
-            resolve("dist/aimock-cli.js"),
-            "validate",
-            ...(strict ? ["--strict"] : []),
-            ...(json ? ["--json"] : []),
-            f,
-          ];
-          const result = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 15000 });
-          expect(result.error).toBeUndefined();
-          expect(result.status).toBe(1);
-          const output = result.stdout + result.stderr;
-          expect(output).toContain(expectedError.replaceAll('"', json ? '\\"' : '"'));
-          expect(output).not.toContain("CATCH-ALL");
-          expect(output).not.toContain("could not be converted");
-          if (json) {
-            const doc = JSON.parse(result.stdout) as JsonReport;
-            expect(doc.files[0].fixtures).toBe(2);
-            expect(doc.run.fixtures).toBe(2);
-            expect(doc.files[0].errors).toEqual([
-              { index: invalidIndex, message: expect.stringContaining(expectedError) },
-            ]);
-            expect(doc.files[0].warnings).toEqual([{ index: validIndices[1], message: duplicate }]);
-          } else {
-            expect(result.stdout).toContain("2 fixture(s), 1 error(s), 1 warning(s)");
-            expect(output).toContain(`#${validIndices[1]} ${duplicate}`);
+        // Exercise the installed entry point and real files, with no dist skip.
+        for (const strict of [false, true]) {
+          for (const json of [false, true]) {
+            const args = [
+              resolve("dist/aimock-cli.js"),
+              "validate",
+              ...(strict ? ["--strict"] : []),
+              ...(json ? ["--json"] : []),
+              f,
+            ];
+            const result = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 15000 });
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            const output = result.stdout + result.stderr;
+            expect(output).toContain(expectedError.replaceAll('"', json ? '\\"' : '"'));
+            expect(output).not.toContain("CATCH-ALL");
+            expect(output).not.toContain("could not be converted");
+            if (json) {
+              const doc = JSON.parse(result.stdout) as JsonReport;
+              expect(doc.files[0].fixtures).toBe(2);
+              expect(doc.run.fixtures).toBe(2);
+              expect(doc.files[0].errors).toEqual([
+                { index: invalidIndex, message: expect.stringContaining(expectedError) },
+              ]);
+              expect(doc.files[0].warnings).toEqual([
+                { index: validIndices[1], message: duplicate },
+              ]);
+            } else {
+              expect(result.stdout).toContain("2 fixture(s), 1 error(s), 1 warning(s)");
+              expect(output).toContain(`#${validIndices[1]} ${duplicate}`);
+            }
           }
         }
       }
-    }
-  });
+    },
+    30_000,
+  );
 
   it("classifies every unconvertible entry shape by the entry, not by the throw", () => {
     const f = write(

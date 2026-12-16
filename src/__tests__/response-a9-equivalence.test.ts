@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
-import { freemem, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ServerResponse } from "node:http";
@@ -70,7 +70,9 @@ async function send(server: GoldenServer, path: string, body: unknown, extraHead
 /** Fixed reusable chunk; never allocate or capture the whole upstream payload. */
 async function ceilingPayload(res: ServerResponse) {
   expect(PROXY_BUFFER_HARD_CEILING).toBe(256 * 1024 * 1024);
-  const freeBytes = freemem();
+  // Not os.freemem(): on macOS that counts only never-used pages, often well
+  // under 1 GiB on a machine with tens of GiB available.
+  const freeBytes = process.availableMemory();
   console.log(
     JSON.stringify({
       case: "proxy-hard-ceiling-resource",

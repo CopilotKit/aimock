@@ -18,6 +18,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -788,7 +789,7 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
 
   // Explicit, not the 5 s default: a CLI start plus a `until` deadline must
   // fit inside the test, or vitest times out before `until` can report.
-  describe("--watch with a recorder (MR13)", { timeout: 30_000 }, () => {
+  describe("--watch with a recorder (MR13)", { timeout: 60_000 }, () => {
     /** A fixture dir with two LLM fixture files under llm/. */
     function watchDir(): string {
       const fx = tmp("watch");
@@ -805,12 +806,12 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
 
     /**
      * The CLI prints "listening on" before it arms `fs.watch`; "Watching ..."
-     * is printed once the watcher is armed. A file change in between can be
-     * lost (no event, no reload), so wait for the armed line first.
+     * is printed once every later change is certain to reload (on macOS, once
+     * FSEvents is live), so a test changes a fixture only after that line.
      */
     async function watchCli(args: string[]): Promise<CliHandle> {
       const c = await cli(LLMOCK, ["--fixtures", ...args, "--watch"]);
-      await until(() => c.stdout().includes("Watching "), 10_000, "the watcher to arm");
+      await until(() => c.stdout().includes("Watching "), 20_000, "the watcher to arm");
       return c;
     }
 
@@ -820,6 +821,10 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
     }
 
     const RELOADING = "File changed — reloading";
+    // As watcher.ts: one recheck interval plus the debounce, and slack for load.
+    const RECHECK_INTERVAL_MS = 1500;
+    const DEBOUNCE_MS = 500;
+    const RECHECK_BOUND_MS = RECHECK_INTERVAL_MS + DEBOUNCE_MS + 8000;
     const REJECTED = "mcp-fakes/watch-reload-changed";
 
     it("a recording write is not a rejected reload; a second write into the file does not reload", async () => {
@@ -836,6 +841,67 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
       expect(c.stdout().slice(mark)).not.toContain(RELOADING);
       expect(c.stderr()).not.toContain(REJECTED);
       expect(await callEcho(c.url, { n: 3 })).toBe(200); // still serving
+    });
+
+    it("a new folder alone does not reload while recording", async () => {
+      const fx = watchDir();
+      const c = await recorderCli(fx);
+      const mark = c.stdout().length;
+      mkdirSync(join(fx, "empty", "nested"), { recursive: true });
+      await sleep(2500); // past one recheck (1.5 s) plus the debounce (0.5 s)
+      expect(c.stdout().slice(mark)).not.toContain(RELOADING);
+    });
+
+    it("a fixture added in a new folder while recording reloads within one recheck plus the debounce", async () => {
+      const fx = watchDir();
+      const c = await recorderCli(fx);
+      const mark = c.stdout().length;
+      mkdirSync(join(fx, "extra"));
+      writeFileSync(
+        join(fx, "extra", "c.json"),
+        JSON.stringify({
+          fixtures: [{ match: { userMessage: "again" }, response: { content: "and again" } }],
+        }),
+      );
+      await until(
+        () => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"),
+        RECHECK_BOUND_MS,
+        "reload",
+      );
+    });
+
+    it("a folder with a fixture moved in while recording reloads, even with the recheck off", async () => {
+      // Past 10,000 entries the periodic recheck stops, so a folder event is
+      // then the only sign of a folder moved in: it must reload.
+      const fx = watchDir();
+      // Built outside and moved in, so the CLI gets one folder event, not
+      // 10,001 file events that FSEvents may deliver after "Watching".
+      const bulk = join(tmp("bulk"), "bulk");
+      mkdirSync(bulk);
+      for (let i = 0; i <= 10_000; i++) writeFileSync(join(bulk, `n${i}.txt`), "");
+      renameSync(bulk, join(fx, "bulk"));
+      const c = await recorderCli(fx);
+      await until(
+        () => c.stderr().includes("periodic recheck stopped"),
+        20_000,
+        "the recheck to stop",
+      );
+      await sleep(3000); // let any startup reload settle before the mark
+      const incoming = join(tmp("incoming"), "extra");
+      mkdirSync(incoming);
+      writeFileSync(
+        join(incoming, "c.json"),
+        JSON.stringify({
+          fixtures: [{ match: { userMessage: "again" }, response: { content: "and again" } }],
+        }),
+      );
+      const mark = c.stdout().length;
+      renameSync(incoming, join(fx, "extra"));
+      await until(
+        () => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"),
+        RECHECK_BOUND_MS,
+        "reload",
+      );
     });
 
     it("a stray temp file written and deleted at once neither crashes nor logs a stack", async () => {
@@ -857,6 +923,21 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
         unlinkSync(join(fx, "llm", "a.json"));
         await until(() => c.stdout().includes("Reloaded 1 fixture(s)"), 10_000, "the reload");
         expect(c.stdout()).toContain(RELOADING);
+      });
+
+      it(`editing an LLM fixture right after "Watching" reloads (${recording ? "with" : "without"} --mcp-record)`, async () => {
+        const fx = watchDir();
+        const c = recording ? await recorderCli(fx) : await watchCli([fx]);
+        writeFileSync(
+          join(fx, "llm", "a.json"),
+          JSON.stringify({
+            fixtures: [
+              ...CHAT_FIXTURE.fixtures,
+              { match: { userMessage: "again" }, response: { content: "and again" } },
+            ],
+          }),
+        );
+        await until(() => c.stdout().includes("Reloaded 3 fixture(s)"), 10_000, "the reload");
       });
     }
 

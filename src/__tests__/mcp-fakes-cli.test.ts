@@ -275,7 +275,7 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: MCP fakes", () => {
     const original = { fixtures: [LLM_FIXTURE], mcpFakes: sharedBlock("seq", ["one", "two"]) };
     const path = write("watch.json", original);
     cli = await startCli(["--fixtures", path, "--watch"]);
-    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start");
+    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start", 20_000);
     client = await connectV1(`${cli.url}/mcp`);
     expect(firstText(await client.callTool({ name: "seq", arguments: {} }))).toBe("one");
 
@@ -334,7 +334,7 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: MCP fakes", () => {
     const original = { fixtures: [LLM_FIXTURE], mcpFakes: sharedBlock("seq", ["one"]) };
     const path = write("watch-parse.json", original);
     cli = await startCli(["--fixtures", path, "--watch"]);
-    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start");
+    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start", 20_000);
 
     write("watch-parse.json", "{ not json");
     await waitFor(() => cli!.stderr().includes("Invalid JSON"), "parse error");
@@ -352,7 +352,7 @@ describe.skipIf(!CLI_AVAILABLE)("CLI: MCP fakes", () => {
     const original = { fixtures: [LLM_FIXTURE], mcpFakes: sharedBlock("seq", ["one"]) };
     const path = write("watch-once.json", original);
     cli = await startCli(["--fixtures", path, "--watch"]);
-    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start");
+    await waitFor(() => cli!.stdout().includes("Watching"), "watcher start", 20_000);
 
     write("watch-once.json", { ...original, mcpFakes: sharedBlock("seq", ["ONE"]) });
     await waitFor(() => cli!.stderr().includes("Previous fixtures remain active"), "reload end");
