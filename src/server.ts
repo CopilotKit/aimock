@@ -435,8 +435,16 @@ const liveClosers = new WeakMap<HandlerDefaults, (testId?: string) => void>();
 
 export interface ServerInstance {
   closeLiveSessions(testId?: string): void;
+  /** Listening only when the `listen` option is not `false`. */
   server: http.Server;
+  /**
+   * The server's HTTP request listener, for use in another HTTP server (see
+   * the `listen` option). Resolves when aimock has finished handling the
+   * request; it never rejects.
+   */
+  requestHandler(req: http.IncomingMessage, res: http.ServerResponse): Promise<void>;
   journal: Journal;
+  /** The bound address, or the `baseUrl` option (`""` if unset) when not listening. */
   url: string;
   defaults: HandlerDefaults;
   videoStates: VideoStateMap;
@@ -3839,12 +3847,13 @@ async function startServer(
   if (registry) {
     registry.setGauge("aimock_fixtures_loaded", {}, fixtures.length);
   }
-  const server = http.createServer((req: http.IncomingMessage, res: http.ServerResponse) => {
+  // The listener of `server`, and `requestHandler` for a server that does not listen.
+  const requestHandler = (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     // Delegate to async handler — catch unhandled rejections to prevent Node.js crashes.
     // Run inside the request scope so every journal write made while serving
     // this request (in any handler module) is attributed back to it.
     bindResponseHoldRegistry(res, streamHolds);
-    requestScope.run(req, () => {
+    return requestScope.run(req, () =>
       // Per-request seeded-chaos state (the jitter source); empty when unseeded.
       runInChaosRequestScope(() =>
         runWithToolArgumentsScope({ strict: defaults.strictToolArguments === true, logger }, () =>
@@ -3852,9 +3861,10 @@ async function startServer(
             routeError(req, res, err, req.url ?? "?");
           }),
         ),
-      );
-    });
-  });
+      ),
+    );
+  };
+  const server = http.createServer(requestHandler);
 
   async function handleHttpRequest(
     req: http.IncomingMessage,
@@ -6330,9 +6340,46 @@ async function startServer(
     veoVideoJobs.clear();
     grokVideoJobs.clear();
     bytePlusVideoJobs.clear();
-    originalClose(callback);
+    // A server started with `listen: false` has no connections to close:
+    // release its state and succeed, as close does for a listening server.
+    if (options?.listen !== false || server.listening) originalClose(callback);
+    else if (callback) process.nextTick(callback);
     return this;
   } as typeof server.close;
+
+  // The ServerInstance once its URL is known. Throws if the hand-off fails; the
+  // caller then closes the server.
+  const finishStart = (url: string): ServerInstance => {
+    commitHandOff();
+
+    // Set base URL on mounted services that support it
+    for (const { path: mountPath, handler } of mountList) {
+      if (handler.setBaseUrl) handler.setBaseUrl(url + mountPath);
+    }
+
+    return {
+      closeLiveSessions,
+      server,
+      requestHandler,
+      journal,
+      url,
+      defaults,
+      videoStates,
+      openRouterVideoJobs,
+      veoVideoJobs,
+      grokVideoJobs,
+      bytePlusVideoJobs,
+    };
+  };
+
+  if (options?.listen === false) {
+    try {
+      return finishStart(options.baseUrl ?? "");
+    } catch (err) {
+      server.close();
+      throw err;
+    }
+  }
 
   return new Promise<ServerInstance>((resolve, reject) => {
     server.on("error", reject);
@@ -6342,32 +6389,11 @@ async function startServer(
         reject(new Error("Unexpected address format"));
         return;
       }
-      const url = `http://${addr.address}:${addr.port}`;
-
       try {
-        commitHandOff();
+        resolve(finishStart(`http://${addr.address}:${addr.port}`));
       } catch (err) {
         server.close(() => reject(err));
-        return;
       }
-
-      // Set base URL on mounted services that support it
-      for (const { path: mountPath, handler } of mountList) {
-        if (handler.setBaseUrl) handler.setBaseUrl(url + mountPath);
-      }
-
-      resolve({
-        closeLiveSessions,
-        server,
-        journal,
-        url,
-        defaults,
-        videoStates,
-        openRouterVideoJobs,
-        veoVideoJobs,
-        grokVideoJobs,
-        bytePlusVideoJobs,
-      });
     });
   });
 }

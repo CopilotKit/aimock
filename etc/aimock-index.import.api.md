@@ -3510,6 +3510,7 @@ export class LLMock {
     } | {
         all: true;
     }): StreamInfo;
+    get requestHandler(): (req: http$1.IncomingMessage, res: http$1.ServerResponse) => Promise<void>;
     reset(): this;
     resetMatchCounts(testId?: string): this;
     setChaos(config: ChaosConfig): this;
@@ -4525,6 +4526,7 @@ export interface MockServerOptions {
     allowCrossOrigin?: boolean;
     allowedHosts?: string[];
     auth?: ApiKeyAuthConfig;
+    baseUrl?: string;
     bytePlusVideo?: FalQueueConfig;
     // (undocumented)
     chaos?: ChaosConfig;
@@ -4541,6 +4543,7 @@ export interface MockServerOptions {
     journalMaxEntries?: number;
     // (undocumented)
     latency?: number;
+    listen?: boolean;
     // (undocumented)
     live?: LiveOptions;
     logLevel?: "silent" | "warn" | "info" | "debug";
@@ -5153,9 +5156,8 @@ export interface ServerInstance {
     journal: Journal;
     // (undocumented)
     openRouterVideoJobs: OpenRouterVideoJobMap;
-    // (undocumented)
+    requestHandler(req: http$1.IncomingMessage, res: http$1.ServerResponse): Promise<void>;
     server: http$1.Server;
-    // (undocumented)
     url: string;
     // (undocumented)
     veoVideoJobs: VeoVideoJobMap;
