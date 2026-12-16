@@ -2,7 +2,7 @@
  * OpenAI Realtime API WebSocket drift tests.
  *
  * Three-way comparison: SDK types x real API (WS) x aimock output (WS).
- * Updated for GA protocol — uses gpt-realtime-mini and GA event names.
+ * Updated for GA protocol — uses OPENAI_REALTIME_PROBE_MODEL and GA event names.
  */
 
 import { connect as connectSocket } from "node:net";
@@ -14,6 +14,7 @@ import type { ServerInstance } from "../../server.js";
 import { extractShape, compareSSESequences, formatDriftReport } from "./schema.js";
 import { openaiRealtimeTextEventShapes, openaiRealtimeToolCallEventShapes } from "./sdk-shapes.js";
 import { openaiRealtimeWS } from "./ws-providers.js";
+import { OPENAI_REALTIME_PROBE_MODEL } from "./probe-models.js";
 import { detectOpenAIVoiceModelDrift } from "./voice-models.js";
 import { startDriftServer, stopDriftServer, collectMockWSMessages } from "./helpers.js";
 import { connectWebSocket } from "../ws-test-client.js";
@@ -676,7 +677,7 @@ describe("Realtime K5 modeled contract", () => {
     console.log(
       "Realtime K5 native",
       JSON.stringify({
-        model: "gpt-realtime-mini",
+        model: OPENAI_REALTIME_PROBE_MODEL,
         max_output_tokens: 32,
         disposition,
         events: result.rawMessages,

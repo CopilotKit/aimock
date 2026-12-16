@@ -56,6 +56,13 @@ export const OPENAI_PROBE_MODEL = "gpt-5.4-mini";
 /** The K9 exhaustion probe model, via helpers.ts: the shared OpenAI probe model. */
 export const OPENAI_K9_PROBE_MODEL = OPENAI_PROBE_MODEL;
 
+/**
+ * The model the live OpenAI Realtime WS probes (text and K5) connect with and
+ * name in `session.update`. `gpt-realtime-mini` shuts down on 2027-01-20;
+ * OpenAI names `gpt-realtime-2.1-mini` as its replacement.
+ */
+export const OPENAI_REALTIME_PROBE_MODEL = "gpt-realtime-2.1-mini";
+
 export const DRIFT_PROBE_MODELS: readonly DriftProbeModel[] = [
   // OpenAI
   {
@@ -64,7 +71,12 @@ export const DRIFT_PROBE_MODELS: readonly DriftProbeModel[] = [
     source: "src/__tests__/drift/providers.ts",
   },
   { provider: "openai", model: "whisper-1", source: "src/__tests__/drift/transcription.drift.ts" },
-  { provider: "openai", model: "gpt-realtime-mini", source: "src/__tests__/drift/ws-providers.ts" },
+  {
+    provider: "openai",
+    model: OPENAI_REALTIME_PROBE_MODEL,
+    source: "src/__tests__/drift/probe-models.ts",
+    constant: "OPENAI_REALTIME_PROBE_MODEL",
+  },
   {
     provider: "openai",
     model: OPENAI_PROBE_MODEL,

@@ -4,7 +4,7 @@
 
 ### Tests
 
-- OpenAI drift probes move from `gpt-4o-mini` and `gpt-4.1-mini`, which OpenAI shuts down on 2027-01-14, to `gpt-5.4-mini`; test-only
+- OpenAI drift probes move from `gpt-4o-mini` and `gpt-4.1-mini` (shut down 2027-01-14) to `gpt-5.4-mini`, and the Realtime probe from `gpt-realtime-mini` (shut down 2027-01-20) to `gpt-realtime-2.1-mini`; test-only
 
 ## [1.59.2] - 2026-12-15
 
