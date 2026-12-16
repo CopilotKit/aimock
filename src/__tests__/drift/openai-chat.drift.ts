@@ -114,7 +114,15 @@ async function fetchOpenAIChat(
   tools: object[] | undefined,
   stream: boolean,
 ): Promise<{ status: number; raw: string }> {
-  const body: Record<string, unknown> = { model, messages, stream, max_completion_tokens: 10 };
+  // gpt-5.4-mini answers 400 "Could not finish the message because max_tokens
+  // or model output limit was reached" when a tool call does not fit, so tool
+  // legs get room to finish one; text legs keep the 10-token cap.
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    stream,
+    max_completion_tokens: tools ? 256 : 10,
+  };
   if (tools) body.tools = tools;
 
   const res = await fetch(OPENAI_CHAT_URL, {
@@ -169,7 +177,9 @@ describe.skipIf(!OPENAI_API_KEY)("OpenAI Chat Completions drift", () => {
         },
       ],
       tool_choice: { type: "function", function: { name: "record_text" } },
-      max_completion_tokens: 12,
+      // Enough for gpt-5.4-mini to stream the name and some arguments (12 gave
+      // none), far short of the ~300 the 100 numbers need.
+      max_completion_tokens: 64,
       stream: true,
       stream_options: { include_usage: true },
     };
