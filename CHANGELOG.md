@@ -14,6 +14,7 @@
 - Drift collector quarantines unparseable failures even when other failures produced drift entries; CI-only (#755)
 - A9 memory witness reads available, not free, memory; it no longer fails on macOS (#756)
 - `validate` CLI malformed-match cases get a 30 s timeout for their 12 spawns (#756)
+- Gemini drift registry excludes `lyria-4`, a music-generation model, from the `/models` family canary; test-only
 
 ## [1.59.1] - 2026-12-14
 
