@@ -51,7 +51,9 @@
         <h1>Docker &amp; Helm</h1>
         <p class="lead">
           Run aimock as a container in Docker or deploy it to Kubernetes with the included Helm
-          chart. The image is based on <code>node:22-alpine</code> with zero runtime dependencies.
+          chart. The image is built from <code>node:22.24.0-alpine</code>, pinned by digest, with
+          zero runtime dependencies. npm and npx are removed from the runtime image, so the
+          container runs only <code>node</code>.
         </p>
 
         <h2>Docker</h2>
@@ -99,13 +101,15 @@ $ docker run -p 4010:4010 \
         <h3>Dockerfile</h3>
         <p>
           The multi-stage Dockerfile builds the TypeScript source and copies only the compiled
-          output:
+          output. This sketch is simplified: the shipped <code>Dockerfile</code> pins
+          <code>node:22.24.0-alpine</code> by digest, adds <code>git</code> for fixture fetching,
+          and ships a runtime image with no npm or npx.
         </p>
 
         <div class="code-block">
           <div class="code-block-header">Dockerfile <span class="lang-tag">docker</span></div>
           <pre><code><span class="cm"># --- Build stage ---</span>
-<span class="kw">FROM</span> node:22-alpine <span class="kw">AS</span> build
+<span class="kw">FROM</span> node:22.24.0-alpine <span class="kw">AS</span> build
 <span class="kw">RUN</span> corepack enable && corepack prepare pnpm@10.28.2 --activate
 <span class="kw">WORKDIR</span> /app
 <span class="kw">COPY</span> package.json pnpm-lock.yaml ./
@@ -115,7 +119,7 @@ $ docker run -p 4010:4010 \
 <span class="kw">RUN</span> pnpm run build
 
 <span class="cm"># --- Production stage ---</span>
-<span class="kw">FROM</span> node:22-alpine
+<span class="kw">FROM</span> node:22.24.0-alpine
 <span class="kw">WORKDIR</span> /app
 <span class="kw">COPY</span> --from=build /app/dist/ dist/
 <span class="kw">COPY</span> fixtures/ fixtures/

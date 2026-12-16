@@ -11,8 +11,9 @@
 - A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
 - `--watch` no longer misses fixture changes made right after startup or dropped by the OS watcher under load (#756)
 - `--watch` with `--mcp-record` no longer reloads for a new folder alone, such as the recorder's `recorded/` folder (#756)
-- Clear open Aikido critical dependency findings (cross-spawn, vite, proxy-addr, the example's `next` and `@a2ui`); Docker base pinned by digest; npm and npx removed from the runtime image (#757)
+- Clear open Aikido critical dependency findings (cross-spawn, vite, proxy-addr, the example's `next` and `@a2ui`); Docker base updated to `node:22.24.0-alpine` (digest-pinned); npm and npx removed from the runtime image (#757)
 - PR Slack notification workflow is hardened; CI-only (#758)
+- Release workflow skips the PyPI release gate when the `aimock-pytest` version is already on PyPI; CI-only (#753)
 
 ### Tests
 
