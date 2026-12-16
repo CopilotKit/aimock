@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Tests
+
+- OpenAI drift probes move from `gpt-4o-mini` and `gpt-4.1-mini`, which OpenAI shuts down on 2027-01-14, to `gpt-5.4-mini`; test-only
+
 ## [1.59.2] - 2026-12-15
 
 ### Changed

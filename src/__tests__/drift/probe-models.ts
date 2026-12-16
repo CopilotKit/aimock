@@ -38,16 +38,26 @@ export interface DriftProbeModel {
 }
 
 /**
- * The OpenAI model the live K9 exhaustion probes (HTTP and WS) request, via
- * helpers.ts. Change only this line when OpenAI retires it: `o4-mini` hit its
+ * The OpenAI model every pinned OpenAI text probe requests: the Chat and
+ * Responses text and tool legs (as the preferred live-listing pick), the K5
+ * and K9 exhaustion probes over HTTP and WS, and the providers.ts helpers.
+ * Change only this line when OpenAI retires it: `o4-mini` hit its
  * `/v1/models` `shutdown_date` of 2026-10-23 and has answered
- * `404 model_not_found` since.
+ * `404 model_not_found` since; `gpt-4o-mini` and `gpt-4.1-mini` shut down on
+ * 2027-01-14.
+ *
+ * A replacement must leave every probe's request unchanged: reasoning off by
+ * default (K5 and the text legs send no reasoning setting; K9 asks for high
+ * effort) and function calling on both Chat Completions and Responses.
+ * `gpt-5.4-mini` defaults `reasoning.effort` to `none`.
  */
-export const OPENAI_K9_PROBE_MODEL = "gpt-5.4-mini";
+export const OPENAI_PROBE_MODEL = "gpt-5.4-mini";
+
+/** The K9 exhaustion probe model, via helpers.ts: the shared OpenAI probe model. */
+export const OPENAI_K9_PROBE_MODEL = OPENAI_PROBE_MODEL;
 
 export const DRIFT_PROBE_MODELS: readonly DriftProbeModel[] = [
   // OpenAI
-  { provider: "openai", model: "gpt-4o-mini", source: "src/__tests__/drift/providers.ts" },
   {
     provider: "openai",
     model: "text-embedding-3-small",
@@ -57,14 +67,9 @@ export const DRIFT_PROBE_MODELS: readonly DriftProbeModel[] = [
   { provider: "openai", model: "gpt-realtime-mini", source: "src/__tests__/drift/ws-providers.ts" },
   {
     provider: "openai",
-    model: "gpt-4.1-mini",
-    source: "src/__tests__/drift/openai-responses.drift.ts",
-  },
-  {
-    provider: "openai",
-    model: OPENAI_K9_PROBE_MODEL,
+    model: OPENAI_PROBE_MODEL,
     source: "src/__tests__/drift/probe-models.ts",
-    constant: "OPENAI_K9_PROBE_MODEL",
+    constant: "OPENAI_PROBE_MODEL",
   },
   // Anthropic
   {

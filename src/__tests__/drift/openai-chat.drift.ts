@@ -29,7 +29,13 @@ import {
   type ResolvedModel,
   type LiveModelEntry,
 } from "./providers.js";
-import { httpPost, parseDataOnlySSE, startDriftServer, stopDriftServer } from "./helpers.js";
+import {
+  httpPost,
+  parseDataOnlySSE,
+  startDriftServer,
+  stopDriftServer,
+  OPENAI_PROBE_MODEL,
+} from "./helpers.js";
 
 // ---------------------------------------------------------------------------
 // Server lifecycle
@@ -50,7 +56,7 @@ afterAll(async () => {
 // Live chat-model resolution (self-healing — generalizes cohere #325 / R0)
 // ---------------------------------------------------------------------------
 //
-// `gpt-4o-mini` is a stable OpenAI alias (not a dated snapshot), but OpenAI
+// `OPENAI_PROBE_MODEL` is a stable OpenAI alias (not a dated snapshot), but OpenAI
 // still retires aliases on its own schedule. Discover a currently-live,
 // non-deprecated chat model from OpenAI's own `/v1/models` listing rather
 // than trusting the hardcoded literal to remain valid forever, and treat any
@@ -59,8 +65,8 @@ afterAll(async () => {
 // PR. A real shape drift (a 2xx envelope that doesn't match) is never
 // skipped — only status-classified provider-side conditions are.
 //
-// providers.ts's own `openaiChatNonStreaming`/`openaiChatStreaming` hardcode
-// "gpt-4o-mini" and take no model parameter, so the resolved model below is
+// providers.ts's own `openaiChatNonStreaming`/`openaiChatStreaming` pin
+// OPENAI_PROBE_MODEL and take no model parameter, so the resolved model below is
 // threaded through a LOCAL, model-parameterized raw fetch (mirrors
 // openai-responses.drift.ts's `fetchOpenAIResponses`) rather than a
 // providers.ts edit — otherwise the discovered model never reaches the real
@@ -89,7 +95,7 @@ let openaiChatModelPromise: Promise<ResolvedModel> | null = null;
 function getOpenAIChatModel(): Promise<ResolvedModel> {
   if (!openaiChatModelPromise) {
     openaiChatModelPromise = resolveLiveModel("openai-chat", fetchOpenAIModelListing, [
-      "gpt-4o-mini",
+      OPENAI_PROBE_MODEL,
     ]);
   }
   return openaiChatModelPromise;
@@ -108,7 +114,7 @@ async function fetchOpenAIChat(
   tools: object[] | undefined,
   stream: boolean,
 ): Promise<{ status: number; raw: string }> {
-  const body: Record<string, unknown> = { model, messages, stream, max_tokens: 10 };
+  const body: Record<string, unknown> = { model, messages, stream, max_completion_tokens: 10 };
   if (tools) body.tools = tools;
 
   const res = await fetch(OPENAI_CHAT_URL, {
@@ -163,7 +169,7 @@ describe.skipIf(!OPENAI_API_KEY)("OpenAI Chat Completions drift", () => {
         },
       ],
       tool_choice: { type: "function", function: { name: "record_text" } },
-      max_tokens: 12,
+      max_completion_tokens: 12,
       stream: true,
       stream_options: { include_usage: true },
     };

@@ -321,7 +321,7 @@ export async function collectMockWSMessages(
 // The K9 probe model lives with every other pinned drift probe model in
 // probe-models.ts, which the retirement preflight reads without loading this
 // module (it starts servers).
-export { OPENAI_K9_PROBE_MODEL } from "./probe-models.js";
+export { OPENAI_K9_PROBE_MODEL, OPENAI_PROBE_MODEL } from "./probe-models.js";
 
 /**
  * The model the retained K9 replay fixtures were captured from (2026-10-10).
