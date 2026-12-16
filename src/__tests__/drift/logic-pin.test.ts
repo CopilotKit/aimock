@@ -476,7 +476,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "excludeFamilies.gemini": {
     members: () => [...excludeFamilies.gemini].sort(),
-    pin: "a0f74648480e3019b55eaac3f3efa0d6e014d4be8ca06c2b3da8a02d9e8d0cc5",
+    pin: "33617392ef4c4633af1816b38ec9684e37f6cdf98eafc11433865ce9881702ef",
   },
   // The realtime canary's seed sets, previously pinned NOWHERE. An edit to
   // either one was invisible to every guard in the repo: adding a family to

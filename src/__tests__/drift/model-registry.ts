@@ -762,6 +762,13 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Decision: EXCLUDE, recorded in
     // drift-proposals/gemini-lyria-3.5-new-family.md.
     "lyria-3.5",
+    // Lyria 4, first listed 2026-12-16 (drift run 49732056848): the next GA
+    // tier of the same music-generation line as `lyria-3.5` above. Non-text
+    // generative media (audio out, no text turn), so never text-generation
+    // drift. No `-preview` token, so PREVIEW_FAMILY cannot reach it.
+    //
+    // Decision: EXCLUDE (needs-human note: drift-proposals/gemini-lyria-4-new-family.md).
+    "lyria-4",
     // Pre-GA moving alias, first listed 2026-09-22 (drift runs 35695604021 and
     // 35827604040). The id says both things itself: `-preview` (aimock does not
     // mock preview surfaces — the PREVIEW_FAMILY policy) and `-latest` (a

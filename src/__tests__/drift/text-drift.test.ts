@@ -319,7 +319,7 @@ describe("the 2026-09-05 model-family wave is classified", () => {
     expect(unclassifiedFamilies(["gpt-6"], "openai")).toEqual(["gpt-6"]);
     expect(unclassifiedFamilies(["gpt-6-astra-pro"], "openai")).toEqual(["gpt-6-astra-pro"]);
     expect(unclassifiedFamilies(["gemini-3.8-pro"], "gemini")).toEqual(["gemini-3.8-pro"]);
-    expect(unclassifiedFamilies(["lyria-4"], "gemini")).toEqual(["lyria-4"]);
+    expect(unclassifiedFamilies(["lyria-5"], "gemini")).toEqual(["lyria-5"]);
   });
 });
 
