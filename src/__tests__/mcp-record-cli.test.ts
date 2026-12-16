@@ -838,6 +838,30 @@ describe.skipIf(!BUILT)("S6: MCP recording through the CLIs", () => {
       expect(await callEcho(c.url, { n: 3 })).toBe(200); // still serving
     });
 
+    it("a new folder alone does not reload while recording", async () => {
+      const fx = watchDir();
+      const c = await recorderCli(fx);
+      const mark = c.stdout().length;
+      mkdirSync(join(fx, "empty", "nested"), { recursive: true });
+      await sleep(2500); // past one recheck (1.5 s) plus the debounce (0.5 s)
+      expect(c.stdout().slice(mark)).not.toContain(RELOADING);
+    });
+
+    it("a fixture added in a new folder while recording reloads within one recheck plus the debounce", async () => {
+      const fx = watchDir();
+      const c = await recorderCli(fx);
+      const mark = c.stdout().length;
+      mkdirSync(join(fx, "extra"));
+      writeFileSync(
+        join(fx, "extra", "c.json"),
+        JSON.stringify({
+          fixtures: [{ match: { userMessage: "again" }, response: { content: "and again" } }],
+        }),
+      );
+      // 1.5 s recheck + 0.5 s debounce, with 1 s of slack for a loaded machine.
+      await until(() => c.stdout().slice(mark).includes("Reloaded 3 fixture(s)"), 3000, "reload");
+    });
+
     it("a stray temp file written and deleted at once neither crashes nor logs a stack", async () => {
       const fx = watchDir();
       const c = await recorderCli(fx);

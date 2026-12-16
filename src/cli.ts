@@ -726,9 +726,9 @@ class WatchLogger extends Logger {
 
 /**
  * MR13: --watch with record mounts. (a) An event for a recorder temp file, or
- * for a file whose bytes are exactly what a recorder last wrote there, does
- * not reload; everything else (a delete, a directory, a user edit) reloads as
- * on main. (b) Each recorder write moves the --watch baseline of that file,
+ * for a file whose bytes are exactly what a recorder last wrote there, or for
+ * a folder, does not reload; everything else (a delete, a user edit) reloads
+ * as on main. (b) Each recorder write moves the --watch baseline of that file,
  * so the next reload does not reject the recording as a changed `mcpFakes`.
  * Without record mounts (or for a file source), --watch is exactly as on main.
  */
@@ -763,7 +763,11 @@ function recorderWatch(
       } catch {
         return false; // gone: a user deleted a fixture — this MUST reload (r2 N2)
       }
-      if (st.isDirectory()) return false; // directory events behave as on main
+      // A folder event alone does not reload while recording. The recorder
+      // creates folders, and under load FSEvents can deliver that event
+      // seconds late. A fixture file in a folder has its own event, and the
+      // periodic recheck (which stats files, not folders) also finds it.
+      if (st.isDirectory()) return true;
       let data: Buffer;
       try {
         data = readFileSync(absPath);

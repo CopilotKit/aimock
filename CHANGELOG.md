@@ -6,6 +6,7 @@
 
 - A2A and MCP mocks return -32601 for JSON-RPC methods named after `Object.prototype` members (#754)
 - `--watch` no longer misses fixture changes made right after startup or dropped by the OS watcher under load (#756)
+- `--watch` with `--mcp-record` no longer reloads for a new folder alone, such as the recorder's `recorded/` folder (#756)
 
 ### Tests
 
