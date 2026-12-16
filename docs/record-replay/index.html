@@ -311,10 +311,11 @@
               <td><code>-w, --watch</code></td>
               <td>
                 Watch fixture path for changes and reload. The <code>Watching</code> log line
-                appears once the watcher is live (on macOS, a moment after startup). A change the OS
-                watcher drops under heavy filesystem load is caught by a recheck every 1.5 s. With
-                <code>--mcp-record</code>, a new folder alone does not reload; a fixture file in it
-                does
+                appears once the watcher is live (on macOS, at most 2 s after startup). A change the
+                OS watcher drops under heavy filesystem load is caught by a recheck every 1.5 s. If
+                the fixture folder holds more than 10,000 entries, the recheck stops with a warning
+                and only OS file events trigger a reload. With <code>--mcp-record</code>, while the
+                recheck runs, a new folder alone does not reload; a fixture file in it does.
               </td>
             </tr>
             <tr>
