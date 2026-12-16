@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Build stage ---
-FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
 
 RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 
@@ -17,7 +17,7 @@ COPY src/ src/
 RUN pnpm run build
 
 # --- Production stage ---
-FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
 LABEL org.opencontainers.image.title="aimock"
 LABEL org.opencontainers.image.description="Mock infrastructure for AI application testing"
@@ -25,8 +25,11 @@ LABEL org.opencontainers.image.source="https://github.com/CopilotKit/llmock"
 
 WORKDIR /app
 
-# git is needed for sparse-checkout fixture fetching in production
-RUN apk add --no-cache git
+# git is needed for sparse-checkout fixture fetching in production.
+# The server runs with plain node, so drop the npm/npx bundled in the base
+# image: it is not used at runtime and ships an old cross-spawn.
+RUN apk add --no-cache git \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --from=build /app/dist/ dist/
 # package.json sits above dist/ so aimockVersion() reports the real version

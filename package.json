@@ -225,5 +225,11 @@
     "typescript-eslint": "^8.35.1",
     "vitest": "^3.2.1",
     "ws": "8.22.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": "^7.1.0",
+      "vite": "^7.3.8"
+    }
   }
 }

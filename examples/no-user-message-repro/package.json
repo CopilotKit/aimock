@@ -15,7 +15,7 @@
     "@copilotkit/react-core": "^1.57.2",
     "@copilotkit/react-ui": "^1.57.2",
     "@copilotkit/runtime": "^1.57.2",
-    "next": "^15.0.0",
+    "next": "^15.5.28",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -29,7 +29,10 @@
   },
   "pnpm": {
     "overrides": {
-      "@copilotkit/core": "1.57.2"
+      "@copilotkit/core": "1.57.2",
+      "proxy-addr": "^2.0.8",
+      "cross-spawn": "^7.1.0",
+      "@a2ui/web_core": "^0.10.2"
     }
   }
 }
