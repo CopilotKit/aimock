@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
+
 ## [1.59.2] - 2026-12-15
 
 ### Changed
