@@ -1096,24 +1096,27 @@ function buildGeminiAudioStreamChunks(
   logger: Logger,
   effReasoning: string | undefined,
 ): GeminiResponseChunk[] {
-  let parts: GeminiPart[] = [];
-  const frames = [parts];
+  // One entry per streamed frame. Each text slice (thought or reply, cut to
+  // chunkSize) opens a new frame; any other part (audio inlineData, a
+  // functionCall) joins the frame open at that point. So the audio, which
+  // comes first, is in frame 0, and tool calls, which come last, ride in the
+  // final frame with finishReason and usageMetadata.
+  const frames: GeminiPart[][] = [[]];
   for (const part of buildGeminiAudioParts(audio, toolCalls, logger, effReasoning)) {
     if (part.text === undefined) {
-      parts.push(part);
+      frames[frames.length - 1].push(part);
       continue;
     }
     for (const text of surrogateSafeChunks(part.text, chunkSize)) {
-      parts = [{ ...part, text }];
-      frames.push(parts);
+      frames.push([{ ...part, text }]);
     }
   }
-  return frames.map((parts, index) => {
+  return frames.map((frameParts, index) => {
     const isLast = index === frames.length - 1;
     return {
       candidates: [
         {
-          content: { role: "model", parts },
+          content: { role: "model", parts: frameParts },
           ...(isLast ? { finishReason: "STOP" } : {}),
           index: 0,
         },
