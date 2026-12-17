@@ -719,6 +719,18 @@ function buildClaudeTextStreamEvents(
   return events;
 }
 
+function servedClaudeToolArgs(
+  call: Pick<ToolCall, "name" | "arguments">,
+  wire: "object" | "string",
+  logger: Logger,
+) {
+  // Static programmatic fixtures can still carry arguments as a JSON object or array.
+  const { arguments: args } = call;
+  const normalized =
+    typeof args === "object" && args !== null ? { ...call, arguments: JSON.stringify(args) } : call;
+  return servedToolArgs(normalized, wire, logger);
+}
+
 function buildClaudeToolCallStreamEvents(
   toolCalls: ToolCall[],
   model: string,
@@ -806,7 +818,7 @@ function buildClaudeToolCallStreamEvents(
     const toolUseId = tc.id || generateToolUseId();
 
     // Preserve malformed arguments on the streaming string wire.
-    const args = servedToolArgs(tc, "string", logger);
+    const args = servedClaudeToolArgs(tc, "string", logger);
     const argsJson = args.text;
 
     // content_block_start
@@ -954,7 +966,7 @@ function buildClaudeToolCallResponse(
   contentBlocks.push(...toolSearches.flatMap(toolSearchContentBlocks));
 
   for (const tc of toolCalls) {
-    const args = servedToolArgs(tc, "object", logger);
+    const args = servedClaudeToolArgs(tc, "object", logger);
     const argsObj = args.value;
     contentBlocks.push({
       type: "tool_use",
@@ -1189,7 +1201,7 @@ function buildClaudeContentWithToolCallsStreamEvents(
   for (const tc of toolCalls) {
     const toolUseId = tc.id || generateToolUseId();
 
-    const args = servedToolArgs(tc, "string", logger);
+    const args = servedClaudeToolArgs(tc, "string", logger);
     const argsJson = args.text;
 
     events.push({
@@ -1267,7 +1279,7 @@ function buildClaudeContentWithToolCallsResponse(
   // string `arguments` into the object `input` Anthropic emits. Malformed
   // JSON cannot be represented on this object wire and must fail explicitly.
   const toolUseBlock = (tc: { name: string; arguments: string; id?: string }): object => {
-    const args = servedToolArgs(tc, "object", logger);
+    const args = servedClaudeToolArgs(tc, "object", logger);
     const argsObj = args.value;
     return {
       type: "tool_use",
