@@ -1092,24 +1092,35 @@ function buildGeminiAudioResponse(
 function buildGeminiAudioStreamChunks(
   audio: AudioResponse,
   toolCalls: ToolCall[],
+  chunkSize: number,
   logger: Logger,
   effReasoning: string | undefined,
 ): GeminiResponseChunk[] {
-  return [
-    {
+  let parts: GeminiPart[] = [];
+  const frames = [parts];
+  for (const part of buildGeminiAudioParts(audio, toolCalls, logger, effReasoning)) {
+    if (part.text === undefined) {
+      parts.push(part);
+      continue;
+    }
+    for (const text of surrogateSafeChunks(part.text, chunkSize)) {
+      parts = [{ ...part, text }];
+      frames.push(parts);
+    }
+  }
+  return frames.map((parts, index) => {
+    const isLast = index === frames.length - 1;
+    return {
       candidates: [
         {
-          content: {
-            role: "model",
-            parts: buildGeminiAudioParts(audio, toolCalls, logger, effReasoning),
-          },
-          finishReason: "STOP",
+          content: { role: "model", parts },
+          ...(isLast ? { finishReason: "STOP" } : {}),
           index: 0,
         },
       ],
-      usageMetadata: renderGeminiUsage(),
-    },
-  ];
+      ...(isLast ? { usageMetadata: renderGeminiUsage() } : {}),
+    };
+  });
 }
 
 // ─── SSE writer for Gemini streaming ────────────────────────────────────────
@@ -1732,7 +1743,7 @@ export async function handleGemini(
       );
     } else {
       const chunks = signCalls(
-        buildGeminiAudioStreamChunks(response, audioToolCalls, logger, effReasoning),
+        buildGeminiAudioStreamChunks(response, audioToolCalls, chunkSize, logger, effReasoning),
         response,
       );
       await deliverStream(res, journalEntry, fixture, GEMINI_SSE, chunks, streamTiming);
