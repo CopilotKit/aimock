@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded.
+
 ## [1.59.2] - 2026-12-15
 
 ### Changed

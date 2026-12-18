@@ -1469,6 +1469,53 @@ describe("converseToCompletionRequest", () => {
     });
   });
 
+  it.each<
+    [
+      string,
+      { text?: string; json?: unknown; image?: unknown; document?: unknown; video?: unknown }[],
+      string,
+    ]
+  >([
+    ["text", [{ text: "ready" }], "ready"],
+    ["empty text", [{ text: "" }], ""],
+    ["a JSON object", [{ json: { status: "ready" } }], '{"status":"ready"}'],
+    ["a JSON array", [{ json: [1, "ready"] }], '[1,"ready"]'],
+    ["a JSON string", [{ json: "ready" }], '"ready"'],
+    ["JSON zero", [{ json: 0 }], "0"],
+    ["JSON false", [{ json: false }], "false"],
+    ["an empty JSON string", [{ json: "" }], '""'],
+    ["JSON null", [{ json: null }], "null"],
+    ["missing fields", [{}], ""],
+    ["an unsupported image", [{ image: { format: "png", source: { bytes: "AA==" } } }], ""],
+    [
+      "an unsupported document",
+      [{ document: { format: "txt", name: "note", source: { bytes: "YQ==" } } }],
+      "",
+    ],
+    ["an unsupported video", [{ video: { format: "mp4", source: { bytes: "AA==" } } }], ""],
+    [
+      "mixed text and JSON in order",
+      [{ text: "before " }, { json: { status: "ready" } }, { text: " after" }],
+      'before {"status":"ready"} after',
+    ],
+  ])("converts tool result content with %s", (_name, content, expected) => {
+    const result = converseToCompletionRequest(
+      {
+        messages: [
+          {
+            role: "user",
+            content: [{ toolResult: { toolUseId: "toolu_123", content } }],
+          },
+        ],
+      },
+      "model-id",
+    );
+
+    expect(result.messages).toEqual([
+      { role: "tool", content: expected, tool_call_id: "toolu_123" },
+    ]);
+  });
+
   it("converts assistant messages with toolUse blocks", () => {
     const result = converseToCompletionRequest(
       {
