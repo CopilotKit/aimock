@@ -1,3 +1,4 @@
+import type * as http from "node:http";
 import type { LiveTranscript } from "./live-types.js";
 import { normalizeLiveFixture, normalizeLiveOptions } from "./live-fixture.js";
 import { isLiveResponse, markServerOwnedFixtures } from "./helpers.js";
@@ -922,8 +923,30 @@ export class LLMock {
     return this.url;
   }
 
+  /**
+   * The server's HTTP request listener: pass requests to it from an HTTP
+   * server you already run. With the `listen: false` option no port is taken.
+   */
+  get requestHandler(): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
+    if (!this.serverInstance) {
+      throw new Error("Server not started");
+    }
+    const { requestHandler } = this.serverInstance;
+    // createServer always sets it; the member is optional only for hand-built instances.
+    if (!requestHandler) {
+      throw new Error("Server has no requestHandler");
+    }
+    return requestHandler;
+  }
+
   get port(): number {
-    const parsed = new URL(this.url); // this.url throws if not started
+    const url = this.url; // throws if not started
+    if (this.options.listen === false) {
+      throw new Error(
+        "Server started with listen: false has no port; serve requests through requestHandler",
+      );
+    }
+    const parsed = new URL(url);
     if (!parsed.port) {
       throw new Error(`Server URL has no explicit port: ${this.url}`);
     }
