@@ -8,6 +8,7 @@
 - Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
 - Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
 - Responses API leaves an empty `reasoning: ""` fixture out of synthesized reasoning items: `summary` is `[]` and no summary events stream (#767)
+- `addFixture`, `addFixtures` and `prependFixture` turn object `toolCalls[].arguments` into JSON strings, as fixture files, `on()` and factories do, so every provider serves them as valid tool arguments (#766)
 
 ## [1.59.2] - 2026-12-15
 

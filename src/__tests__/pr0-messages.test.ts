@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { LLMock } from "../llmock.js";
+import type { FixtureResponse } from "../types.js";
 
 let mock: LLMock | undefined;
 let fixtureDir: string | undefined;
@@ -20,8 +21,11 @@ const paths = ["tool-only", "legacy-mixed", "ordered-blocks"] as const;
 type Path = (typeof paths)[number];
 const cells = paths.flatMap((path) => [true, false].map((stream) => ({ path, stream })));
 
-async function requestArguments(path: Path, stream: boolean, args: string | undefined) {
-  fixtureDir = await mkdtemp(join(tmpdir(), "pr0-messages-"));
+async function requestArguments(
+  path: Path,
+  stream: boolean,
+  args: string | Record<string, unknown> | undefined,
+) {
   const tool = { id: "toolu_pr0", name: "lookup", arguments: args };
   const response =
     path === "ordered-blocks"
@@ -34,10 +38,16 @@ async function requestArguments(path: Path, stream: boolean, args: string | unde
       : path === "legacy-mixed"
         ? { content: "before tool", toolCalls: [tool] }
         : { toolCalls: [tool] };
-  const fixturePath = join(fixtureDir, "fixture.json");
-  await writeFile(fixturePath, JSON.stringify({ fixtures: [{ match: {}, response }] }));
   mock = new LLMock({ port: 0, logLevel: "silent", strictToolArguments: true, chunkSize: 2 });
-  mock.loadFixtureFile(fixturePath);
+  if (typeof args === "object") {
+    // Register the response directly so file loading cannot normalize its arguments.
+    mock.addFixture({ match: {}, response: response as FixtureResponse });
+  } else {
+    fixtureDir = await mkdtemp(join(tmpdir(), "pr0-messages-"));
+    const fixturePath = join(fixtureDir, "fixture.json");
+    await writeFile(fixturePath, JSON.stringify({ fixtures: [{ match: {}, response }] }));
+    mock.loadFixtureFile(fixturePath);
+  }
   await mock.start();
 
   let status: number | undefined;
@@ -174,3 +184,12 @@ test.each(
   // (spacing included); the non-streamed input is its parsed value.
   expectArguments(result, path, stream, stream ? args || "{}" : value);
 });
+
+test.each(cells.filter(({ path }) => path !== "ordered-blocks"))(
+  "serializes object arguments from a static $path fixture stream=$stream",
+  async ({ path, stream }) => {
+    const args = { city: "Paris" };
+    const result = await requestArguments(path, stream, args);
+    expectArguments(result, path, stream, stream ? JSON.stringify(args) : args);
+  },
+);
