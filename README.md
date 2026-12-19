@@ -76,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 ```
 
-Point the SDK at `http://localhost:3000/api/aimock/v1`. Call `mock.stop()` to release the instance's state.
+Point the SDK at `http://localhost:3000/api/aimock/v1`. Call `mock.stop()` to release the instance's state. In this mode `mock.port` throws, because no port is bound. `createServer(fixtures, { listen: false })` gives the same listener as `instance.requestHandler`. See [Serving from an existing HTTP server](https://aimock.copilotkit.dev/mount#existing-http-server).
 
 ## The aimock Suite
 
