@@ -150,7 +150,13 @@ function expectCustomSequence(
   else expect(String(done.call_id)).toMatch(/^call_/);
   for (const d of deltas) {
     expect(d.item_id).toBe(added.id);
-    expect(Object.keys(d).sort()).toEqual(["delta", "item_id", "output_index", "type"]);
+    expect(Object.keys(d).sort()).toEqual([
+      "delta",
+      "item_id",
+      "output_index",
+      "sequence_number",
+      "type",
+    ]);
   }
   expect(deltas.map((d) => d.delta).join("")).toBe(want.input);
   if (want.chunks) expect(deltas.map((d) => d.delta)).toEqual(want.chunks);
@@ -160,6 +166,7 @@ function expectCustomSequence(
     item_id: added.id,
     output_index: k,
     input: want.input,
+    sequence_number: expect.any(Number),
   });
 }
 

@@ -52,7 +52,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 0
         },
         {
           "type": "response.in_progress",
@@ -63,7 +64,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 1
         },
         {
           "type": "response.output_item.added",
@@ -75,25 +77,29 @@
             "name": "get_weather",
             "arguments": "",
             "status": "in_progress"
-          }
+          },
+          "sequence_number": 2
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#5>",
           "output_index": 0,
-          "delta": "{\"city\""
+          "delta": "{\"city\"",
+          "sequence_number": 3
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#5>",
           "output_index": 0,
-          "delta": ":\"NYC\"}"
+          "delta": ":\"NYC\"}",
+          "sequence_number": 4
         },
         {
           "type": "response.function_call_arguments.done",
           "item_id": "<fc#5>",
           "output_index": 0,
-          "arguments": "{\"city\":\"NYC\"}"
+          "arguments": "{\"city\":\"NYC\"}",
+          "sequence_number": 5
         },
         {
           "type": "response.output_item.done",
@@ -105,7 +111,8 @@
             "name": "get_weather",
             "arguments": "{\"city\":\"NYC\"}",
             "status": "completed"
-          }
+          },
+          "sequence_number": 6
         },
         {
           "type": "response.output_item.added",
@@ -117,19 +124,22 @@
             "name": "get_time",
             "arguments": "",
             "status": "in_progress"
-          }
+          },
+          "sequence_number": 7
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#6>",
           "output_index": 1,
-          "delta": "{}"
+          "delta": "{}",
+          "sequence_number": 8
         },
         {
           "type": "response.function_call_arguments.done",
           "item_id": "<fc#6>",
           "output_index": 1,
-          "arguments": "{}"
+          "arguments": "{}",
+          "sequence_number": 9
         },
         {
           "type": "response.output_item.done",
@@ -141,7 +151,8 @@
             "name": "get_time",
             "arguments": "{}",
             "status": "completed"
-          }
+          },
+          "sequence_number": 10
         },
         {
           "type": "response.completed",
@@ -181,7 +192,8 @@
               },
               "total_tokens": 0
             }
-          }
+          },
+          "sequence_number": 11
         }
       ]
     },
@@ -195,7 +207,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 0
       },
       {
         "type": "response.in_progress",
@@ -206,7 +219,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 1
       },
       {
         "type": "response.output_item.added",
@@ -218,25 +232,29 @@
           "name": "get_weather",
           "arguments": "",
           "status": "in_progress"
-        }
+        },
+        "sequence_number": 2
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#9>",
         "output_index": 0,
-        "delta": "{\"city\""
+        "delta": "{\"city\"",
+        "sequence_number": 3
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#9>",
         "output_index": 0,
-        "delta": ":\"NYC\"}"
+        "delta": ":\"NYC\"}",
+        "sequence_number": 4
       },
       {
         "type": "response.function_call_arguments.done",
         "item_id": "<fc#9>",
         "output_index": 0,
-        "arguments": "{\"city\":\"NYC\"}"
+        "arguments": "{\"city\":\"NYC\"}",
+        "sequence_number": 5
       },
       {
         "type": "response.output_item.done",
@@ -248,7 +266,8 @@
           "name": "get_weather",
           "arguments": "{\"city\":\"NYC\"}",
           "status": "completed"
-        }
+        },
+        "sequence_number": 6
       },
       {
         "type": "response.output_item.added",
@@ -260,19 +279,22 @@
           "name": "get_time",
           "arguments": "",
           "status": "in_progress"
-        }
+        },
+        "sequence_number": 7
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#10>",
         "output_index": 1,
-        "delta": "{}"
+        "delta": "{}",
+        "sequence_number": 8
       },
       {
         "type": "response.function_call_arguments.done",
         "item_id": "<fc#10>",
         "output_index": 1,
-        "arguments": "{}"
+        "arguments": "{}",
+        "sequence_number": 9
       },
       {
         "type": "response.output_item.done",
@@ -284,7 +306,8 @@
           "name": "get_time",
           "arguments": "{}",
           "status": "completed"
-        }
+        },
+        "sequence_number": 10
       },
       {
         "type": "response.completed",
@@ -324,7 +347,8 @@
             },
             "total_tokens": 0
           }
-        }
+        },
+        "sequence_number": 11
       }
     ]
   },
@@ -392,7 +416,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 0
         },
         {
           "type": "response.in_progress",
@@ -403,7 +428,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 1
         },
         {
           "type": "response.output_item.added",
@@ -412,7 +438,8 @@
             "type": "reasoning",
             "id": "<rs#6>",
             "summary": []
-          }
+          },
+          "sequence_number": 2
         },
         {
           "type": "response.reasoning_summary_part.added",
@@ -422,42 +449,48 @@
           "part": {
             "type": "summary_text",
             "text": ""
-          }
+          },
+          "sequence_number": 3
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#6>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": "Thinkin"
+          "delta": "Thinkin",
+          "sequence_number": 4
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#6>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": "g about"
+          "delta": "g about",
+          "sequence_number": 5
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#6>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": " weathe"
+          "delta": " weathe",
+          "sequence_number": 6
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#6>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": "r."
+          "delta": "r.",
+          "sequence_number": 7
         },
         {
           "type": "response.reasoning_summary_text.done",
           "item_id": "<rs#6>",
           "output_index": 0,
           "summary_index": 0,
-          "text": "Thinking about weather."
+          "text": "Thinking about weather.",
+          "sequence_number": 8
         },
         {
           "type": "response.reasoning_summary_part.done",
@@ -467,7 +500,8 @@
           "part": {
             "type": "summary_text",
             "text": "Thinking about weather."
-          }
+          },
+          "sequence_number": 9
         },
         {
           "type": "response.output_item.done",
@@ -481,7 +515,8 @@
                 "text": "Thinking about weather."
               }
             ]
-          }
+          },
+          "sequence_number": 10
         },
         {
           "type": "response.output_item.added",
@@ -494,7 +529,8 @@
               "type": "search",
               "query": "weather nyc"
             }
-          }
+          },
+          "sequence_number": 11
         },
         {
           "type": "response.output_item.done",
@@ -507,7 +543,8 @@
               "type": "search",
               "query": "weather nyc"
             }
-          }
+          },
+          "sequence_number": 12
         },
         {
           "type": "response.output_item.added",
@@ -519,25 +556,29 @@
             "name": "get_weather",
             "arguments": "",
             "status": "in_progress"
-          }
+          },
+          "sequence_number": 13
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#8>",
           "output_index": 2,
-          "delta": "{\"city\""
+          "delta": "{\"city\"",
+          "sequence_number": 14
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#8>",
           "output_index": 2,
-          "delta": ":\"NYC\"}"
+          "delta": ":\"NYC\"}",
+          "sequence_number": 15
         },
         {
           "type": "response.function_call_arguments.done",
           "item_id": "<fc#8>",
           "output_index": 2,
-          "arguments": "{\"city\":\"NYC\"}"
+          "arguments": "{\"city\":\"NYC\"}",
+          "sequence_number": 16
         },
         {
           "type": "response.output_item.done",
@@ -549,7 +590,8 @@
             "name": "get_weather",
             "arguments": "{\"city\":\"NYC\"}",
             "status": "completed"
-          }
+          },
+          "sequence_number": 17
         },
         {
           "type": "response.completed",
@@ -600,7 +642,8 @@
               },
               "total_tokens": 0
             }
-          }
+          },
+          "sequence_number": 18
         }
       ]
     },
@@ -614,7 +657,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 0
       },
       {
         "type": "response.in_progress",
@@ -625,7 +669,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 1
       },
       {
         "type": "response.output_item.added",
@@ -634,7 +679,8 @@
           "type": "reasoning",
           "id": "<rs#11>",
           "summary": []
-        }
+        },
+        "sequence_number": 2
       },
       {
         "type": "response.reasoning_summary_part.added",
@@ -644,42 +690,48 @@
         "part": {
           "type": "summary_text",
           "text": ""
-        }
+        },
+        "sequence_number": 3
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#11>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": "Thinkin"
+        "delta": "Thinkin",
+        "sequence_number": 4
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#11>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": "g about"
+        "delta": "g about",
+        "sequence_number": 5
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#11>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": " weathe"
+        "delta": " weathe",
+        "sequence_number": 6
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#11>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": "r."
+        "delta": "r.",
+        "sequence_number": 7
       },
       {
         "type": "response.reasoning_summary_text.done",
         "item_id": "<rs#11>",
         "output_index": 0,
         "summary_index": 0,
-        "text": "Thinking about weather."
+        "text": "Thinking about weather.",
+        "sequence_number": 8
       },
       {
         "type": "response.reasoning_summary_part.done",
@@ -689,7 +741,8 @@
         "part": {
           "type": "summary_text",
           "text": "Thinking about weather."
-        }
+        },
+        "sequence_number": 9
       },
       {
         "type": "response.output_item.done",
@@ -703,7 +756,8 @@
               "text": "Thinking about weather."
             }
           ]
-        }
+        },
+        "sequence_number": 10
       },
       {
         "type": "response.output_item.added",
@@ -716,7 +770,8 @@
             "type": "search",
             "query": "weather nyc"
           }
-        }
+        },
+        "sequence_number": 11
       },
       {
         "type": "response.output_item.done",
@@ -729,7 +784,8 @@
             "type": "search",
             "query": "weather nyc"
           }
-        }
+        },
+        "sequence_number": 12
       },
       {
         "type": "response.output_item.added",
@@ -741,25 +797,29 @@
           "name": "get_weather",
           "arguments": "",
           "status": "in_progress"
-        }
+        },
+        "sequence_number": 13
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#13>",
         "output_index": 2,
-        "delta": "{\"city\""
+        "delta": "{\"city\"",
+        "sequence_number": 14
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#13>",
         "output_index": 2,
-        "delta": ":\"NYC\"}"
+        "delta": ":\"NYC\"}",
+        "sequence_number": 15
       },
       {
         "type": "response.function_call_arguments.done",
         "item_id": "<fc#13>",
         "output_index": 2,
-        "arguments": "{\"city\":\"NYC\"}"
+        "arguments": "{\"city\":\"NYC\"}",
+        "sequence_number": 16
       },
       {
         "type": "response.output_item.done",
@@ -771,7 +831,8 @@
           "name": "get_weather",
           "arguments": "{\"city\":\"NYC\"}",
           "status": "completed"
-        }
+        },
+        "sequence_number": 17
       },
       {
         "type": "response.completed",
@@ -822,7 +883,8 @@
             },
             "total_tokens": 0
           }
-        }
+        },
+        "sequence_number": 18
       }
     ]
   },
@@ -884,7 +946,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 0
         },
         {
           "type": "response.in_progress",
@@ -895,7 +958,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 1
         },
         {
           "type": "response.output_item.added",
@@ -906,7 +970,8 @@
             "status": "in_progress",
             "role": "assistant",
             "content": []
-          }
+          },
+          "sequence_number": 2
         },
         {
           "type": "response.content_part.added",
@@ -917,28 +982,32 @@
             "type": "output_text",
             "text": "",
             "annotations": []
-          }
+          },
+          "sequence_number": 3
         },
         {
           "type": "response.output_text.delta",
           "item_id": "<msg#4>",
           "output_index": 0,
           "content_index": 0,
-          "delta": "Checkin"
+          "delta": "Checkin",
+          "sequence_number": 4
         },
         {
           "type": "response.output_text.delta",
           "item_id": "<msg#4>",
           "output_index": 0,
           "content_index": 0,
-          "delta": "g now."
+          "delta": "g now.",
+          "sequence_number": 5
         },
         {
           "type": "response.output_text.done",
           "item_id": "<msg#4>",
           "output_index": 0,
           "content_index": 0,
-          "text": "Checking now."
+          "text": "Checking now.",
+          "sequence_number": 6
         },
         {
           "type": "response.content_part.done",
@@ -949,7 +1018,8 @@
             "type": "output_text",
             "text": "Checking now.",
             "annotations": []
-          }
+          },
+          "sequence_number": 7
         },
         {
           "type": "response.output_item.done",
@@ -966,7 +1036,8 @@
                 "annotations": []
               }
             ]
-          }
+          },
+          "sequence_number": 8
         },
         {
           "type": "response.output_item.added",
@@ -978,25 +1049,29 @@
             "name": "get_weather",
             "arguments": "",
             "status": "in_progress"
-          }
+          },
+          "sequence_number": 9
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#5>",
           "output_index": 1,
-          "delta": "{\"city\""
+          "delta": "{\"city\"",
+          "sequence_number": 10
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#5>",
           "output_index": 1,
-          "delta": ":\"NYC\"}"
+          "delta": ":\"NYC\"}",
+          "sequence_number": 11
         },
         {
           "type": "response.function_call_arguments.done",
           "item_id": "<fc#5>",
           "output_index": 1,
-          "arguments": "{\"city\":\"NYC\"}"
+          "arguments": "{\"city\":\"NYC\"}",
+          "sequence_number": 12
         },
         {
           "type": "response.output_item.done",
@@ -1008,7 +1083,8 @@
             "name": "get_weather",
             "arguments": "{\"city\":\"NYC\"}",
             "status": "completed"
-          }
+          },
+          "sequence_number": 13
         },
         {
           "type": "response.completed",
@@ -1053,7 +1129,8 @@
               },
               "total_tokens": 0
             }
-          }
+          },
+          "sequence_number": 14
         }
       ]
     },
@@ -1067,7 +1144,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 0
       },
       {
         "type": "response.in_progress",
@@ -1078,7 +1156,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 1
       },
       {
         "type": "response.output_item.added",
@@ -1089,7 +1168,8 @@
           "status": "in_progress",
           "role": "assistant",
           "content": []
-        }
+        },
+        "sequence_number": 2
       },
       {
         "type": "response.content_part.added",
@@ -1100,28 +1180,32 @@
           "type": "output_text",
           "text": "",
           "annotations": []
-        }
+        },
+        "sequence_number": 3
       },
       {
         "type": "response.output_text.delta",
         "item_id": "<msg#7>",
         "output_index": 0,
         "content_index": 0,
-        "delta": "Checkin"
+        "delta": "Checkin",
+        "sequence_number": 4
       },
       {
         "type": "response.output_text.delta",
         "item_id": "<msg#7>",
         "output_index": 0,
         "content_index": 0,
-        "delta": "g now."
+        "delta": "g now.",
+        "sequence_number": 5
       },
       {
         "type": "response.output_text.done",
         "item_id": "<msg#7>",
         "output_index": 0,
         "content_index": 0,
-        "text": "Checking now."
+        "text": "Checking now.",
+        "sequence_number": 6
       },
       {
         "type": "response.content_part.done",
@@ -1132,7 +1216,8 @@
           "type": "output_text",
           "text": "Checking now.",
           "annotations": []
-        }
+        },
+        "sequence_number": 7
       },
       {
         "type": "response.output_item.done",
@@ -1149,7 +1234,8 @@
               "annotations": []
             }
           ]
-        }
+        },
+        "sequence_number": 8
       },
       {
         "type": "response.output_item.added",
@@ -1161,25 +1247,29 @@
           "name": "get_weather",
           "arguments": "",
           "status": "in_progress"
-        }
+        },
+        "sequence_number": 9
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#8>",
         "output_index": 1,
-        "delta": "{\"city\""
+        "delta": "{\"city\"",
+        "sequence_number": 10
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#8>",
         "output_index": 1,
-        "delta": ":\"NYC\"}"
+        "delta": ":\"NYC\"}",
+        "sequence_number": 11
       },
       {
         "type": "response.function_call_arguments.done",
         "item_id": "<fc#8>",
         "output_index": 1,
-        "arguments": "{\"city\":\"NYC\"}"
+        "arguments": "{\"city\":\"NYC\"}",
+        "sequence_number": 12
       },
       {
         "type": "response.output_item.done",
@@ -1191,7 +1281,8 @@
           "name": "get_weather",
           "arguments": "{\"city\":\"NYC\"}",
           "status": "completed"
-        }
+        },
+        "sequence_number": 13
       },
       {
         "type": "response.completed",
@@ -1236,7 +1327,8 @@
             },
             "total_tokens": 0
           }
-        }
+        },
+        "sequence_number": 14
       }
     ]
   },
@@ -1308,7 +1400,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 0
         },
         {
           "type": "response.in_progress",
@@ -1319,7 +1412,8 @@
             "model": "o3-mini",
             "status": "in_progress",
             "output": []
-          }
+          },
+          "sequence_number": 1
         },
         {
           "type": "response.output_item.added",
@@ -1328,7 +1422,8 @@
             "type": "reasoning",
             "id": "<rs#5>",
             "summary": []
-          }
+          },
+          "sequence_number": 2
         },
         {
           "type": "response.reasoning_summary_part.added",
@@ -1338,28 +1433,32 @@
           "part": {
             "type": "summary_text",
             "text": ""
-          }
+          },
+          "sequence_number": 3
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#5>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": "Plan fi"
+          "delta": "Plan fi",
+          "sequence_number": 4
         },
         {
           "type": "response.reasoning_summary_text.delta",
           "item_id": "<rs#5>",
           "output_index": 0,
           "summary_index": 0,
-          "delta": "rst."
+          "delta": "rst.",
+          "sequence_number": 5
         },
         {
           "type": "response.reasoning_summary_text.done",
           "item_id": "<rs#5>",
           "output_index": 0,
           "summary_index": 0,
-          "text": "Plan first."
+          "text": "Plan first.",
+          "sequence_number": 6
         },
         {
           "type": "response.reasoning_summary_part.done",
@@ -1369,7 +1468,8 @@
           "part": {
             "type": "summary_text",
             "text": "Plan first."
-          }
+          },
+          "sequence_number": 7
         },
         {
           "type": "response.output_item.done",
@@ -1383,7 +1483,8 @@
                 "text": "Plan first."
               }
             ]
-          }
+          },
+          "sequence_number": 8
         },
         {
           "type": "response.output_item.added",
@@ -1395,25 +1496,29 @@
             "name": "get_weather",
             "arguments": "",
             "status": "in_progress"
-          }
+          },
+          "sequence_number": 9
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#6>",
           "output_index": 1,
-          "delta": "{\"city\""
+          "delta": "{\"city\"",
+          "sequence_number": 10
         },
         {
           "type": "response.function_call_arguments.delta",
           "item_id": "<fc#6>",
           "output_index": 1,
-          "delta": ":\"NYC\"}"
+          "delta": ":\"NYC\"}",
+          "sequence_number": 11
         },
         {
           "type": "response.function_call_arguments.done",
           "item_id": "<fc#6>",
           "output_index": 1,
-          "arguments": "{\"city\":\"NYC\"}"
+          "arguments": "{\"city\":\"NYC\"}",
+          "sequence_number": 12
         },
         {
           "type": "response.output_item.done",
@@ -1425,7 +1530,8 @@
             "name": "get_weather",
             "arguments": "{\"city\":\"NYC\"}",
             "status": "completed"
-          }
+          },
+          "sequence_number": 13
         },
         {
           "type": "response.output_item.added",
@@ -1436,7 +1542,8 @@
             "status": "in_progress",
             "role": "assistant",
             "content": []
-          }
+          },
+          "sequence_number": 14
         },
         {
           "type": "response.content_part.added",
@@ -1447,28 +1554,32 @@
             "type": "output_text",
             "text": "",
             "annotations": []
-          }
+          },
+          "sequence_number": 15
         },
         {
           "type": "response.output_text.delta",
           "item_id": "<msg#7>",
           "output_index": 2,
           "content_index": 0,
-          "delta": "Here yo"
+          "delta": "Here yo",
+          "sequence_number": 16
         },
         {
           "type": "response.output_text.delta",
           "item_id": "<msg#7>",
           "output_index": 2,
           "content_index": 0,
-          "delta": "u go."
+          "delta": "u go.",
+          "sequence_number": 17
         },
         {
           "type": "response.output_text.done",
           "item_id": "<msg#7>",
           "output_index": 2,
           "content_index": 0,
-          "text": "Here you go."
+          "text": "Here you go.",
+          "sequence_number": 18
         },
         {
           "type": "response.content_part.done",
@@ -1479,7 +1590,8 @@
             "type": "output_text",
             "text": "Here you go.",
             "annotations": []
-          }
+          },
+          "sequence_number": 19
         },
         {
           "type": "response.output_item.done",
@@ -1496,7 +1608,8 @@
                 "annotations": []
               }
             ]
-          }
+          },
+          "sequence_number": 20
         },
         {
           "type": "response.completed",
@@ -1551,7 +1664,8 @@
               },
               "total_tokens": 0
             }
-          }
+          },
+          "sequence_number": 21
         }
       ]
     },
@@ -1565,7 +1679,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 0
       },
       {
         "type": "response.in_progress",
@@ -1576,7 +1691,8 @@
           "model": "o3-mini",
           "status": "in_progress",
           "output": []
-        }
+        },
+        "sequence_number": 1
       },
       {
         "type": "response.output_item.added",
@@ -1585,7 +1701,8 @@
           "type": "reasoning",
           "id": "<rs#9>",
           "summary": []
-        }
+        },
+        "sequence_number": 2
       },
       {
         "type": "response.reasoning_summary_part.added",
@@ -1595,28 +1712,32 @@
         "part": {
           "type": "summary_text",
           "text": ""
-        }
+        },
+        "sequence_number": 3
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#9>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": "Plan fi"
+        "delta": "Plan fi",
+        "sequence_number": 4
       },
       {
         "type": "response.reasoning_summary_text.delta",
         "item_id": "<rs#9>",
         "output_index": 0,
         "summary_index": 0,
-        "delta": "rst."
+        "delta": "rst.",
+        "sequence_number": 5
       },
       {
         "type": "response.reasoning_summary_text.done",
         "item_id": "<rs#9>",
         "output_index": 0,
         "summary_index": 0,
-        "text": "Plan first."
+        "text": "Plan first.",
+        "sequence_number": 6
       },
       {
         "type": "response.reasoning_summary_part.done",
@@ -1626,7 +1747,8 @@
         "part": {
           "type": "summary_text",
           "text": "Plan first."
-        }
+        },
+        "sequence_number": 7
       },
       {
         "type": "response.output_item.done",
@@ -1640,7 +1762,8 @@
               "text": "Plan first."
             }
           ]
-        }
+        },
+        "sequence_number": 8
       },
       {
         "type": "response.output_item.added",
@@ -1652,25 +1775,29 @@
           "name": "get_weather",
           "arguments": "",
           "status": "in_progress"
-        }
+        },
+        "sequence_number": 9
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#10>",
         "output_index": 1,
-        "delta": "{\"city\""
+        "delta": "{\"city\"",
+        "sequence_number": 10
       },
       {
         "type": "response.function_call_arguments.delta",
         "item_id": "<fc#10>",
         "output_index": 1,
-        "delta": ":\"NYC\"}"
+        "delta": ":\"NYC\"}",
+        "sequence_number": 11
       },
       {
         "type": "response.function_call_arguments.done",
         "item_id": "<fc#10>",
         "output_index": 1,
-        "arguments": "{\"city\":\"NYC\"}"
+        "arguments": "{\"city\":\"NYC\"}",
+        "sequence_number": 12
       },
       {
         "type": "response.output_item.done",
@@ -1682,7 +1809,8 @@
           "name": "get_weather",
           "arguments": "{\"city\":\"NYC\"}",
           "status": "completed"
-        }
+        },
+        "sequence_number": 13
       },
       {
         "type": "response.output_item.added",
@@ -1693,7 +1821,8 @@
           "status": "in_progress",
           "role": "assistant",
           "content": []
-        }
+        },
+        "sequence_number": 14
       },
       {
         "type": "response.content_part.added",
@@ -1704,28 +1833,32 @@
           "type": "output_text",
           "text": "",
           "annotations": []
-        }
+        },
+        "sequence_number": 15
       },
       {
         "type": "response.output_text.delta",
         "item_id": "<msg#11>",
         "output_index": 2,
         "content_index": 0,
-        "delta": "Here yo"
+        "delta": "Here yo",
+        "sequence_number": 16
       },
       {
         "type": "response.output_text.delta",
         "item_id": "<msg#11>",
         "output_index": 2,
         "content_index": 0,
-        "delta": "u go."
+        "delta": "u go.",
+        "sequence_number": 17
       },
       {
         "type": "response.output_text.done",
         "item_id": "<msg#11>",
         "output_index": 2,
         "content_index": 0,
-        "text": "Here you go."
+        "text": "Here you go.",
+        "sequence_number": 18
       },
       {
         "type": "response.content_part.done",
@@ -1736,7 +1869,8 @@
           "type": "output_text",
           "text": "Here you go.",
           "annotations": []
-        }
+        },
+        "sequence_number": 19
       },
       {
         "type": "response.output_item.done",
@@ -1753,7 +1887,8 @@
               "annotations": []
             }
           ]
-        }
+        },
+        "sequence_number": 20
       },
       {
         "type": "response.completed",
@@ -1808,7 +1943,8 @@
             },
             "total_tokens": 0
           }
-        }
+        },
+        "sequence_number": 21
       }
     ]
   }

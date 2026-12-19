@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Streamed Responses API events carry `sequence_number`, counting from 0 in write order, over HTTP SSE and WebSocket, as OpenAI sends them (#778)
 - Gemini Live keeps `functionCall.id` from model turns in `clientContent` history, and pairs a `functionResponse` without an id with the model turn's call of the same name, as `generateContent` does (#777)
 - Gemini `generateContent` keeps a non-empty `functionResponse.id` as the tool result's call id, so parallel calls to the same tool keep their own results; a response without an id still pairs by name with an unanswered call. An empty `functionCall.id` now falls back to a generated id. Thanks to [@iyuzhang](https://github.com/iyuzhang) (#775)
 - Cohere v2 Chat now includes document tool results in fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded.
