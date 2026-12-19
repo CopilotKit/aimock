@@ -1277,3 +1277,150 @@ describe.skipIf(!process.env.GOOGLE_API_KEY)("Google Gemini model-family availab
     );
   });
 });
+
+// TEMPORARY DIAGNOSTIC (reverted before merge): records the live listing entries
+// and one short text call for gemini-4-helium and gemini-helium (control:
+// gemini-4-hydrogen), plus the gpt-live-1.2 listing entry, so the families
+// can be classified on evidence. Writes a key-free summary into
+// drift-evidence/, which the drift-live-pr head artifact uploads. Never fails.
+function tempRedact(value: unknown, keys: string[]): string {
+  let text = JSON.stringify(value, null, 2);
+  for (const k of keys) if (k) text = text.split(k).join("<redacted>");
+  return text;
+}
+
+function tempErrorSummary(body: unknown): unknown {
+  const e = (body as { error?: Record<string, unknown> } | null)?.error;
+  if (!e) return undefined;
+  return { type: e.type, code: e.code, status: e.status, message: e.message };
+}
+
+describe.skipIf(!process.env.OPENAI_API_KEY)("TEMP gpt-live-1.2 probe", () => {
+  it("records listing evidence", async () => {
+    const { mkdirSync: mk, writeFileSync: wf } = await import("node:fs");
+    const key = process.env.OPENAI_API_KEY ?? "";
+    const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+    const base = "https://api.openai.com/v1";
+    const out: Record<string, unknown> = { probedAt: new Date().toISOString() };
+    try {
+      const lr = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(15000) });
+      const lb = (await lr.json()) as {
+        data?: { id: string; owned_by?: string; created?: number }[];
+      };
+      out.listStatus = lr.status;
+      out.listed = (lb.data ?? [])
+        .filter((m) => /gpt-live/.test(m.id))
+        .map((m) => ({ id: m.id, owned_by: m.owned_by, created: m.created }));
+      for (const model of ["gpt-live-1.2", "gpt-live-1.1"]) {
+        const g = await fetch(`${base}/models/${model}`, {
+          headers,
+          signal: AbortSignal.timeout(15000),
+        });
+        const gb = (await g.json()) as Record<string, unknown>;
+        out[`get:${model}`] = { status: g.status, body: g.ok ? gb : tempErrorSummary(gb) };
+      }
+      const c = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: "gpt-live-1.2",
+          messages: [{ role: "user", content: "Reply with the single word: pong" }],
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      const cb = (await c.json()) as { object?: string };
+      out["chat:gpt-live-1.2"] = {
+        status: c.status,
+        object: cb.object,
+        error: tempErrorSummary(cb),
+      };
+    } catch (error) {
+      out.error = String(error);
+    }
+    mk("drift-evidence", { recursive: true });
+    wf("drift-evidence/zz-temp-gpt-live-1.2-probe.json", tempRedact(out, [key]));
+    expect(true).toBe(true);
+  });
+});
+
+describe.skipIf(!process.env.GOOGLE_API_KEY)("TEMP gemini helium probe", () => {
+  it("records listing + generateContent evidence", async () => {
+    const { mkdirSync: mk, writeFileSync: wf } = await import("node:fs");
+    const key = process.env.GOOGLE_API_KEY ?? "";
+    const headers = { "x-goog-api-key": key, "content-type": "application/json" };
+    const base = "https://generativelanguage.googleapis.com/v1beta";
+    const targets = ["gemini-4-helium", "gemini-helium", "gemini-4-hydrogen"];
+    const out: Record<string, unknown> = { probedAt: new Date().toISOString() };
+    try {
+      for (const model of targets) {
+        const r = await fetch(`${base}/models/${model}`, {
+          headers,
+          signal: AbortSignal.timeout(15000),
+        });
+        const b = (await r.json()) as Record<string, unknown>;
+        out[`get:${model}`] = {
+          status: r.status,
+          body: r.ok
+            ? {
+                name: b.name,
+                baseModelId: b.baseModelId,
+                version: b.version,
+                displayName: b.displayName,
+                description: b.description,
+                inputTokenLimit: b.inputTokenLimit,
+                outputTokenLimit: b.outputTokenLimit,
+                supportedGenerationMethods: b.supportedGenerationMethods,
+                thinking: b.thinking,
+              }
+            : tempErrorSummary(b),
+        };
+      }
+      const ids: string[] = [];
+      let pageToken = "";
+      for (let i = 0; i < 20; i++) {
+        const q = new URLSearchParams({ pageSize: "1000" });
+        if (pageToken) q.set("pageToken", pageToken);
+        const lr = await fetch(`${base}/models?${q}`, {
+          headers,
+          signal: AbortSignal.timeout(15000),
+        });
+        const lb = (await lr.json()) as { models?: { name: string }[]; nextPageToken?: string };
+        for (const m of lb.models ?? []) ids.push(m.name);
+        if (!lb.nextPageToken) break;
+        pageToken = lb.nextPageToken;
+      }
+      out.listedHeliumAndGemini4 = ids.filter((id) => /helium|gemini-4/.test(id));
+      for (const model of targets) {
+        const g = await fetch(`${base}/models/${model}:generateContent`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Reply with the single word: pong" }] }],
+          }),
+          signal: AbortSignal.timeout(60000),
+        });
+        const gb = (await g.json()) as {
+          modelVersion?: string;
+          candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[];
+          usageMetadata?: { candidatesTokensDetails?: unknown };
+        };
+        const cand = gb.candidates?.[0];
+        out[`generate:${model}`] = {
+          status: g.status,
+          finishReason: cand?.finishReason,
+          modelVersion: gb.modelVersion,
+          textPart: cand?.content?.parts
+            ?.find((p) => typeof p.text === "string")
+            ?.text?.slice(0, 40),
+          candidatesTokensDetails: gb.usageMetadata?.candidatesTokensDetails,
+          error: tempErrorSummary(gb),
+        };
+      }
+    } catch (error) {
+      out.error = String(error);
+    }
+    mk("drift-evidence", { recursive: true });
+    wf("drift-evidence/zz-temp-gemini-helium-probe.json", tempRedact(out, [key]));
+    expect(true).toBe(true);
+  });
+});
