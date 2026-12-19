@@ -14,6 +14,7 @@ import { describe, it, expect } from "vitest";
 import { isClassifiedFamily, excludeFamilies, includeFamilies } from "./model-registry.js";
 import { normalizeModelFamily } from "./model-family.js";
 import { unclassifiedFamilies } from "./text-drift.js";
+import { isKnownVoiceModelFamily } from "./voice-models.js";
 
 // ---------------------------------------------------------------------------
 // The 2026-07-28 OpenAI transcription line — BEHAVIOURAL coverage of the
@@ -648,7 +649,7 @@ describe("the 2026-11-13 model-family wave is classified", () => {
     // NEGATIVE CONTROLS: without these, `toEqual([])` above is also what a
     // neutered `unclassifiedFamilies` would produce.
     expect(normalizeModelFamily("gemini-4-hydrogen", "gemini")).toBe("gemini-4-hydrogen");
-    expect(unclassifiedFamilies(["gemini-4-helium"], "gemini")).toEqual(["gemini-4-helium"]);
+    expect(unclassifiedFamilies(["gemini-4-lithium"], "gemini")).toEqual(["gemini-4-lithium"]);
     expect(unclassifiedFamilies(["gemini-4-hydrogen-tts"], "gemini")).toEqual([
       "gemini-4-hydrogen-tts",
     ]);
@@ -796,5 +797,51 @@ describe("the 2026-12-12 model-family wave is classified", () => {
     expect(unclassifiedFamilies(["gemini-transcribe-live-1"], "gemini")).toEqual([
       "gemini-transcribe-live-1",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The 2026-12-18 wave — BEHAVIOURAL coverage of `gemini-helium` and its
+// `gemini-4-helium` alias (INCLUDE) and of `gpt-live-1.2` (EXCLUDE, paired
+// with knownVoiceModelFamilies), in the same shape as the blocks above.
+// Evidence sits beside the entries in model-registry.ts and in
+// drift-proposals/.
+// ---------------------------------------------------------------------------
+
+describe("the 2026-12-18 model-family wave is classified", () => {
+  it("gemini-helium and gemini-4-helium are INCLUDED in a /models-shaped payload", () => {
+    for (const id of ["gemini-helium", "gemini-4-helium"]) {
+      expect(includeFamilies.gemini.has(id)).toBe(true);
+      expect(isClassifiedFamily(id, "gemini")).toBe(true);
+      expect(excludeFamilies.gemini.has(id)).toBe(false);
+    }
+    expect(
+      unclassifiedFamilies(
+        ["gemini-4-hydrogen", "gemini-4-neon", "gemini-helium", "gemini-4-helium"],
+        "gemini",
+      ),
+    ).toEqual([]);
+  });
+
+  it("gpt-live-1.2 is EXCLUDED on both disjoint voice surfaces", () => {
+    expect(excludeFamilies.openai.has("gpt-live-1.2")).toBe(true);
+    expect(includeFamilies.openai.has("gpt-live-1.2")).toBe(false);
+    expect(isClassifiedFamily("gpt-live-1.2", "openai")).toBe(true);
+    expect(isKnownVoiceModelFamily("gpt-live-1.2")).toBe(true);
+    expect(unclassifiedFamilies(["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"], "openai")).toEqual(
+      [],
+    );
+  });
+
+  it("the new keys do not classify a neighbouring family", () => {
+    // NEGATIVE CONTROLS: without these, `toEqual([])` above is also what a
+    // neutered `unclassifiedFamilies` would produce.
+    expect(normalizeModelFamily("gemini-helium", "gemini")).toBe("gemini-helium");
+    expect(normalizeModelFamily("gemini-4-helium", "gemini")).toBe("gemini-4-helium");
+    expect(normalizeModelFamily("gpt-live-1.2", "openai")).toBe("gpt-live-1.2");
+    expect(unclassifiedFamilies(["gemini-lithium"], "gemini")).toEqual(["gemini-lithium"]);
+    expect(unclassifiedFamilies(["gemini-helium-tts"], "gemini")).toEqual(["gemini-helium-tts"]);
+    expect(unclassifiedFamilies(["gpt-live-1.3"], "openai")).toEqual(["gpt-live-1.3"]);
+    expect(isKnownVoiceModelFamily("gpt-live-1.3")).toBe(false);
   });
 });
