@@ -321,7 +321,7 @@ jobs:
           NODE
       - name: Assume limited P1 Bedrock role
         if: github.ref == 'refs/heads/main'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::058264219587:role/aimock-daily-bedrock-drift
           role-session-name: aimock-${{ github.run_id }}-${{ github.run_attempt }}
@@ -340,7 +340,7 @@ jobs:
       - name: Authenticate Vertex drift
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         id: vertex_auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           project_id: llmock-drift-testing
           workload_identity_provider: projects/291511826003/locations/global/workloadIdentityPools/aimock-drift/providers/github-main
