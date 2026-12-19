@@ -14,6 +14,11 @@ async function hostServer(
   const server = http.createServer(async (req, res) => {
     for (const [prefix, handler] of Object.entries(routes)) {
       if (req.url?.startsWith(prefix + "/")) {
+        // createServer always sets requestHandler; the member is optional in the type.
+        if (!handler) {
+          res.writeHead(500).end("no requestHandler");
+          return;
+        }
         req.url = req.url.slice(prefix.length);
         await handler(req, res);
         onHandled?.(res);

@@ -931,11 +931,22 @@ export class LLMock {
     if (!this.serverInstance) {
       throw new Error("Server not started");
     }
-    return this.serverInstance.requestHandler;
+    const { requestHandler } = this.serverInstance;
+    // createServer always sets it; the member is optional only for hand-built instances.
+    if (!requestHandler) {
+      throw new Error("Server has no requestHandler");
+    }
+    return requestHandler;
   }
 
   get port(): number {
-    const parsed = new URL(this.url); // this.url throws if not started
+    const url = this.url; // throws if not started
+    if (this.options.listen === false) {
+      throw new Error(
+        "Server started with listen: false has no port; serve requests through requestHandler",
+      );
+    }
+    const parsed = new URL(url);
     if (!parsed.port) {
       throw new Error(`Server URL has no explicit port: ${this.url}`);
     }

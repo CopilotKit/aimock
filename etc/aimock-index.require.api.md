@@ -5156,7 +5156,7 @@ export interface ServerInstance {
     journal: Journal;
     // (undocumented)
     openRouterVideoJobs: OpenRouterVideoJobMap;
-    requestHandler(req: http$1.IncomingMessage, res: http$1.ServerResponse): Promise<void>;
+    requestHandler?: (req: http$1.IncomingMessage, res: http$1.ServerResponse) => Promise<void>;
     server: http$1.Server;
     url: string;
     // (undocumented)

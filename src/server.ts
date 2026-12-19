@@ -440,9 +440,10 @@ export interface ServerInstance {
   /**
    * The server's HTTP request listener, for use in another HTTP server (see
    * the `listen` option). Resolves when aimock has finished handling the
-   * request; it never rejects.
+   * request; it never rejects. `createServer` always sets it; it is optional
+   * so that a `ServerInstance` built by hand stays valid.
    */
-  requestHandler(req: http.IncomingMessage, res: http.ServerResponse): Promise<void>;
+  requestHandler?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>;
   journal: Journal;
   /** The bound address, or the `baseUrl` option (`""` if unset) when not listening. */
   url: string;
