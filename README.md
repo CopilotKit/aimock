@@ -52,6 +52,32 @@ process.env.OPENAI_API_KEY = "mock"; // SDK requires a value, even when base URL
 await mock.stop();
 ```
 
+### Serving from an existing HTTP server
+
+With `listen: false` aimock takes no port: pass requests to `mock.requestHandler(req, res)` from a Node HTTP server you already run. The handler resolves when the response is done, streaming included. Each instance keeps its own fixtures, journal and control API. WebSocket endpoints are not served this way. `baseUrl` (optional) is reported as `mock.url` and given to mounted services.
+
+A Next.js Pages Router API route, `pages/api/aimock/[...path].ts`:
+
+```typescript
+import type { NextApiRequest, NextApiResponse } from "next";
+import { LLMock } from "@copilotkit/aimock";
+
+// aimock reads the raw request body.
+export const config = { api: { bodyParser: false } };
+
+const mock = new LLMock({ listen: false, baseUrl: "http://localhost:3000/api/aimock" });
+mock.onMessage("hello", { content: "Hi there!" });
+const started = mock.start();
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  await started;
+  req.url = req.url!.slice("/api/aimock".length); // aimock routes from its own root
+  await mock.requestHandler(req, res);
+}
+```
+
+Point the SDK at `http://localhost:3000/api/aimock/v1`. Call `mock.stop()` to release the instance's state.
+
 ## The aimock Suite
 
 aimock mocks everything your AI app talks to:

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `listen: false` option serves requests from an HTTP server you already run, such as a Next.js Pages Router API route, through `LLMock#requestHandler` (or the optional `ServerInstance.requestHandler`); no port is taken, and `baseUrl` sets the reported URL. `LLMock#port` throws a clear error in this mode. Thanks to [@rostislav-simonik](https://github.com/rostislav-simonik) (#765)
+
 ### Fixed
 
 - Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
