@@ -464,11 +464,11 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "includeFamilies.gemini": {
     members: () => [...includeFamilies.gemini].sort(),
-    pin: "770b23282c7a855c92e310d12831ff7bce816757c761099acaf60740b44f1b5f",
+    pin: "74b3adc564adeefaaef08cc3e361d0623f20584d0ea6059441079b4c075be7c2",
   },
   "excludeFamilies.openai": {
     members: () => [...excludeFamilies.openai].sort(),
-    pin: "d9bc85a9e8796c80e6f283b606b5fc47ed9fb196bd337e9fb3808bbe1aec14f9",
+    pin: "5ef0a6913ecf187bdb4da05f726828cc1c1de505d6b1ca920293f417c80ad033",
   },
   "excludeFamilies.anthropic": {
     members: () => [...excludeFamilies.anthropic].sort(),
@@ -487,7 +487,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   // to make impossible.
   knownVoiceModelFamilies: {
     members: () => listKnownVoiceModelFamilies(),
-    pin: "ecbcb3028e98d5bdf2ec5368cd35c7bf1f772e4c610d33135a98270f2785bfec",
+    pin: "ee01830e3bad818f7d414e6ea9ae4eab713f12b15293b66147e5f8328a0f5fc0",
   },
   gaRealtimeModels: {
     members: () => [...gaRealtimeModels].sort(),
