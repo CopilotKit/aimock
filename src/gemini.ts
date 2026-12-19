@@ -1092,24 +1092,38 @@ function buildGeminiAudioResponse(
 function buildGeminiAudioStreamChunks(
   audio: AudioResponse,
   toolCalls: ToolCall[],
+  chunkSize: number,
   logger: Logger,
   effReasoning: string | undefined,
 ): GeminiResponseChunk[] {
-  return [
-    {
+  // One entry per streamed frame. Each text slice (thought or reply, cut to
+  // chunkSize) opens a new frame; any other part (audio inlineData, a
+  // functionCall) joins the frame open at that point. So the audio, which
+  // comes first, is in frame 0, and tool calls, which come last, ride in the
+  // final frame with finishReason and usageMetadata.
+  const frames: GeminiPart[][] = [[]];
+  for (const part of buildGeminiAudioParts(audio, toolCalls, logger, effReasoning)) {
+    if (part.text === undefined) {
+      frames[frames.length - 1].push(part);
+      continue;
+    }
+    for (const text of surrogateSafeChunks(part.text, chunkSize)) {
+      frames.push([{ ...part, text }]);
+    }
+  }
+  return frames.map((frameParts, index) => {
+    const isLast = index === frames.length - 1;
+    return {
       candidates: [
         {
-          content: {
-            role: "model",
-            parts: buildGeminiAudioParts(audio, toolCalls, logger, effReasoning),
-          },
-          finishReason: "STOP",
+          content: { role: "model", parts: frameParts },
+          ...(isLast ? { finishReason: "STOP" } : {}),
           index: 0,
         },
       ],
-      usageMetadata: renderGeminiUsage(),
-    },
-  ];
+      ...(isLast ? { usageMetadata: renderGeminiUsage() } : {}),
+    };
+  });
 }
 
 // ─── SSE writer for Gemini streaming ────────────────────────────────────────
@@ -1732,7 +1746,7 @@ export async function handleGemini(
       );
     } else {
       const chunks = signCalls(
-        buildGeminiAudioStreamChunks(response, audioToolCalls, logger, effReasoning),
+        buildGeminiAudioStreamChunks(response, audioToolCalls, chunkSize, logger, effReasoning),
         response,
       );
       await deliverStream(res, journalEntry, fixture, GEMINI_SSE, chunks, streamTiming);
