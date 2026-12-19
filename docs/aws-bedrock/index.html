@@ -387,6 +387,10 @@
         </p>
 
         <p>
+          aimock serializes <code>toolResult</code> JSON blocks as JSON text for fixture matching.
+        </p>
+
+        <p>
           Malformed Converse requests return 400 with the body
           <code>{"error": {"message": "...", "type": "invalid_request_error"}}</code>. This includes
           an assistant message whose <code>content</code> is not an array or has a null block, a
