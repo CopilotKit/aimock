@@ -33,6 +33,7 @@ import {
   contentWithToolCallsStreamEvents,
   prepareResponsesMisbehavior,
   buildResponsesMisbehavior,
+  sequenceNumbers,
   type ResponsesRequest,
   validateResponsesRequestShape,
   type ResponsesSSEEvent,
@@ -753,9 +754,10 @@ async function processMessage(
  * on a named lane, each carries the lane's `stream_id` as its last key.
  */
 function wsEventCodec(streamId?: string): FrameCodec<ResponsesSSEEvent> {
+  const numbered = sequenceNumbers();
   return {
     headers: {},
-    encode: (event) => JSON.stringify(onLane(event, streamId)),
+    encode: (event) => JSON.stringify(onLane(numbered(event), streamId)),
     checkGoneBeforeDelay: true,
     // Stream hold only: the terminal response event is the completion frame.
     completes: (event) =>

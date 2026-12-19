@@ -324,11 +324,29 @@ export function geminiToCompletionRequest(
         );
 
         if (funcResponses.length > 0) {
-          // functionResponse → tool message; match IDs from the preceding assistant's tool_calls
-          const lastAssistant = [...messages]
-            .reverse()
-            .find((m) => m.role === "assistant" && m.tool_calls);
+          // Preserve explicit functionResponse.id; fall back to matching
+          // unmatched tool_calls on the preceding assistant message by name.
+          let lastAssistantIdx = -1;
+          for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i].role === "assistant" && messages[i].tool_calls) {
+              lastAssistantIdx = i;
+              break;
+            }
+          }
+          const lastAssistant = lastAssistantIdx >= 0 ? messages[lastAssistantIdx] : undefined;
           const matchedToolCallIds = new Set<string>();
+          if (lastAssistantIdx >= 0) {
+            for (let i = lastAssistantIdx + 1; i < messages.length; i++) {
+              const existingId = messages[i].tool_call_id;
+              if (messages[i].role === "tool" && existingId) {
+                matchedToolCallIds.add(existingId);
+              }
+            }
+          }
+          for (const part of funcResponses) {
+            const explicitId = nonEmptyToolCallId(part.functionResponse!.id);
+            if (explicitId) matchedToolCallIds.add(explicitId);
+          }
           // Emit accompanying text BEFORE the tool message(s), the same order
           // claudeToCompletionRequest uses, so the tool message trails the last
           // user message and currentTurnHasToolResult classifies this turn true.
@@ -339,19 +357,21 @@ export function geminiToCompletionRequest(
             });
           }
           for (const part of funcResponses) {
-            const matchingCall = lastAssistant?.tool_calls?.find(
-              (tc) =>
-                tc.function.name === part.functionResponse!.name && !matchedToolCallIds.has(tc.id),
-            );
-            if (matchingCall) matchedToolCallIds.add(matchingCall.id);
-            const toolCallId =
-              matchingCall?.id ?? `call_gemini_${part.functionResponse!.name}_${callCounter++}`;
+            const fr = part.functionResponse!;
+            const explicitId = nonEmptyToolCallId(fr.id);
+            let toolCallId: string;
+            if (explicitId) {
+              toolCallId = explicitId;
+            } else {
+              const matchingCall = lastAssistant?.tool_calls?.find(
+                (tc) => tc.function.name === fr.name && !matchedToolCallIds.has(tc.id),
+              );
+              if (matchingCall) matchedToolCallIds.add(matchingCall.id);
+              toolCallId = matchingCall?.id ?? `call_gemini_${fr.name}_${callCounter++}`;
+            }
             messages.push({
               role: "tool",
-              content:
-                typeof part.functionResponse!.response === "string"
-                  ? part.functionResponse!.response
-                  : JSON.stringify(part.functionResponse!.response),
+              content: typeof fr.response === "string" ? fr.response : JSON.stringify(fr.response),
               tool_call_id: toolCallId,
             });
           }
@@ -375,7 +395,9 @@ export function geminiToCompletionRequest(
             role: "assistant",
             content: text || null,
             tool_calls: funcCalls.map((fc, i) => ({
-              id: fc.functionCall!.id ?? `call_gemini_${fc.functionCall!.name}_${i}`,
+              id:
+                nonEmptyToolCallId(fc.functionCall!.id) ??
+                `call_gemini_${fc.functionCall!.name}_${i}`,
               type: "function" as const,
               function: {
                 name: fc.functionCall!.name,
@@ -421,6 +443,10 @@ export function geminiToCompletionRequest(
     tools,
     ...responseFormatField(geminiResponseFormat(req.generationConfig)),
   };
+}
+
+function nonEmptyToolCallId(id: unknown): string | undefined {
+  return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 // ─── Response building: fixture → Gemini format ─────────────────────────────
