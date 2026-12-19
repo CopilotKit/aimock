@@ -1,9 +1,11 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { CohereClientV2 } from "cohere-ai";
 import * as http from "node:http";
 import type { Fixture, HandlerDefaults } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import { cohereToCompletionRequest, handleCohere } from "../cohere.js";
 import { Journal } from "../journal.js";
+import { computeRequestHash } from "../request-hash.js";
 import { Logger } from "../logger.js";
 import { SKIPPED_BY_STATE_RE } from "./helpers/strict-matchers.js";
 
@@ -1844,6 +1846,136 @@ describe("cohereToCompletionRequest (structured content)", () => {
       ],
     } as Parameters<typeof cohereToCompletionRequest>[0]);
     expect(result.messages[0].content).toBe('{"result":42}');
+  });
+
+  it.each([
+    { data: '{"result":42}', expected: '{"result":42}' },
+    { data: { result: 42 }, expected: '{"result":42}' },
+    { data: 0, expected: "0" },
+    { data: false, expected: "false" },
+    { data: "", expected: "" },
+    { data: null, expected: "null" },
+  ])("extracts document tool data $data", ({ data, expected }) => {
+    const result = cohereToCompletionRequest({
+      model: "command-r-plus",
+      messages: [
+        {
+          role: "tool",
+          content: [{ type: "document", document: { data } }],
+          tool_call_id: "call_1",
+        },
+      ],
+    });
+    expect(result.messages[0]).toEqual({
+      role: "tool",
+      content: expected,
+      tool_call_id: "call_1",
+    });
+  });
+
+  it("keeps text and document tool parts in order and ignores missing data", () => {
+    const result = cohereToCompletionRequest({
+      model: "command-r-plus",
+      messages: [
+        {
+          role: "tool",
+          content: [
+            { type: "text", text: "before " },
+            { type: "document", document: { data: '{"a":1}' } },
+            { type: "image", text: "ignored" },
+            { type: "document" },
+            { type: "document", document: {} },
+            { type: "document", document: { data: { b: 2 } } },
+            { type: "text", text: " after" },
+          ],
+          tool_call_id: "call_1",
+        },
+      ],
+    });
+    expect(result.messages[0].content).toBe('before {"a":1}{"b":2} after');
+  });
+
+  it("does not treat documents in non-tool messages as text", () => {
+    const document = { type: "document", document: { data: "ignored" } };
+    const result = cohereToCompletionRequest({
+      model: "command-r-plus",
+      messages: [
+        { role: "system", content: [document] },
+        { role: "user", content: [document] },
+        { role: "assistant", content: [document] },
+      ],
+    });
+    expect(result.messages.map((message) => message.content)).toEqual(["", null, ""]);
+  });
+});
+
+describe("Cohere document tool results", () => {
+  it("gives different document results different request hashes", () => {
+    const request = (status: string) =>
+      cohereToCompletionRequest({
+        model: "command-r-plus",
+        messages: [
+          {
+            role: "tool",
+            tool_call_id: "call_1",
+            content: [{ type: "document", document: { data: { status } } }],
+          },
+        ],
+      });
+    const approved = computeRequestHash(request("approved"));
+    const cancelled = computeRequestHash(request("cancelled"));
+    expect(approved).toBeDefined();
+    expect(cancelled).toBeDefined();
+    expect(approved).not.toBe(cancelled);
+  });
+
+  it("matches distinct document results from the Cohere SDK", async () => {
+    instance = await createServer(
+      [
+        {
+          match: { toolCallId: "call_1", toolResultContains: '"approved"' },
+          response: { content: "Approved" },
+        },
+        {
+          match: { toolCallId: "call_1", toolResultContains: '"cancelled"' },
+          response: { content: "Cancelled" },
+        },
+      ],
+      { strict: true },
+    );
+    const client = new CohereClientV2({
+      token: "local-proof",
+      baseUrl: instance.url,
+      maxRetries: 0,
+    });
+
+    for (const [status, expected] of [
+      ["approved", "Approved"],
+      ["cancelled", "Cancelled"],
+    ]) {
+      const res = await client.chat({
+        model: "command-r-plus",
+        messages: [
+          { role: "user", content: "Check the result" },
+          {
+            role: "assistant",
+            toolCalls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: { name: "check", arguments: "{}" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            toolCallId: "call_1",
+            content: [{ type: "document", document: { data: { status } } }],
+          },
+        ],
+      });
+      expect(res.message.content).toEqual([{ type: "text", text: expected }]);
+    }
   });
 });
 
