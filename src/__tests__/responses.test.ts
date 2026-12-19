@@ -486,6 +486,20 @@ describe("POST /v1/responses (streaming)", () => {
     expect(types[types.length - 1]).toBe("response.completed");
   });
 
+  it("numbers every streamed event from 0 with sequence_number", async () => {
+    instance = await createServer(allFixtures);
+    for (const content of ["hello", "weather"]) {
+      const res = await post(`${instance.url}/v1/responses`, {
+        model: "gpt-4",
+        input: [{ role: "user", content }],
+        stream: true,
+      });
+      const events = parseResponsesSSEEvents(res.body);
+      expect(events.length).toBeGreaterThan(0);
+      expect(events.map((e) => e.sequence_number)).toEqual(events.map((_, i) => i));
+    }
+  });
+
   it("text deltas include item_id", async () => {
     instance = await createServer(allFixtures);
     const res = await post(`${instance.url}/v1/responses`, {
@@ -3512,8 +3526,9 @@ describe("POST /v1/responses (generated files)", () => {
         );
         return;
       }
+      let seq = 0;
       const sse = (type: string, data: string) =>
-        `event: ${type}\ndata: {"type":"${type}",${data}}\n\n`;
+        `event: ${type}\ndata: {"type":"${type}",${data},"sequence_number":${seq++}}\n\n`;
       const part = (text: string) =>
         `"item_id":"<id>","output_index":0,"content_index":0,"part":{"type":"output_text","text":"${text}","annotations":[]}`;
       const inProgress = `"response":{${envelope},"status":"in_progress","output":[]}`;

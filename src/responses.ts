@@ -63,6 +63,7 @@ import type { MisbehaviorPlan } from "./misbehavior.js";
 import { isReasoningModel, isXaiModel } from "./model-utils.js";
 import { matchFixtureDiagnostic, recordMatchOptions, setResponsesOfferedTools } from "./router.js";
 import { writeErrorResponse, typedSseCodec } from "./sse-writer.js";
+import type { FrameCodec } from "./response/frame-loop.js";
 import { deliverJson, deliverStream } from "./response/deliver.js";
 import { proxyInterruption, withHangUpDetection } from "./response/proxy.js";
 import {
@@ -639,6 +640,23 @@ function itemId(): string {
 export interface ResponsesSSEEvent {
   type: string;
   [key: string]: unknown;
+}
+
+/**
+ * Numbers streamed Responses events in the order they are written, starting at
+ * 0, as OpenAI does: every streamed event carries a `sequence_number`. An event
+ * that already has one keeps it.
+ */
+export function sequenceNumbers(): <E extends object>(event: E) => E {
+  let next = 0;
+  return (event) => ("sequence_number" in event ? event : { ...event, sequence_number: next++ });
+}
+
+/** Typed SSE for the Responses API, with a `sequence_number` on every event. */
+function responsesSseCodec(): FrameCodec<ResponsesSSEEvent> {
+  const codec = typedSseCodec<ResponsesSSEEvent>();
+  const numbered = sequenceNumbers();
+  return { ...codec, encode: (event) => codec.encode(numbered(event)) };
 }
 
 export function buildTextStreamEvents(
@@ -2466,7 +2484,7 @@ export async function handleResponses(
     } else {
       // Always built above for a stream.
       const { events } = output ?? build();
-      await deliverStream(res, entry, fixture, typedSseCodec(), events, {
+      await deliverStream(res, entry, fixture, responsesSseCodec(), events, {
         ...streamTiming,
         recordedTimings: extendRecordedTimings(
           fixtureTimings,
@@ -2583,7 +2601,7 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
     }
     return;
   }
@@ -2643,7 +2661,7 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
     }
     return;
   }
@@ -2704,7 +2722,7 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, typedSseCodec(), events, streamTiming);
+      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
     }
     return;
   }
