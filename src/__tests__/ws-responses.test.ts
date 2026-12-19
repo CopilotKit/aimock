@@ -193,6 +193,18 @@ describe("WebSocket /v1/responses", () => {
     ws.close();
   });
 
+  it("numbers every event of a turn from 0 with sequence_number", async () => {
+    instance = await createServer(allFixtures);
+    const ws = await connectWebSocket(instance.url, "/v1/responses");
+
+    ws.send(responseCreateMsg("hello"));
+    const events = parseEvents(await ws.waitForMessages(9));
+    expect(events[events.length - 1].type).toBe("response.completed");
+    expect(events.map((e) => e.sequence_number)).toEqual(events.map((_, i) => i));
+
+    ws.close();
+  });
+
   it("streams tool call response with correct event types", async () => {
     instance = await createServer(allFixtures);
     const ws = await connectWebSocket(instance.url, "/v1/responses");
