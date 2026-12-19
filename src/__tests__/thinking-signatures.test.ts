@@ -109,6 +109,10 @@ async function firstStep(model: string): Promise<Message[]> {
   return [asked, { role: "assistant", content }, answered("toolu_1")];
 }
 
+function namedTool(name: string): Block {
+  return { name, input_schema: { type: "object", properties: {} } };
+}
+
 function refusal(json: Record<string, unknown>): { type: string; message: string } {
   expect(json.type).toBe("error");
   return json.error as { type: string; message: string };
@@ -218,6 +222,62 @@ describe("signed thinking sent back (strict)", () => {
     server = await createServer(fixtures, { port: 0, strict: true });
     const thread = await firstStep(OLDER);
     expect((await send(request(OLDER, thread, { system: "Today is Friday." }))).status).toBe(200);
+  });
+
+  it("leaves deferred tools out of the prefix, and still binds every other tool (#769)", async () => {
+    server = await createServer(fixtures, { port: 0, strict: true });
+    const placeholder = { ...namedTool("placeholder"), defer_loading: true };
+    const searched = { ...namedTool("lookup_city"), defer_loading: true };
+    const first = await send(request(PRESERVED, [asked], { tools: [...TOOLS, placeholder] }));
+    expect(first.status).toBe(200);
+    const thread = [
+      asked,
+      { role: "assistant", content: first.json.content },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_1",
+            content: [{ type: "tool_reference", tool_name: "lookup_city" }],
+          },
+        ],
+      },
+    ];
+    const withTools = (tools: unknown[]) => request(PRESERVED, thread, { tools });
+
+    expect((await send(withTools([...TOOLS, placeholder, searched]))).status).toBe(200);
+    expect((await send(withTools([searched, ...TOOLS]))).status).toBe(200);
+
+    for (const bound of [namedTool("lookup_city"), { ...searched, defer_loading: false }]) {
+      const refused = await send(withTools([...TOOLS, placeholder, bound]));
+      expect(refused.status).toBe(400);
+      expect(refusal(refused.json).message).toContain("bound to a different conversation");
+    }
+  });
+
+  it("leaves deferred tools out of the prefix on Bedrock InvokeModel too", async () => {
+    server = await createServer(fixtures, { port: 0, strict: true });
+    const invoke = async (messages: Message[], tools: unknown[]) => {
+      const res = await fetch(`${server!.url}/model/anthropic.${PRESERVED}-v1:0/invoke`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          anthropic_version: "bedrock-2023-05-31",
+          max_tokens: 1024,
+          tools,
+          messages,
+        }),
+      });
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+    };
+    const first = await invoke([asked], TOOLS);
+    expect(first.status).toBe(200);
+    const thread = [asked, { role: "assistant", content: first.json.content }, answered("toolu_1")];
+
+    const added = { ...namedTool("lookup_city"), defer_loading: true };
+    expect((await invoke(thread, [...TOOLS, added])).status).toBe(200);
+    expect((await invoke(thread, [...TOOLS, namedTool("lookup_city")])).status).toBe(400);
   });
 
   it("honours a recorded real signature, served or carried by a fixture", async () => {
