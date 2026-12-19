@@ -223,6 +223,52 @@ describe("Gemini audio reasoning capability gating (non-streaming)", () => {
 });
 
 describe("Gemini audio reasoning capability gating (streaming)", () => {
+  it("honors chunkSize for audio companion text and thoughts", async () => {
+    instance = await createServer([
+      {
+        match: { userMessage: "audio chunks" },
+        chunkSize: 1,
+        response: {
+          audio: "SGVsbG8=",
+          reasoning: "A😀B",
+          content: "C🎵D",
+          toolCalls: [{ name: "lookup", arguments: "{}" }],
+        },
+      },
+    ]);
+    const res = await post(geminiUrl(instance.url, "gemini-2.5-pro", STREAM_GEN), {
+      contents: [{ role: "user", parts: [{ text: "audio chunks" }] }],
+    });
+
+    expect(res.status).toBe(200);
+    const chunks = parseGeminiSSEChunks(res.body);
+    expect(allParts(chunks)).toEqual([
+      { inlineData: { mimeType: "audio/mpeg", data: "SGVsbG8=" } },
+      { text: "A", thought: true },
+      { text: "😀", thought: true },
+      { text: "B", thought: true },
+      { text: "C" },
+      { text: "🎵" },
+      { text: "D" },
+      { functionCall: { name: "lookup", args: {} } },
+    ]);
+    expect(chunks.map((chunk) => chunk.candidates[0].content.parts[0].text)).toEqual([
+      undefined,
+      "A",
+      "😀",
+      "B",
+      "C",
+      "🎵",
+      "D",
+    ]);
+    expect(chunks.at(-1)?.candidates[0].finishReason).toBe("STOP");
+    expect(chunks.at(-1)).toHaveProperty("usageMetadata");
+    for (const chunk of chunks.slice(0, -1)) {
+      expect(chunk.candidates[0].finishReason).toBeUndefined();
+      expect(chunk).not.toHaveProperty("usageMetadata");
+    }
+  });
+
   it("emits the thought companion chunk for a reasoning-capable model", async () => {
     instance = await createServer(allFixtures);
     const res = await post(geminiUrl(instance.url, "gemini-2.5-pro", STREAM_GEN), {
@@ -250,9 +296,12 @@ describe("Gemini audio reasoning capability gating (streaming)", () => {
     // Audio still present.
     expect(parts.some((p) => p.inlineData)).toBe(true);
     // Content companion intact.
-    expect(parts.some((p) => p.text === "Here is the audio you asked for." && !p.thought)).toBe(
-      true,
-    );
+    expect(
+      parts
+        .filter((p) => !p.thought)
+        .map((p) => p.text)
+        .join(""),
+    ).toBe("Here is the audio you asked for.");
     // Tool call companion intact + STOP finish reason.
     expect(parts.some((p) => p.functionCall?.name === "lookup")).toBe(true);
     expect(chunks.some((c) => c.candidates[0].finishReason === "STOP")).toBe(true);
