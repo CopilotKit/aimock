@@ -2064,6 +2064,20 @@ export interface MockServerOptions {
   auth?: ApiKeyAuthConfig;
   port?: number;
   host?: string;
+  /**
+   * Bind a port and accept connections (default: true). With `false` the server
+   * never listens and no port is taken: serve requests by calling
+   * `requestHandler(req, res)` from an HTTP server you already run. WebSocket
+   * endpoints are not served in this mode. `port` is not used.
+   */
+  listen?: boolean;
+  /**
+   * The URL clients use to reach this server when `listen` is `false`, without
+   * a trailing slash (for example `http://localhost:3000/api/aimock`). It is
+   * reported as the server's `url` and given to mounted services. Ignored when
+   * the server listens: `url` is then the bound address.
+   */
+  baseUrl?: string;
   latency?: number;
   chunkSize?: number;
   /**

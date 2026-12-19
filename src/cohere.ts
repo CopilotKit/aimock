@@ -146,16 +146,22 @@ function cohereUsage(overrides?: ResponseOverrides): ReturnType<typeof renderCoh
 
 // ─── Input conversion: Cohere → ChatCompletionRequest ───────────────────────
 
-/** Extract plain text from structured content (array of { type, text } parts) or passthrough string. */
-function extractTextContent(content: string | CohereContentPart[] | null | undefined): string {
+/** Extract text, including document data when reading tool results. */
+function extractTextContent(
+  content: string | CohereContentPart[] | null | undefined,
+  includeDocuments = false,
+): string {
   if (content === null || content === undefined) return "";
   if (typeof content === "string") return content;
   return content
-    .filter(
-      (part) =>
-        part !== null && part !== undefined && part.type === "text" && part.text !== undefined,
-    )
-    .map((part) => part.text!)
+    .map((part) => {
+      if (part?.type === "text") return part.text ?? "";
+      if (includeDocuments && part?.type === "document" && "document" in part) {
+        const data = isJsonObject(part.document) ? part.document.data : undefined;
+        return typeof data === "string" ? data : data === undefined ? "" : JSON.stringify(data);
+      }
+      return "";
+    })
     .join("");
 }
 
@@ -178,7 +184,7 @@ export function cohereToCompletionRequest(req: CohereRequest): ChatCompletionReq
   const messages: ChatMessage[] = [];
 
   for (const msg of req.messages) {
-    const textContent = extractTextContent(msg.content);
+    const textContent = extractTextContent(msg.content, msg.role === "tool");
     if (msg.role === "system") {
       messages.push({ role: "system", content: textContent });
     } else if (msg.role === "user") {

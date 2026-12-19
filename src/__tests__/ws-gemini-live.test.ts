@@ -751,6 +751,92 @@ describe("WebSocket Gemini Live BidiGenerateContent", () => {
     ws.close();
   });
 
+  it("keeps functionCall ids from model turns in conversation history", async () => {
+    const pairedFixture: Fixture = {
+      match: {
+        predicate: (req) => {
+          const assistant = req.messages.find((m) => m.role === "assistant");
+          const tool = req.messages.find((m) => m.role === "tool");
+          return assistant?.tool_calls?.[0]?.id === "call_1" && tool?.tool_call_id === "call_1";
+        },
+      },
+      response: { content: "paired" },
+    };
+    instance = await createServer([pairedFixture]);
+    const ws = await connectWebSocket(instance.url, GEMINI_WS_PATH);
+
+    ws.send(setupMsg());
+    await ws.waitForMessages(1); // setupComplete
+
+    ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            { role: "user", parts: [{ text: "do something" }] },
+            {
+              role: "model",
+              parts: [{ functionCall: { id: "call_1", name: "search", args: { q: "test" } } }],
+            },
+            {
+              role: "user",
+              parts: [{ functionResponse: { id: "call_1", name: "search", response: "results" } }],
+            },
+          ],
+          turnComplete: true,
+        },
+      }),
+    );
+
+    const raw = await ws.waitForMessages(2);
+    const msg = JSON.parse(raw[1]);
+    expect(msg.serverContent?.modelTurn?.parts?.[0]?.text).toBe("paired");
+
+    ws.close();
+  });
+
+  it("pairs a functionResponse without an id with the model turn's call of the same name", async () => {
+    const pairedFixture: Fixture = {
+      match: { toolCallId: "call_lookup" },
+      response: { content: "lookup result" },
+    };
+    instance = await createServer([pairedFixture]);
+    const ws = await connectWebSocket(instance.url, GEMINI_WS_PATH);
+
+    ws.send(setupMsg());
+    await ws.waitForMessages(1); // setupComplete
+
+    ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            { role: "user", parts: [{ text: "look it up" }] },
+            {
+              role: "model",
+              parts: [
+                { functionCall: { id: "call_search", name: "search", args: {} } },
+                { functionCall: { id: "call_lookup", name: "lookup", args: {} } },
+              ],
+            },
+            {
+              role: "user",
+              parts: [
+                { functionResponse: { name: "search", response: "a" } },
+                { functionResponse: { name: "lookup", response: "b" } },
+              ],
+            },
+          ],
+          turnComplete: true,
+        },
+      }),
+    );
+
+    const raw = await ws.waitForMessages(2);
+    const msg = JSON.parse(raw[1]);
+    expect(msg.serverContent?.modelTurn?.parts?.[0]?.text).toBe("lookup result");
+
+    ws.close();
+  });
+
   it("handles toolResponse with non-string response values", async () => {
     const toolResultFixture2: Fixture = {
       match: { toolCallId: "call_gemini_search_0" },

@@ -2,8 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `listen: false` option serves requests from an HTTP server you already run, such as a Next.js Pages Router API route, through `LLMock#requestHandler` (or the optional `ServerInstance.requestHandler`); no port is taken, and `baseUrl` sets the reported URL. `LLMock#port` throws a clear error in this mode. Thanks to [@rostislav-simonik](https://github.com/rostislav-simonik) (#765)
+
 ### Fixed
 
+- Gemini Live keeps `functionCall.id` from model turns in `clientContent` history, and pairs a `functionResponse` without an id with the model turn's call of the same name, as `generateContent` does (#777)
+- Cohere v2 Chat now includes document tool results in fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded.
 - Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
 - Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
 - Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
