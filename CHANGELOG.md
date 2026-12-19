@@ -5,6 +5,7 @@
 ### Fixed
 
 - Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
+- `addFixture`, `addFixtures` and `prependFixture` turn object `toolCalls[].arguments` into JSON strings, as fixture files, `on()` and factories do, so every provider serves them as valid tool arguments (#766)
 
 ## [1.59.2] - 2026-12-15
 
