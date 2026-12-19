@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Cohere v2 Chat now includes document tool results in fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded.
 - Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
 - Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
 - Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
