@@ -696,7 +696,12 @@ export function converseToCompletionRequest(
         }
         for (const block of toolResults) {
           const tr = block.toolResult!;
-          const resultContent = tr.content.map((c) => c.text ?? "").join("");
+          const resultContent = tr.content
+            .map(
+              (c: { text?: string; json?: unknown }) =>
+                c.text ?? (c.json !== undefined ? JSON.stringify(c.json) : ""),
+            )
+            .join("");
           messages.push({
             role: "tool",
             content: resultContent,

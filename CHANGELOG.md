@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- `listen: false` option serves requests from an HTTP server you already run, such as a Next.js Pages Router API route, through `LLMock#requestHandler` (or the optional `ServerInstance.requestHandler`); no port is taken, and `baseUrl` sets the reported URL. `LLMock#port` throws a clear error in this mode. Thanks to [@rostislav-simonik](https://github.com/rostislav-simonik) (#765)
+
+### Fixed
+
+- Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
+- Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
+- Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
+- Responses API leaves an empty `reasoning: ""` fixture out of synthesized reasoning items: `summary` is `[]` and no summary events stream (#767)
+- `addFixture`, `addFixtures` and `prependFixture` turn object `toolCalls[].arguments` into JSON strings, as fixture files, `on()` and factories do, so every provider serves them as valid tool arguments (#766)
+
 ### Tests
 
 - OpenAI drift probes move from `gpt-4o-mini` and `gpt-4.1-mini` (shut down 2027-01-14) to `gpt-5.4-mini`, and the Realtime probe from `gpt-realtime-mini` (shut down 2027-01-20) to `gpt-realtime-2.1-mini`; test-only

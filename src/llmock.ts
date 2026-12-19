@@ -1,3 +1,4 @@
+import type * as http from "node:http";
 import type { LiveTranscript } from "./live-types.js";
 import { normalizeLiveFixture, normalizeLiveOptions } from "./live-fixture.js";
 import { isLiveResponse, markServerOwnedFixtures } from "./helpers.js";
@@ -172,8 +173,14 @@ export class LLMock {
         match: { ...fixture.match },
         response: normalizeLiveFixture(fixture.response, this.options.live),
       };
-    } else if (countIdentity !== undefined && fixture !== countIdentity) {
-      this.fixtureCountOrigins.set(fixture, countIdentity);
+    } else {
+      // Serve object tool-call arguments as JSON strings, as fixture files,
+      // on() and factories do. The caller's object is left unchanged.
+      const response = stringifyToolCallArguments(fixture.response);
+      if (response !== fixture.response) fixture = { ...fixture, response };
+      if (countIdentity !== undefined && fixture !== countIdentity) {
+        this.fixtureCountOrigins.set(fixture, countIdentity);
+      }
     }
     setFixtureMisbehaviorPosition(fixture, position);
     if (misbehaviorEnabled && fixture.misbehavior !== undefined) {
@@ -916,8 +923,30 @@ export class LLMock {
     return this.url;
   }
 
+  /**
+   * The server's HTTP request listener: pass requests to it from an HTTP
+   * server you already run. With the `listen: false` option no port is taken.
+   */
+  get requestHandler(): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
+    if (!this.serverInstance) {
+      throw new Error("Server not started");
+    }
+    const { requestHandler } = this.serverInstance;
+    // createServer always sets it; the member is optional only for hand-built instances.
+    if (!requestHandler) {
+      throw new Error("Server has no requestHandler");
+    }
+    return requestHandler;
+  }
+
   get port(): number {
-    const parsed = new URL(this.url); // this.url throws if not started
+    const url = this.url; // throws if not started
+    if (this.options.listen === false) {
+      throw new Error(
+        "Server started with listen: false has no port; serve requests through requestHandler",
+      );
+    }
+    const parsed = new URL(url);
     if (!parsed.port) {
       throw new Error(`Server URL has no explicit port: ${this.url}`);
     }
@@ -939,4 +968,27 @@ export function createLLMockWithResolvedAuth(
   resolvedAuth: ResolvedInboundAuth,
 ): LLMock {
   return new LLMock(options, resolvedAuth);
+}
+
+/**
+ * Return `response` with object `toolCalls[].arguments` turned into JSON
+ * strings, or `response` itself when none is an object, so a fixture with
+ * string arguments keeps its identity. Ordered `blocks` need no pass: their
+ * reader already accepts object arguments.
+ */
+function stringifyToolCallArguments<T>(response: T): T {
+  if (typeof response !== "object" || response === null) return response;
+  const toolCalls = (response as { toolCalls?: unknown }).toolCalls;
+  if (!Array.isArray(toolCalls)) return response;
+  const isObjectArgs = (tc: unknown): boolean => {
+    const args = (tc as { arguments?: unknown } | null)?.arguments;
+    return typeof args === "object" && args !== null;
+  };
+  if (!toolCalls.some(isObjectArgs)) return response;
+  return {
+    ...response,
+    toolCalls: toolCalls.map((tc: Record<string, unknown>) =>
+      isObjectArgs(tc) ? { ...tc, arguments: JSON.stringify(tc.arguments) } : tc,
+    ),
+  };
 }

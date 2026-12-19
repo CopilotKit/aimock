@@ -109,6 +109,12 @@ const knownVoiceModelFamilies = new Set(
     // Decision: EXCLUDE, recorded in
     // drift-proposals/openai-gpt-live-1.1-new-family.md.
     "gpt-live-1.1",
+    // `gpt-live-1.2` (the next point release; full-duplex voice with live
+    // video input, `v1/live/sessions` only) is ALSO in
+    // `excludeFamilies.openai`, for the same disjoint-surface reason.
+    // Decision: EXCLUDE, recorded in
+    // drift-proposals/openai-gpt-live-1.2-new-family.md.
+    "gpt-live-1.2",
     "whisper-1",
     // Legacy preview models (may still appear)
     "gpt-4o-realtime-preview",

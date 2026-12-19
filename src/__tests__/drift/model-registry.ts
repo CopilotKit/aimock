@@ -437,6 +437,31 @@ export const includeFamilies: Record<Provider, Set<string>> = {
     // Decision: INCLUDE, recorded in
     // drift-proposals/gemini-gemini-4-neon-new-family.md.
     "gemini-4-neon",
+    // Gemini Helium, GA 2026-12-18 (Google changelog: "Gemini Helium
+    // (`gemini-helium`) generally available", the migration target for Gemini
+    // Hydrogen; model card: output Text, Live API not supported). First flagged
+    // by drift-sync run 50453605245 (2026-12-18, 10:19 PM PST) and routed to
+    // needs-human PR #773, together with `gemini-4-helium`. Both ids are listed;
+    // they are two normalized families, so both are enumerated.
+    //
+    // Classified on the live listing plus a LIVE PROBE (drift-live-pr run
+    // 50458519257, 2026-12-18, 11:17 PM PST), not on the name. Both entries:
+    // `supportedGenerationMethods: [generateContent, countTokens,
+    // batchGenerateContent]` (set-identical to `gemini-4-hydrogen`),
+    // `inputTokenLimit: 1048576`, `thinking: true`, no preview / EAP marker, no
+    // `bidiGenerateContent`, `embedContent` or `predict`. A plain text
+    // generateContent call to each returned 200 with a text part,
+    // `finishReason: "STOP"` and `modality: "TEXT"`, the same shape as
+    // `gemini-4-hydrogen` in the same run. `gemini-4-helium` answers with
+    // `modelVersion: "gemini-helium"`: it is the Gemini-4-named alias of the
+    // same model, so it gets the same classification. Not a voice/audio family,
+    // so no knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/gemini-gemini-helium-new-family.md and
+    // drift-proposals/gemini-gemini-4-helium-new-family.md.
+    "gemini-helium",
+    "gemini-4-helium",
   ]),
 };
 
@@ -566,6 +591,22 @@ export const excludeFamilies: Record<Provider, Set<string>> = {
     // Decision: EXCLUDE, recorded in
     // drift-proposals/openai-gpt-live-1.1-new-family.md.
     "gpt-live-1.1",
+    // Next point release of the same full-duplex voice line, first flagged by
+    // drift-sync run 50453605245 (2026-12-18, 10:19 PM PST) and routed to
+    // needs-human PR #773. The normalizer keeps the `.2` version token, so it
+    // does not collapse onto `gpt-live-1` / `gpt-live-1.1` and must be
+    // enumerated. Provider model card (developers.openai.com, 2026-12-18):
+    // "Full-duplex voice model with live video input"; input audio/text/video,
+    // output audio/text; the only supported endpoint is `v1/live/sessions`.
+    // Same reading as `gpt-live-1` above: a classification for the `/models`
+    // listing only, not a claim that aimock mocks it.
+    //
+    // PAIRED ENTRY: also in `knownVoiceModelFamilies` (voice-models.ts), for the
+    // same disjoint-surface reason as `gpt-live-1`.
+    //
+    // Decision: EXCLUDE, recorded in
+    // drift-proposals/openai-gpt-live-1.2-new-family.md.
+    "gpt-live-1.2",
     // Pre-GA `-alpha` codenames. The Drift Tests run on 2026-10-18 (run
     // 39103216353) saw all three on the live listing. By the next run they were
     // gone, and on 2026-10-20 `GET /v1/models/<id>` and /v1/chat/completions

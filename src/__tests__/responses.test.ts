@@ -7,6 +7,7 @@ import {
   responsesInputToMessages,
   responsesToCompletionRequest,
   handleResponses,
+  buildTextResponse,
   buildTextStreamEvents,
   buildToolCallStreamEvents,
   buildContentWithToolCallsStreamEvents,
@@ -2447,6 +2448,33 @@ describe("reasoning.encrypted_content emission", () => {
       .filter((e) => (e.item as { type?: string })?.type === "reasoning")
       .map((e) => e.type);
     expect(seq).toEqual(["response.output_item.added", "response.output_item.done"]);
+  });
+
+  it("treats an empty reasoning string as absent when synthesizing a reasoning item", () => {
+    const events = buildTextStreamEvents(
+      "result",
+      "gpt-5-test",
+      100,
+      "",
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    expect(events.filter((e) => e.type.startsWith("response.reasoning_summary"))).toEqual([]);
+    expect(reasoningItem(events, "done")).toMatchObject({ summary: [] });
+    const response = buildTextResponse(
+      "result",
+      "gpt-5-test",
+      "",
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    expect(response).toMatchObject({
+      output: [{ type: "reasoning", summary: [] }, { type: "message" }],
+    });
   });
 
   it("streaming a synthesized reasoning item keeps output_index aligned with completed.output", async () => {
