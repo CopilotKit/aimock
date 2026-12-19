@@ -488,6 +488,251 @@ describe("geminiToCompletionRequest", () => {
     expect(modelTurn.messages[0].tool_calls![0].id).toBe(userTurn.messages[0].tool_call_id);
     expect(modelTurn.messages[0].tool_calls![1].id).toBe(userTurn.messages[1].tool_call_id);
   });
+
+  it("preserves explicit functionResponse.id for out-of-order parallel tool results", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          { role: "user", parts: [{ text: "weather in Tokyo and NYC" }] },
+          {
+            role: "model",
+            parts: [
+              {
+                functionCall: {
+                  id: "call_tokyo",
+                  name: "get_weather",
+                  args: { city: "Tokyo" },
+                },
+              },
+              {
+                functionCall: {
+                  id: "call_nyc",
+                  name: "get_weather",
+                  args: { city: "NYC" },
+                },
+              },
+            ],
+          },
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  id: "call_nyc",
+                  name: "get_weather",
+                  response: { city: "NYC", temp: 70 },
+                },
+              },
+              {
+                functionResponse: {
+                  id: "call_tokyo",
+                  name: "get_weather",
+                  response: { city: "Tokyo", temp: 85 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    const toolMsgs = result.messages.filter((m) => m.role === "tool");
+    expect(toolMsgs).toEqual([
+      { role: "tool", content: '{"city":"NYC","temp":70}', tool_call_id: "call_nyc" },
+      { role: "tool", content: '{"city":"Tokyo","temp":85}', tool_call_id: "call_tokyo" },
+    ]);
+  });
+
+  it("preserves explicit functionResponse.id without a preceding functionCall", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  id: "call_standalone",
+                  name: "get_weather",
+                  response: { temp: 72 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    expect(result.messages).toEqual([
+      { role: "tool", content: '{"temp":72}', tool_call_id: "call_standalone" },
+    ]);
+  });
+
+  it("preserves explicit id on snake_case function_response parts", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                function_response: {
+                  id: "call_snake",
+                  name: "get_weather",
+                  response: { temp: 68 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    expect(result.messages).toEqual([
+      { role: "tool", content: '{"temp":68}', tool_call_id: "call_snake" },
+    ]);
+  });
+
+  it("reserves explicit functionResponse.id before matching omitted-id responses", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "model",
+            parts: [
+              { functionCall: { id: "call_tokyo", name: "get_weather", args: { city: "Tokyo" } } },
+              { functionCall: { id: "call_nyc", name: "get_weather", args: { city: "NYC" } } },
+            ],
+          },
+          {
+            role: "user",
+            parts: [
+              { functionResponse: { name: "get_weather", response: { city: "NYC", temp: 70 } } },
+              {
+                functionResponse: {
+                  id: "call_tokyo",
+                  name: "get_weather",
+                  response: { city: "Tokyo", temp: 85 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    const toolMsgs = result.messages.filter((m) => m.role === "tool");
+    expect(toolMsgs).toEqual([
+      { role: "tool", content: '{"city":"NYC","temp":70}', tool_call_id: "call_nyc" },
+      { role: "tool", content: '{"city":"Tokyo","temp":85}', tool_call_id: "call_tokyo" },
+    ]);
+  });
+
+  it("preserves explicit functionResponse.id across consecutive user turns without reusing matched IDs", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "model",
+            parts: [
+              { functionCall: { id: "call_tokyo", name: "get_weather", args: { city: "Tokyo" } } },
+              { functionCall: { id: "call_nyc", name: "get_weather", args: { city: "NYC" } } },
+            ],
+          },
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  id: "call_nyc",
+                  name: "get_weather",
+                  response: { city: "NYC", temp: 70 },
+                },
+              },
+            ],
+          },
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  name: "get_weather",
+                  response: { city: "Tokyo", temp: 85 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    const toolMsgs = result.messages.filter((m) => m.role === "tool");
+    expect(toolMsgs).toEqual([
+      { role: "tool", content: '{"city":"NYC","temp":70}', tool_call_id: "call_nyc" },
+      { role: "tool", content: '{"city":"Tokyo","temp":85}', tool_call_id: "call_tokyo" },
+    ]);
+  });
+
+  it("falls back to preceding functionCall id when functionResponse.id is empty", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "model",
+            parts: [
+              { functionCall: { id: "call_tokyo", name: "get_weather", args: { city: "Tokyo" } } },
+            ],
+          },
+          {
+            role: "user",
+            parts: [
+              {
+                functionResponse: {
+                  id: "",
+                  name: "get_weather",
+                  response: { city: "Tokyo", temp: 85 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    const toolMsgs = result.messages.filter((m) => m.role === "tool");
+    expect(toolMsgs).toEqual([
+      { role: "tool", content: '{"city":"Tokyo","temp":85}', tool_call_id: "call_tokyo" },
+    ]);
+  });
+
+  it("falls back to synthetic id when functionCall.id is empty", () => {
+    const result = geminiToCompletionRequest(
+      {
+        contents: [
+          {
+            role: "model",
+            parts: [{ functionCall: { id: "", name: "get_weather", args: { city: "Tokyo" } } }],
+          },
+        ],
+      },
+      "gemini-2.5-flash",
+      false,
+    );
+
+    expect(result.messages[0].tool_calls![0].id).toBe("call_gemini_get_weather_0");
+  });
 });
 
 // ─── Integration tests: Gemini non-streaming ────────────────────────────────
@@ -2254,4 +2499,79 @@ describe("Gemini citations — emoji at a stream chunk boundary", () => {
       expect(cited).toEqual(want);
     },
   );
+});
+
+describe("Gemini functionResponse.id toolCallId matching (@google/genai)", () => {
+  it("matches toolCallId fixture when parallel functionResponses arrive out of order", async () => {
+    instance = await createServer([
+      {
+        match: { toolCallId: "call_tokyo" },
+        response: { content: "Tokyo is 85F and NYC is 70F." },
+      },
+      {
+        match: { toolCallId: "call_nyc" },
+        response: { content: "WRONG_CALL_MATCHED" },
+      },
+      {
+        match: { userMessage: "weather in Tokyo and NYC", hasToolResult: false },
+        response: {
+          toolCalls: [
+            { id: "call_tokyo", name: "get_weather", arguments: '{"city":"Tokyo"}' },
+            { id: "call_nyc", name: "get_weather", arguments: '{"city":"NYC"}' },
+          ],
+        },
+      },
+    ]);
+
+    const client = new GoogleGenAI({
+      apiKey: "local",
+      httpOptions: { baseUrl: instance.url, timeout: 5000, retryOptions: { attempts: 1 } },
+    });
+
+    const first = await client.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: [{ role: "user", parts: [{ text: "weather in Tokyo and NYC" }] }],
+    });
+    const modelContent = first.candidates![0].content!;
+    expect(modelContent.parts!.map((p) => p.functionCall?.id)).toEqual(["call_tokyo", "call_nyc"]);
+
+    const followUpContents = [
+      { role: "user", parts: [{ text: "weather in Tokyo and NYC" }] },
+      modelContent,
+      {
+        role: "user",
+        parts: [
+          {
+            functionResponse: {
+              id: "call_nyc",
+              name: "get_weather",
+              response: { city: "NYC", temp: 70 },
+            },
+          },
+          {
+            functionResponse: {
+              id: "call_tokyo",
+              name: "get_weather",
+              response: { city: "Tokyo", temp: 85 },
+            },
+          },
+        ],
+      },
+    ];
+
+    const second = await client.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: followUpContents,
+    });
+    expect(second.text).toBe("Tokyo is 85F and NYC is 70F.");
+
+    let streamed = "";
+    for await (const chunk of await client.models.generateContentStream({
+      model: "gemini-2.5-flash",
+      contents: followUpContents,
+    })) {
+      if (chunk.text) streamed += chunk.text;
+    }
+    expect(streamed).toBe("Tokyo is 85F and NYC is 70F.");
+  });
 });
