@@ -1,26 +1,30 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.60.0] - 2026-12-19
 
 ### Added
 
-- `listen: false` option serves requests from an HTTP server you already run, such as a Next.js Pages Router API route, through `LLMock#requestHandler` (or the optional `ServerInstance.requestHandler`); no port is taken, and `baseUrl` sets the reported URL. `LLMock#port` throws a clear error in this mode. Thanks to [@rostislav-simonik](https://github.com/rostislav-simonik) for #765 (#774)
+- `listen: false` serves via `requestHandler` from your own HTTP server (@rostislav-simonik, #774)
+
+### Changed
+
+- `aimock-pytest` 0.7.40 defaults to `@copilotkit/aimock` 1.60.0
 
 ### Fixed
 
-- Streamed Responses API events carry `sequence_number`, counting from 0 in write order, over HTTP SSE and WebSocket, as OpenAI sends them (#778)
-- Gemini Live keeps `functionCall.id` from model turns in `clientContent` history, and pairs a `functionResponse` without an id with the model turn's call of the same name, as `generateContent` does (#777)
-- Gemini `generateContent` keeps a non-empty `functionResponse.id` as the tool result's call id, so parallel calls to the same tool keep their own results; a response without an id still pairs by name with an unanswered call. An empty `functionCall.id` now falls back to a generated id. Thanks to [@iyuzhang](https://github.com/iyuzhang) (#775)
-- Cohere v2 Chat now includes document tool results in fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#776)
-- Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#770)
-- Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
-- Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
-- Responses API leaves an empty `reasoning: ""` fixture out of synthesized reasoning items: `summary` is `[]` and no summary events stream (#767)
-- `addFixture`, `addFixtures` and `prependFixture` turn object `toolCalls[].arguments` into JSON strings, as fixture files, `on()` and factories do, so every provider serves them as valid tool arguments (#766)
+- Streamed Responses API events carry `sequence_number` on SSE and WebSocket, as OpenAI does (#778)
+- Gemini Live keeps `functionCall.id` in `clientContent` history; id-less ones pair by name (#777)
+- Gemini `generateContent` pairs tool results by `functionResponse.id`, then name (@iyuzhang, #775)
+- Cohere v2 matches on document tool results; re-record `matchOn: "request"` fixtures (#776)
+- Thinking prefix check skips `defer_loading: true` tools, as the Messages API does (#770)
+- Gemini streamed audio splits companion text and thoughts by `chunkSize` (#768)
+- Bedrock Converse matches on JSON tool results; re-record `matchOn: "request"` fixtures (#772)
+- Responses API: an empty `reasoning: ""` fixture streams no reasoning summary (#767)
+- `addFixture`, `addFixtures` and `prependFixture` stringify object tool-call `arguments` (#766)
 
 ### Tests
 
-- Drift registry includes the Gemini `gemini-helium` and `gemini-4-helium` text families and excludes `gpt-live-1.2`, a voice model, from the `/models` family canary; test-only (#773)
+- Drift registry adds Gemini `*-helium` families, excludes `gpt-live-1.2`; test-only (#773)
 
 ## [1.59.2] - 2026-12-15
 
