@@ -43,7 +43,7 @@ export function offeredClaudeTools(
       continue;
     }
     declared.set(name, tool);
-    if (tool.defer_loading !== true) offered.set(name, tool);
+    if (!isDeferredTool(tool)) offered.set(name, tool);
   }
   const surface = (name: unknown): void => {
     if (typeof name !== "string") return;
@@ -99,6 +99,10 @@ function hasToolAddition(message: unknown): boolean {
     Array.isArray(message.content) &&
     message.content.some((block) => isObject(block) && block.type === "tool_addition")
   );
+}
+
+export function isDeferredTool(tool: unknown): boolean {
+  return isObject(tool) && tool.defer_loading === true;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

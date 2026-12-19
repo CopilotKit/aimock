@@ -23,6 +23,7 @@
  */
 
 import { createHash, createHmac } from "node:crypto";
+import { isDeferredTool } from "./claude-offered-tools.js";
 import { recordedReasoning } from "./response/recorded-reasoning.js";
 
 /** Recorded signatures a check accepts as authentic. */
@@ -157,7 +158,7 @@ function prefixHasher(req: Request) {
   const head = canonical({
     system:
       typeof req.system === "string" ? (req.system ? textBlocks(req.system) : null) : req.system,
-    tools: req.tools,
+    tools: Array.isArray(req.tools) ? req.tools.filter((tool) => !isDeferredTool(tool)) : req.tools,
   });
   const hash = createHash("sha256").update(head);
   return {
