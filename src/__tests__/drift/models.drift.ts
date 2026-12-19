@@ -1095,6 +1095,7 @@ describe("recorded /models family waves are classified", () => {
       // voice / full-duplex live (realtime-canary domain, excluded here)
       "gpt-live-1",
       "gpt-live-1.1", // 2026-11-19 wave (drift run 44685766665)
+      "gpt-live-1.2", // 2026-12-18 wave (drift-sync run 50453605245)
       "omni-moderation",
       "omni-moderation-latest",
       // bare chat alias (fixture-vs-live gap: present in live /models, was absent
@@ -1164,6 +1165,10 @@ describe("recorded /models family waves are classified", () => {
       "gemini-4-hydrogen",
       // 2026-11-18 wave (run 44470085876): Gemini 4 Neon, probe-verified text chat
       "gemini-4-neon",
+      // 2026-12-18 wave (drift-sync run 50453605245): Gemini Helium and its
+      // gemini-4-helium alias, probe-verified text chat
+      "gemini-helium",
+      "gemini-4-helium",
       // Restricted EAP surface — explicit exclude (text-capable, but pre-GA)
       "gemini-3.7-flash-video-understanding-eap",
       // Preview text tiers — auto-excluded by the -preview pattern rule
