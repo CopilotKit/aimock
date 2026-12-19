@@ -236,6 +236,42 @@ export async function startGeminiLiveDriftServer(): Promise<ServerInstance> {
   return createServer([AUDIO_FIXTURE, LIVE_TOOL_FIXTURE], { port: 0, chunkSize: 100 });
 }
 
+/**
+ * Tool-call fixture for the OpenAI Realtime GA drift leg.
+ *
+ * In drift-live-pr run 50535948620 the live Realtime API answered the
+ * `"Weather in Paris"` probe with an assistant TEXT message next to the
+ * `get_weather` call: it streamed `response.content_part.added`,
+ * `response.output_text.delta`, `response.output_text.done` and
+ * `response.content_part.done`, and its `response.done` output held a message
+ * item with `role` and `content`. The shared {@link TOOL_FIXTURE} describes a
+ * tool call and nothing else, so it drove the mock into a different turn than
+ * the one the real side produced. A `{ content, toolCalls }` fixture makes
+ * aimock serve the same turn (text item with phase `commentary`, then the call).
+ *
+ * When a run of the live model sends no text, the mock's text events show up as
+ * info-level MOCK EXTRA EVENT diffs, never as critical drift.
+ */
+export const REALTIME_TOOL_FIXTURE: Fixture = {
+  match: { userMessage: "Weather in Paris" },
+  response: {
+    content: "Let me check the weather in Paris.",
+    toolCalls: [{ name: "get_weather", arguments: '{"city":"Paris"}' }],
+  },
+};
+
+/**
+ * Drift server for the OpenAI Realtime GA tool-call leg.
+ *
+ * Separate from {@link startDriftServer} for the same reason as
+ * {@link startGeminiLiveDriftServer}: {@link REALTIME_TOOL_FIXTURE} answers the
+ * shared `"Weather in Paris"` prompt with the turn this surface produces, and
+ * must not shadow {@link TOOL_FIXTURE} for the other providers' tool legs.
+ */
+export async function startOpenAIRealtimeDriftServer(): Promise<ServerInstance> {
+  return createServer([TEXT_FIXTURE, REALTIME_TOOL_FIXTURE], { port: 0, chunkSize: 100 });
+}
+
 export async function stopDriftServer(instance: ServerInstance): Promise<void> {
   await new Promise<void>((r) => instance.server.close(() => r()));
 }
