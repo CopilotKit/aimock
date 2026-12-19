@@ -1856,12 +1856,13 @@ describe("cohereToCompletionRequest (structured content)", () => {
     { data: "", expected: "" },
     { data: null, expected: "null" },
   ])("extracts document tool data $data", ({ data, expected }) => {
+    const content = [{ type: "document", document: { data } }];
     const result = cohereToCompletionRequest({
       model: "command-r-plus",
       messages: [
         {
           role: "tool",
-          content: [{ type: "document", document: { data } }],
+          content,
           tool_call_id: "call_1",
         },
       ],
@@ -1874,20 +1875,23 @@ describe("cohereToCompletionRequest (structured content)", () => {
   });
 
   it("keeps text and document tool parts in order and ignores missing data", () => {
+    const content = [
+      { type: "text", text: "before " },
+      { type: "document", document: { data: '{"a":1}' } },
+      { type: "image", text: "ignored" },
+      { type: "document" },
+      { type: "document", document: {} },
+      { type: "document", document: null },
+      { type: "document", document: "ignored" },
+      { type: "document", document: { data: { b: 2 } } },
+      { type: "text", text: " after" },
+    ];
     const result = cohereToCompletionRequest({
       model: "command-r-plus",
       messages: [
         {
           role: "tool",
-          content: [
-            { type: "text", text: "before " },
-            { type: "document", document: { data: '{"a":1}' } },
-            { type: "image", text: "ignored" },
-            { type: "document" },
-            { type: "document", document: {} },
-            { type: "document", document: { data: { b: 2 } } },
-            { type: "text", text: " after" },
-          ],
+          content,
           tool_call_id: "call_1",
         },
       ],
@@ -1911,17 +1915,19 @@ describe("cohereToCompletionRequest (structured content)", () => {
 
 describe("Cohere document tool results", () => {
   it("gives different document results different request hashes", () => {
-    const request = (status: string) =>
-      cohereToCompletionRequest({
+    const request = (status: string) => {
+      const content = [{ type: "document", document: { data: { status } } }];
+      return cohereToCompletionRequest({
         model: "command-r-plus",
         messages: [
           {
             role: "tool",
             tool_call_id: "call_1",
-            content: [{ type: "document", document: { data: { status } } }],
+            content,
           },
         ],
       });
+    };
     const approved = computeRequestHash(request("approved"));
     const cancelled = computeRequestHash(request("cancelled"));
     expect(approved).toBeDefined();

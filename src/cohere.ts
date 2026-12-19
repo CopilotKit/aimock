@@ -85,7 +85,6 @@ interface CohereToolCallDef {
 interface CohereContentPart {
   type: string;
   text?: string;
-  document?: { data?: unknown };
 }
 
 interface CohereMessage {
@@ -157,8 +156,8 @@ function extractTextContent(
   return content
     .map((part) => {
       if (part?.type === "text") return part.text ?? "";
-      if (includeDocuments && part?.type === "document") {
-        const data = part.document?.data;
+      if (includeDocuments && part?.type === "document" && "document" in part) {
+        const data = isJsonObject(part.document) ? part.document.data : undefined;
         return typeof data === "string" ? data : data === undefined ? "" : JSON.stringify(data);
       }
       return "";
