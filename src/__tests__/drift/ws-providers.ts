@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import type { RealtimeResponseCreateParams } from "openai-current-sdk/resources/realtime/realtime";
 import type { ResponseCreateParamsBase } from "openai/resources/responses/responses";
 import { extractShape, type SSEEventShape } from "./schema.js";
+import { OPENAI_REALTIME_PROBE_MODEL } from "./probe-models.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -722,7 +723,7 @@ export async function openaiRealtimeWS(
   };
   const ws = await connectTLSWebSocket(
     "api.openai.com",
-    "/v1/realtime?model=gpt-realtime-mini",
+    `/v1/realtime?model=${OPENAI_REALTIME_PROBE_MODEL}`,
     headers,
   );
 
@@ -740,7 +741,7 @@ export async function openaiRealtimeWS(
     // session.type is rejected with "Missing required parameter: 'session.type'".
     const session: Record<string, unknown> = {
       type: "realtime",
-      model: "gpt-realtime-mini",
+      model: OPENAI_REALTIME_PROBE_MODEL,
       output_modalities: ["text"],
     };
     if (tools) session.tools = tools;
