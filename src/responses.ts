@@ -1313,8 +1313,9 @@ function buildResponsePreamble(
     forceReasoning ||
     shouldSynthesizeBlobOnlyReasoning(reasoning, model, synthesizeSummarylessReasoning)
   ) {
+    // The reasoning-only fault can explicitly author an empty summary part.
     const reasoningEvents = buildReasoningStreamEvents(
-      reasoning,
+      forceReasoning ? reasoning : reasoning || undefined,
       chunkSize,
       emitEncryptedReasoning,
       isXaiModel(model),
@@ -1719,7 +1720,7 @@ function buildOutputPrefix(
   ) {
     output.push(
       buildReasoningOutputItem(generateId("rs"), {
-        summaryText: reasoning,
+        summaryText: reasoning || undefined,
         emitEncrypted: emitEncryptedReasoning,
         ...(isXaiModel(model) ? { status: "completed" as const } : {}),
       }),
@@ -1814,7 +1815,7 @@ function buildToolCallResponse(
   ) {
     output.push(
       buildReasoningOutputItem(generateId("rs"), {
-        summaryText: reasoning,
+        summaryText: reasoning || undefined,
         emitEncrypted: emitEncryptedReasoning,
         ...(isXaiModel(model) ? { status: "completed" as const } : {}),
       }),
@@ -2025,7 +2026,7 @@ function buildContentWithToolCallsResponse(
     ) {
       output.push(
         buildReasoningOutputItem(generateId("rs"), {
-          summaryText: reasoning,
+          summaryText: reasoning || undefined,
           emitEncrypted: emitEncryptedReasoning,
           ...(isXaiModel(model) ? { status: "completed" as const } : {}),
         }),
