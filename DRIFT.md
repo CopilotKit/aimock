@@ -264,7 +264,7 @@ The canary logs elapsed milliseconds, server-event count, input bytes and the la
 
 This canary does not test mutable backend updates, acoustic playback or interruption quality. It does not prove speaker output stopped. Local aimock replays captured audio; it does not synthesize speech. POST SDP, WebRTC, sideband connections, fork/download and cancellation are outside this surface. See the [WebSocket guide](docs/websocket/index.html#openai-live) for mock and replay setup.
 
-`gpt-live-1` remains a known voice family excluded from text-only model probes. That text exclusion does not disable this dedicated Live canary. `gpt-live-1-mini` remains unclassified and can still trigger new-family detection.
+`gpt-live-1` remains a known voice family excluded from text-only model probes, and so are its point releases `gpt-live-1.1` and `gpt-live-1.2`. That text exclusion does not disable this dedicated Live canary. `gpt-live-1-mini` remains unclassified and can still trigger new-family detection.
 
 ### Gemini Live: graded on the AUDIO modality
 

@@ -686,12 +686,12 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
           <code>{}</code>; whitespace-only strings are malformed JSON. The OpenAI Responses API is
           an exception: it sends a string unchanged, but a function call whose
           <code>arguments</code> is omitted or not a string (an object or array too, in a fixture
-          passed to <code>addFixture</code>, <code>addFixtures</code>,
-          <code>prependFixture</code> or <code>createServer</code>; <code>on</code>, a response
-          factory's result and file loading convert it to a string) fails with HTTP 500 and no error
-          <code>code</code>. Fixture validation is unchanged: <code>validateFixtures()</code> can
-          still reject malformed arguments before replay, and a <code>toolCall</code> block still
-          requires an <code>arguments</code> field.
+          passed to <code>createServer</code>; <code>addFixture</code>, <code>addFixtures</code>,
+          <code>prependFixture</code>, <code>on</code>, a response factory's result and file loading
+          convert it to a string) fails with HTTP 500 and no error <code>code</code>. Fixture
+          validation is unchanged: <code>validateFixtures()</code> can still reject malformed
+          arguments before replay, and a <code>toolCall</code> block still requires an
+          <code>arguments</code> field.
         </p>
 
         <h2 id="ordered-blocks">Ordered blocks (tool-first &amp; interleaved streaming)</h2>
@@ -927,7 +927,10 @@ builderMock.onLive({ model: "gpt-live-1" }, transcript);</code></pre>
             <strong>JSON auto-stringify:</strong> In fixture files and programmatic API,
             <code>arguments</code> and <code>content</code> fields accept both objects and strings.
             Objects are automatically stringified via <code>JSON.stringify()</code>. Use the object
-            form for readability &mdash; no more escaped JSON strings.
+            form for readability &mdash; no more escaped JSON strings. For tool-call
+            <code>arguments</code>, this includes fixtures passed to <code>addFixture</code>,
+            <code>addFixtures</code> and <code>prependFixture</code>, so every provider serves them
+            as valid tool arguments; the fixture object you pass is not changed.
           </p>
         </div>
 
