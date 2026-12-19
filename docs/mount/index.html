@@ -219,6 +219,70 @@ afterEach(() =&gt; suite.reset());     <span class="cm">// resets LLM fixtures +
 afterAll(() =&gt; suite.stop());       <span class="cm">// stops everything</span></code></pre>
         </div>
 
+        <h2 id="existing-http-server">Serving from an existing HTTP server</h2>
+        <p>
+          Set <code>listen: false</code> to serve aimock from a Node HTTP server you already run,
+          such as a Next.js, Express or plain <code>node:http</code> server. aimock then takes no
+          port. Pass each request to <code>mock.requestHandler(req, res)</code>, with the URL
+          rewritten so that aimock routes from its own root. The promise resolves when aimock has
+          finished the response, streaming included. It never rejects.
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">
+            listen: false <span class="lang-tag">typescript</span>
+          </div>
+          <pre><code><span class="kw">import</span> http <span class="kw">from</span> <span class="str">"node:http"</span>;
+<span class="kw">import</span> { LLMock } <span class="kw">from</span> <span class="str">"@copilotkit/aimock"</span>;
+
+<span class="kw">const</span> mock = <span class="kw">new</span> LLMock({ listen: <span class="kw">false</span>, baseUrl: <span class="str">"http://localhost:3000/aimock"</span> });
+mock.onMessage(<span class="str">"hello"</span>, { content: <span class="str">"Hi there!"</span> });
+<span class="kw">await</span> mock.start(); <span class="cm">// binds no port</span>
+
+<span class="kw">const</span> app = http.createServer(<span class="kw">async</span> (req, res) =&gt; {
+  <span class="kw">if</span> (req.url?.startsWith(<span class="str">"/aimock/"</span>)) {
+    req.url = req.url.slice(<span class="str">"/aimock"</span>.length); <span class="cm">// aimock routes from its own root</span>
+    <span class="kw">await</span> mock.requestHandler(req, res);
+    <span class="kw">return</span>;
+  }
+  res.writeHead(<span class="num">404</span>).end();
+});
+app.listen(<span class="num">3000</span>);
+<span class="cm">// Point the SDK at http://localhost:3000/aimock/v1</span></code></pre>
+        </div>
+
+        <ul>
+          <li>
+            <code>baseUrl</code> (optional, no trailing slash) is reported as
+            <code>mock.url</code> and given to mounted services as their base URL. Without it,
+            <code>mock.url</code> is <code>""</code>. A listening server ignores it.
+          </li>
+          <li>
+            <code>mock.port</code> throws, because no port is bound.
+            <code>mock.requestHandler</code> throws before <code>start()</code>.
+          </li>
+          <li>
+            WebSocket endpoints (Responses WebSocket, Realtime, Gemini Live, GPT-Live and mounted
+            upgrades) are not served.
+          </li>
+          <li>
+            Each instance keeps its own fixtures, journal and control API, so two instances can
+            share one host server under different prefixes. <code>mock.stop()</code> releases the
+            instance's state.
+          </li>
+          <li>
+            <code>createServer(fixtures, { listen: false })</code> gives the same listener as
+            <code>instance.requestHandler</code>. A listening server exposes it too.
+          </li>
+        </ul>
+        <p>
+          The
+          <a href="https://github.com/CopilotKit/aimock#serving-from-an-existing-http-server"
+            >README</a
+          >
+          has a Next.js Pages Router example.
+        </p>
+
         <h2>Built-in Services</h2>
         <p>
           aimock ships with first-party mock services that implement the <code>Mountable</code>

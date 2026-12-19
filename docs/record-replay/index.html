@@ -1494,6 +1494,13 @@ try {
           >, or re-record.
         </p>
         <p>
+          When aimock starts to read a part of a request it ignored before, the hash of a request
+          with that part changes. After 1.59.2, Bedrock Converse JSON tool results (see
+          <a href="/aws-bedrock">AWS Bedrock</a>) and Cohere v2 document tool results (see
+          <a href="/cohere">Cohere</a>) count toward the hash. Re-record
+          <code>matchOn: "request"</code> fixtures of requests that carry them.
+        </p>
+        <p>
           The default stays <code>"lastMessage"</code>, so every fixture you already have replays
           exactly as before; fixtures without <code>requestHash</code> are never checked against it.
           Four of the five major HTTP recorders match the whole request body by default (Polly.JS,

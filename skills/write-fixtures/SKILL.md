@@ -99,7 +99,7 @@ Multi-part content (e.g., `[{type: "text", text: "hello"}]`) is automatically ex
 }
 ```
 
-**Both object and string forms are accepted** for `arguments`. The fixture loader auto-stringifies objects via `JSON.stringify()`. Object form is preferred for readability.
+**Both object and string forms are accepted** for `arguments`. The fixture loader, `on()`, response factories, `addFixture()`, `addFixtures()` and `prependFixture()` auto-stringify objects via `JSON.stringify()`, so every provider serves valid tool arguments. A fixture passed straight to `createServer()` is not converted. Object form is preferred for readability.
 
 **OpenAI Responses API only** — namespaced and custom tool calls (used by Codex for MCP tools, sub-agents and `apply_patch`). Start the server with `responsesTools: "extended"` (`--responses-tools extended`): it makes namespaced, custom and `additional_tools` tools visible to `toolName` and predicates, counts custom tool rounds for `hasToolResult` / `toolCallId` / `turnIndex`, emits a `toolCalls` entry's `namespace`, and records namespaces and custom calls. The default (`"legacy"`) behaves exactly like 1.44.0. `toolNamespace`, `customToolCalls` and `responsesBlocks` also need `"extended"`; the default ignores them.
 
@@ -1023,11 +1023,14 @@ const mock = await LLMock.create({ port: 0 }); // creates + starts in one call
 | `onVideo(pattern, response)`             | Match video generation by prompt                                              |
 | `mount(path, handler)`                   | Mount a Mountable (VectorMock, etc.)                                          |
 | `url` / `baseUrl`                        | Server URL (throws if not started)                                            |
-| `port`                                   | Server port number                                                            |
+| `port`                                   | Server port number (throws with `listen: false`)                              |
+| `requestHandler`                         | `(req, res)` listener to serve aimock from your own HTTP server               |
 
 Between tests that share a loaded fixture set, use `resetMatchCounts()` (not `reset()`, which also clears fixtures). For a `MockSuite`, call `suite.llm.resetMatchCounts()` — the suite itself has no `resetMatchCounts()`.
 
 Sequential responses use `on()` with `sequenceIndex` in the match — there is no dedicated convenience method.
+
+To serve aimock from an HTTP server the app already runs (for example a Next.js API route), create it with `new LLMock({ listen: false, baseUrl })`, `await mock.start()`, then pass each request to `await mock.requestHandler(req, res)` with the URL rewritten to aimock's own root. No port is taken, `port` throws, and WebSocket endpoints are not served. `baseUrl` is reported as `url`.
 
 ## Record-and-Replay (VCR Mode)
 

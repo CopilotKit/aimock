@@ -280,7 +280,11 @@ data: {"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed
           <code>tool</code> with <code>tool_call_id</code>) and tool definitions to the common
           format. Document tool results preserve string <code>document.data</code> as-is and
           serialize structured data as JSON, in order with text parts, for
-          <code>toolResultContains</code> and whole-request matching.
+          <code>toolResultContains</code> and whole-request matching. aimock 1.59.2 and earlier left
+          document parts out, so a
+          <a href="/record-replay#whole-request-matching"><code>matchOn: "request"</code></a>
+          recording of a request with document tool results now gets a different
+          <code>requestHash</code>. Re-record those fixtures.
         </p>
       </main>
       <aside class="page-toc" id="page-toc"></aside>
