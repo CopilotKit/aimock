@@ -5,6 +5,7 @@
 ### Fixed
 
 - Thinking-block prefix check leaves out tools marked `defer_loading: true`, as the Messages API does, so a follow-up turn that loads a deferred tool is no longer refused; a change to any other tool is still refused (#769)
+- Gemini streamed audio replies split companion text and thoughts by `chunkSize` (#768)
 
 ## [1.59.2] - 2026-12-15
 
