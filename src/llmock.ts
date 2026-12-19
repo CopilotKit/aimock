@@ -172,8 +172,14 @@ export class LLMock {
         match: { ...fixture.match },
         response: normalizeLiveFixture(fixture.response, this.options.live),
       };
-    } else if (countIdentity !== undefined && fixture !== countIdentity) {
-      this.fixtureCountOrigins.set(fixture, countIdentity);
+    } else {
+      // Serve object tool-call arguments as JSON strings, as fixture files,
+      // on() and factories do. The caller's object is left unchanged.
+      const response = stringifyToolCallArguments(fixture.response);
+      if (response !== fixture.response) fixture = { ...fixture, response };
+      if (countIdentity !== undefined && fixture !== countIdentity) {
+        this.fixtureCountOrigins.set(fixture, countIdentity);
+      }
     }
     setFixtureMisbehaviorPosition(fixture, position);
     if (misbehaviorEnabled && fixture.misbehavior !== undefined) {
@@ -939,4 +945,27 @@ export function createLLMockWithResolvedAuth(
   resolvedAuth: ResolvedInboundAuth,
 ): LLMock {
   return new LLMock(options, resolvedAuth);
+}
+
+/**
+ * Return `response` with object `toolCalls[].arguments` turned into JSON
+ * strings, or `response` itself when none is an object, so a fixture with
+ * string arguments keeps its identity. Ordered `blocks` need no pass: their
+ * reader already accepts object arguments.
+ */
+function stringifyToolCallArguments<T>(response: T): T {
+  if (typeof response !== "object" || response === null) return response;
+  const toolCalls = (response as { toolCalls?: unknown }).toolCalls;
+  if (!Array.isArray(toolCalls)) return response;
+  const isObjectArgs = (tc: unknown): boolean => {
+    const args = (tc as { arguments?: unknown } | null)?.arguments;
+    return typeof args === "object" && args !== null;
+  };
+  if (!toolCalls.some(isObjectArgs)) return response;
+  return {
+    ...response,
+    toolCalls: toolCalls.map((tc: Record<string, unknown>) =>
+      isObjectArgs(tc) ? { ...tc, arguments: JSON.stringify(tc.arguments) } : tc,
+    ),
+  };
 }
