@@ -72,7 +72,7 @@ import type { WebSocketConnection } from "./ws-framing.js";
 interface GeminiLivePart {
   text?: string;
   thought?: boolean;
-  functionCall?: { name: string; args: Record<string, unknown> };
+  functionCall?: { name: string; args: Record<string, unknown>; id?: string };
   functionResponse?: { name: string; response: unknown; id?: string };
   inlineData?: { mimeType: string; data: string };
 }
@@ -188,12 +188,27 @@ function geminiTurnsToMessages(turns: GeminiLiveTurn[], logger?: Logger): ChatMe
             content: textParts.map((p) => p.text!).join(""),
           });
         }
+        // A functionResponse without an id answers the preceding model turn's
+        // call of the same name, as in geminiToCompletionRequest.
+        const lastAssistant = [...messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.tool_calls);
+        const usedIds = new Set(
+          funcResponses.map((p) => p.functionResponse!.id).filter((id) => id !== undefined),
+        );
         for (const part of funcResponses) {
           const fr = part.functionResponse!;
+          let toolCallId = fr.id;
+          if (toolCallId === undefined) {
+            toolCallId = lastAssistant?.tool_calls?.find(
+              (tc) => tc.function.name === fr.name && !usedIds.has(tc.id),
+            )?.id;
+            if (toolCallId !== undefined) usedIds.add(toolCallId);
+          }
           messages.push({
             role: "tool",
             content: typeof fr.response === "string" ? fr.response : JSON.stringify(fr.response),
-            tool_call_id: fr.id ?? generateToolCallId(),
+            tool_call_id: toolCallId ?? generateToolCallId(),
           });
         }
       } else {
@@ -211,7 +226,7 @@ function geminiTurnsToMessages(turns: GeminiLiveTurn[], logger?: Logger): ChatMe
           role: "assistant",
           content: text || null,
           tool_calls: funcCalls.map((p) => ({
-            id: generateToolCallId(),
+            id: p.functionCall!.id ?? generateToolCallId(),
             type: "function" as const,
             function: {
               name: p.functionCall!.name,
