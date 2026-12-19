@@ -171,6 +171,12 @@
         </ol>
 
         <p>
+          As OpenAI does, every streamed event carries a <code>sequence_number</code>. It counts
+          from 0 for each response, in the order the events are written, over HTTP SSE and the
+          WebSocket transport.
+        </p>
+
+        <p>
           Function call responses follow the same pattern but use
           <code>response.function_call_arguments.delta</code> and
           <code>response.function_call_arguments.done</code> events. Custom tool calls use
@@ -191,6 +197,26 @@
           counted frame, so the first text delta is frame 5, and the last hold point is before
           <code>response.completed</code>. The same applies over WebSocket; see
           <a href="/websocket#stream-hold">WebSocket APIs: Stream hold</a>.
+        </p>
+
+        <h2 id="reasoning-items">Reasoning Items</h2>
+        <p>
+          A fixture's <code>reasoning</code> text is served as a <code>reasoning</code> output item
+          before the message, with the text as one <code>summary_text</code> part in
+          <code>summary</code>. Streamed, the item's <code>response.output_item.added</code> and
+          <code>response.output_item.done</code> enclose
+          <code>response.reasoning_summary_part.added</code>,
+          <code>response.reasoning_summary_text.delta</code> (one per chunk),
+          <code>response.reasoning_summary_text.done</code> and
+          <code>response.reasoning_summary_part.done</code>.
+        </p>
+        <p>
+          When the request sends <code>include: ["reasoning.encrypted_content"]</code> or
+          <code>store: false</code>, the reasoning item also carries a placeholder
+          <code>encrypted_content</code>. With the <code>include</code> opt-in and a
+          reasoning-capable model, a fixture without reasoning text (no <code>reasoning</code>, or
+          <code>reasoning: ""</code>) still gets a reasoning item that carries only the placeholder,
+          as OpenAI sends it: <code>summary</code> is <code>[]</code> and no summary events stream.
         </p>
 
         <h2>Ordered blocks (tool-first)</h2>

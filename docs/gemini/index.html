@@ -351,6 +351,18 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           instead.
         </p>
 
+        <h2 id="audio-replies">Audio Replies</h2>
+        <p>
+          A fixture with an <code>audio</code> response (the Speech response type) answers
+          <code>generateContent</code> with an <code>inlineData</code> audio part. Optional
+          <code>reasoning</code>, <code>content</code> and <code>toolCalls</code> on the same
+          response follow it as a thought part, a text part and function calls, in that order. On
+          <code>streamGenerateContent</code>, the audio is in the first chunk, and the thought and
+          the reply text are each split into chunks of <code>chunkSize</code> characters. The
+          function calls, <code>finishReason</code> and <code>usageMetadata</code> are in the last
+          chunk.
+        </p>
+
         <h2>Request Translation</h2>
         <p>
           Gemini uses a different request format (<code>contents</code> with <code>parts</code>)
@@ -361,6 +373,15 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           <code>generation_config</code>, <code>tools[].function_declarations</code>,
           <code>function_call</code>/<code>function_response</code> parts) are read as their
           camelCase names.
+        </p>
+        <p>
+          A <code>functionCall</code> keeps its non-empty <code>id</code> as the tool call id; one
+          without an id, or with an empty id, gets a generated id. A
+          <code>functionResponse</code> with a non-empty <code>id</code> keeps that id as the tool
+          result's <code>tool_call_id</code>, so parallel calls to the same tool keep their own
+          results for <code>toolCallId</code> matching. A <code>functionResponse</code> without an
+          id takes the id of the first unanswered call of the same name in the preceding model turn,
+          or a generated id when there is no such call.
         </p>
 
         <h2>Gemini Live (WebSocket)</h2>
@@ -375,6 +396,14 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           parts), <code>tool_response</code> (with <code>function_responses</code>), and the setup
           keys listed under Request Translation. This is the spelling Google's Python SDK sends.
           When both spellings are set, camelCase wins.
+        </p>
+        <p>
+          Model turns in <code>clientContent</code> history keep their <code>functionCall.id</code>.
+          A <code>functionResponse</code> with an <code>id</code> keeps it. One without an
+          <code>id</code> takes the id of the first unanswered call of the same name in the
+          preceding model turn, as <code>generateContent</code> does, so a
+          <code>toolCallId</code> fixture can match the turn. When there is no such call, aimock
+          generates an id.
         </p>
         <p>
           Gemini SSE and Gemini Live both support

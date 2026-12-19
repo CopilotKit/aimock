@@ -349,6 +349,8 @@ send({ type: &quot;response.create&quot;, event_id: &quot;continue-1&quot; });</
           event it answers with carries the same <code>stream_id</code>, errors included. The
           ChatGPT-plan Codex backend path, <code>/backend-api/codex/responses</code>, runs one lane
           per connection: it ignores a request&rsquo;s <code>stream_id</code> and never echoes it.
+          Each response's events carry a <code>sequence_number</code> that counts from 0, as on HTTP
+          SSE.
         </p>
         <p>
           A <code>response.create</code> whose <code>input</code> or <code>tools</code> has the

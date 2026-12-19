@@ -387,7 +387,11 @@
         </p>
 
         <p>
-          aimock serializes <code>toolResult</code> JSON blocks as JSON text for fixture matching.
+          aimock serializes <code>toolResult</code> JSON blocks as JSON text for fixture matching,
+          in order with text blocks. aimock 1.59.2 and earlier read a JSON block as empty text, so a
+          <a href="/record-replay#whole-request-matching"><code>matchOn: "request"</code></a>
+          recording of a request with JSON tool results now gets a different
+          <code>requestHash</code>. Re-record those fixtures.
         </p>
 
         <p>
