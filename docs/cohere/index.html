@@ -278,7 +278,9 @@ data: {"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed
           <code>ChatCompletionRequest</code> format for fixture matching. The
           <code>cohereToCompletionRequest()</code> function maps Cohere message roles (including
           <code>tool</code> with <code>tool_call_id</code>) and tool definitions to the common
-          format.
+          format. Document tool results preserve string <code>document.data</code> as-is and
+          serialize structured data as JSON, in order with text parts, for
+          <code>toolResultContains</code> and whole-request matching.
         </p>
       </main>
       <aside class="page-toc" id="page-toc"></aside>
