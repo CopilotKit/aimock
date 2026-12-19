@@ -17,11 +17,13 @@
 - Bedrock Converse now serializes JSON tool results for fixture matching. Affected `matchOn: "request"` recordings receive new request hashes and need to be re-recorded. (#772)
 - Responses API leaves an empty `reasoning: ""` fixture out of synthesized reasoning items: `summary` is `[]` and no summary events stream (#767)
 - `addFixture`, `addFixtures` and `prependFixture` turn object `toolCalls[].arguments` into JSON strings, as fixture files, `on()` and factories do, so every provider serves them as valid tool arguments (#766)
+- OpenAI Realtime `session.created` and `session.updated` add the GA session fields `output_modalities`, `max_output_tokens`, `tracing`, `truncation`, `prompt` and `include`, and `session.updated` now carries the session `id`; `response.function_call_arguments.done` now carries the function `name`. Existing fields are unchanged (#763)
 
 ### Tests
 
 - Drift registry includes the Gemini `gemini-helium` and `gemini-4-helium` text families and excludes `gpt-live-1.2`, a voice model, from the `/models` family canary; test-only (#773)
 - OpenAI drift probes move from `gpt-4o-mini` and `gpt-4.1-mini` (shut down 2027-01-14) to `gpt-5.4-mini`, and the Realtime probe from `gpt-realtime-mini` (shut down 2027-01-20) to `gpt-realtime-2.1-mini`; test-only
+- Realtime GA tool-call drift probe drives aimock with a text-plus-tool-call fixture, the turn the live API sends for the probe prompt; test-only (#763)
 
 ## [1.59.2] - 2026-12-15
 
