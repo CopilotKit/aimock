@@ -297,6 +297,47 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 
 **Auth error bodies:** by default every HTTP route returns the 1.45 body `{"error":{"message":"Invalid API key","type":"authentication_error","code":"invalid_api_key"}}`. Set `policy.authErrors` to `"native"` (or `--policy authErrors=native`, or the request header `X-AIMock-Policy: authErrors=native`) to get provider-native errors on Anthropic Messages/count_tokens and Gemini/Vertex Google HTTP paths. The setting changes only the body, never whether a request is accepted. Anthropic, Vertex, and `/v1beta/openai/` return `401`. Other Gemini Developer API paths (`/v1beta/`) follow Google: they read only `x-goog-api-key` as an API key and `Authorization: Bearer` as an OAuth token. A rejected request there gets `403 PERMISSION_DENIED` when it has neither (other key headers, `Authorization: Key`, and a Bearer header with no token count as no key), `401 UNAUTHENTICATED` (`CREDENTIALS_MISSING`) for a wrong Bearer token, `400 INVALID_ARGUMENT` (`API_KEY_INVALID`) for a wrong or malformed `x-goog-api-key`, and `400 INVALID_ARGUMENT` with an aimock-written message (not a live Google string) and no `API_KEY_INVALID` reason for credentials that resolve to two different keys. With one valid Google credential, a wrong `x-api-key`, `api-key`, or `xi-api-key` gets `400 API_KEY_INVALID`; otherwise a wrong `Authorization` header that is not a Bearer token gets `401 UNAUTHENTICATED`; otherwise a different valid key in another header gets the two-keys `400`. Shared `/v1/models`, other HTTP paths, and WebSocket rejections always keep the legacy body. See the [Anthropic](docs/claude-messages/index.html#authentication-errors) and [Gemini](docs/gemini/index.html#authentication-errors) examples.
 
+### Named keys and per-key upstream policy
+
+For record or `--proxy-only` deployments, `auth.keys` gives each caller a named key with its own upstream policy. Everything here is opt-in; `apiKeys` works as before.
+
+```json
+{
+  "auth": {
+    "apiKeys": [],
+    "keys": [
+      {
+        "id": "ci",
+        "secretEnv": "AIMOCK_KEY_CI",
+        "providers": ["openai"],
+        "models": ["gpt-4o*"],
+        "rpm": 60,
+        "concurrency": 4
+      },
+      { "id": "partner", "secretEnv": "AIMOCK_KEY_PARTNER", "upstream": false }
+    ]
+  }
+}
+```
+
+The CLI reads the same array from `AIMOCK_KEYS_JSON` (environment only; it replaces `auth.keys`). With named keys, `apiKeys` may be `[]` or omitted. Each key has:
+
+- `id`: 1-64 letters, digits, `.`, `_` or `-`, unique. `anonymous` is reserved for `apiKeys` entries.
+- Exactly one of `secret` or `secretEnv` (the name of an environment variable that holds the secret).
+- `upstream: false`: fixtures only. A fixture miss gets the answer aimock gives with no upstream configured (the route's usual no-fixture `404`; Live fails the session with `503`), never a proxied call.
+- `providers`: aimock provider names (`openai`, `anthropic`, `gemini`, …) this key may reach upstream. `models`: exact model names, or a prefix ending in one `*`. A request whose model aimock cannot read is denied when `models` is set.
+- `rpm` (fixed one-minute windows) and `concurrency`: positive integers, counted per key.
+
+The policy applies only to requests that would go upstream; fixture replays are never limited or denied. `models`, `rpm` and `concurrency` apply on the proxied provider routes and Live; fal queue walks, video and catalog egress check only `upstream` and `providers`. A denial answers in the route's native error shape: `403` for `upstream_disabled` or `provider_not_allowed`, `404` for `model_not_allowed`, and `429` with `Retry-After` for `rpm_limit` or `concurrency_limit`. Unknown fields, unknown providers, empty lists and bad numbers fail startup; the error never prints a secret.
+
+**Access log.** `--access-log` (`llmock`), `accessLog: true` (server option or `aimock.json` field) or `AIMOCK_ACCESS_LOG=1|true` prints one JSON line, prefixed `[aimock] access`, for each request that goes upstream or is denied. A line carries `ts`, `event`, `ip`, `keyId`, `keyFingerprint`, `method`, `route`, `provider`, `model`, `status`, `latencyMs`, `upstream`, and `reason` on a denial. Fixture hits write no line. Rejected inbound credentials get `auth_failure` lines, sampled to at most one per client IP per minute with a `suppressed` count. The log is on by default when named keys are set; an explicit `false` (`AIMOCK_ACCESS_LOG=0|false`) turns it off.
+
+**Client IP behind a proxy.** `--trust-proxy <n>` (`llmock`), `trustProxy` (server option or `aimock.json` field) or `AIMOCK_TRUST_PROXY` trusts `n` reverse-proxy hops of `X-Forwarded-For` for the logged client IP, as Express's numeric `trust proxy` does. The default `0` logs the socket peer. The value is used for logging only.
+
+**Use high-entropy secrets.** `keyFingerprint` is the first 12 hex characters of an unsalted SHA-256 of the secret, so a weak secret can be guessed from it offline. Matched-secret masking (below) is substring-based, so a short or common secret is masked wherever that text appears.
+
+**Credential query parameters.** Logs, upstream error messages and the journal mask the values of `key`, `api_key`, `apikey`, `api-key`, `subscription-key`, `x-goog-api-key`, `token`, `access_token`, `auth`, `signature`, `client_secret` and `password` (any case, also in the fragment), and URL userinfo in upstream URLs. Every inbound secret a request matched is also masked wherever it appears, raw or encoded. With inbound auth on, a proxied request drops the `key` query parameter and every query part that contains the matched secret before it goes upstream; other parameters are forwarded unchanged. With auth off nothing is dropped.
+
 ### Local-only control API
 
 By default the `/__aimock/*` control API and the legacy `/v1/_requests` journal route (including prefixed aliases such as `/openai/v1/_requests`) accept only local callers. This covers WebSocket upgrades on those control paths:
@@ -319,7 +360,7 @@ If you reach the control API through any other DNS name, add that name to `AIMOC
 
 To let any web origin use the control API, as before, pass `--allow-cross-origin` (`llmock` or `aimock`), set `allowCrossOrigin: true` (server option or top-level `aimock.json` field; any value other than `true` or `false` fails startup), or set `AIMOCK_ALLOW_CROSS_ORIGIN=1` (or `true`). The env var is read only when `allowCrossOrigin` is not set, so an explicit `false` wins over it. On `aimock` the flag wins over the config; no flag turns the opt-out off. With the opt-out on, the `Host` check is skipped too.
 
-The request journal stores `[REDACTED]` for API-key headers, `Cookie`, `Set-Cookie` and `Proxy-Authorization`, and for the values of `key`, `api_key`, `apikey`, `token`, `access_token`, `auth` and `signature` query parameters in the journaled path. Fixture matching still sees the real values.
+The request journal stores `[REDACTED]` for API-key headers, `Cookie`, `Set-Cookie` and `Proxy-Authorization`, and for the values of the credential query parameters listed under [Named keys](#named-keys-and-per-key-upstream-policy) in the journaled path. Fixture matching still sees the real values.
 
 ### aimock-owned upstream keys — `AIMOCK_PROVIDER_*_KEY`
 

@@ -240,6 +240,139 @@
           </tbody>
         </table>
 
+        <h2 id="named-keys">Named Keys and Upstream Policy</h2>
+        <p>
+          A shared record or proxy-only deployment spends real provider keys. Named inbound keys
+          give each caller its own identity and upstream policy. Everything here is opt-in;
+          <code>auth.apiKeys</code> works as before.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">aimock.json <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="prop">"auth"</span>: {
+    <span class="prop">"apiKeys"</span>: [],
+    <span class="prop">"keys"</span>: [
+      { <span class="prop">"id"</span>: <span class="str">"ci"</span>, <span class="prop">"secretEnv"</span>: <span class="str">"AIMOCK_KEY_CI"</span>, <span class="prop">"providers"</span>: [<span class="str">"openai"</span>],
+        <span class="prop">"models"</span>: [<span class="str">"gpt-4o*"</span>], <span class="prop">"rpm"</span>: <span class="num">60</span>, <span class="prop">"concurrency"</span>: <span class="num">4</span> },
+      { <span class="prop">"id"</span>: <span class="str">"partner"</span>, <span class="prop">"secretEnv"</span>: <span class="str">"AIMOCK_KEY_PARTNER"</span>, <span class="prop">"upstream"</span>: <span class="kw">false</span> }
+    ]
+  },
+  <span class="prop">"accessLog"</span>: <span class="kw">true</span>,
+  <span class="prop">"trustProxy"</span>: <span class="num">1</span>
+}</code></pre>
+        </div>
+        <p>
+          The <code>llmock</code> CLI reads the same array from
+          <code>AIMOCK_KEYS_JSON</code> (environment only; it replaces <code>auth.keys</code>). With
+          named keys, <code>apiKeys</code> may be <code>[]</code> or omitted.
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>id</code></td>
+              <td>
+                1-64 letters, digits, <code>.</code>, <code>_</code> or <code>-</code>, unique.
+                <code>anonymous</code> is reserved for <code>apiKeys</code> entries.
+              </td>
+            </tr>
+            <tr>
+              <td><code>secret</code> / <code>secretEnv</code></td>
+              <td>
+                Exactly one: the secret, or the name of an environment variable that holds it.
+              </td>
+            </tr>
+            <tr>
+              <td><code>upstream</code></td>
+              <td>
+                <code>false</code> makes the key fixtures-only. A fixture miss gets the answer
+                aimock gives with no upstream configured (the route&rsquo;s usual no-fixture
+                <code>404</code>; Live fails the session with <code>503</code>). Default
+                <code>true</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>providers</code></td>
+              <td>
+                aimock provider names (<code>openai</code>, <code>anthropic</code>,
+                <code>gemini</code>, &hellip;) the key may reach upstream. Omit to allow all.
+              </td>
+            </tr>
+            <tr>
+              <td><code>models</code></td>
+              <td>
+                Exact model names, or a prefix ending in one <code>*</code>. Omit to allow all. A
+                request whose model aimock cannot read is denied when this is set.
+              </td>
+            </tr>
+            <tr>
+              <td><code>rpm</code>, <code>concurrency</code></td>
+              <td>
+                Upstream requests per minute (fixed one-minute windows) and in flight at once, per
+                key. Positive integers.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The policy applies only to requests that would go upstream; fixture replays are never
+          limited or denied. <code>models</code>, <code>rpm</code> and
+          <code>concurrency</code> apply on the proxied provider routes and Live; fal queue walks,
+          video and catalog egress check only <code>upstream</code> and <code>providers</code>. A
+          denial answers in the route&rsquo;s native error shape: <code>403</code> for
+          <code>upstream_disabled</code> or <code>provider_not_allowed</code>, <code>404</code> for
+          <code>model_not_allowed</code>, and <code>429</code> with <code>Retry-After</code> for
+          <code>rpm_limit</code> or <code>concurrency_limit</code>. Unknown fields, unknown
+          providers, empty lists and bad numbers fail startup; the error never prints a secret.
+        </p>
+
+        <h3 id="access-log">Access Log</h3>
+        <p>
+          <code>--access-log</code> (<code>llmock</code>), <code>accessLog: true</code> (server
+          option or <code>aimock.json</code> field) or <code>AIMOCK_ACCESS_LOG=1</code> prints one
+          JSON line, prefixed <code>[aimock] access</code>, for each request that goes upstream or
+          is denied. A line carries <code>ts</code>, <code>event</code>, <code>ip</code>,
+          <code>keyId</code>, <code>keyFingerprint</code>, <code>method</code>, <code>route</code>,
+          <code>provider</code>, <code>model</code>, <code>status</code>, <code>latencyMs</code>,
+          <code>upstream</code>, and <code>reason</code> on a denial. Fixture hits write no line.
+          Rejected inbound credentials get <code>auth_failure</code> lines, sampled to at most one
+          per client IP per minute with a <code>suppressed</code> count. The log is on by default
+          when named keys are set; <code>accessLog: false</code> or
+          <code>AIMOCK_ACCESS_LOG=0</code> turns it off.
+        </p>
+        <p>
+          <code>--trust-proxy &lt;n&gt;</code> (<code>llmock</code>), <code>trustProxy</code> or
+          <code>AIMOCK_TRUST_PROXY</code> trusts <code>n</code> reverse-proxy hops of
+          <code>X-Forwarded-For</code> for the logged client IP, as Express&rsquo;s numeric
+          <code>trust proxy</code> does. The default <code>0</code> logs the socket peer. The value
+          is used for logging only.
+        </p>
+
+        <h3 id="credential-query">Credential Query Parameters</h3>
+        <p>
+          Logs, upstream error messages and the journal mask the values of <code>key</code>,
+          <code>api_key</code>, <code>apikey</code>, <code>api-key</code>,
+          <code>subscription-key</code>, <code>x-goog-api-key</code>, <code>token</code>,
+          <code>access_token</code>, <code>auth</code>, <code>signature</code>,
+          <code>client_secret</code> and <code>password</code> (any case, also in the fragment), and
+          URL userinfo in upstream URLs. Every inbound secret a request matched is also masked
+          wherever it appears, raw or encoded. With inbound auth on, a proxied request drops the
+          <code>key</code> query parameter and every query part that contains the matched secret
+          before it goes upstream; other parameters are forwarded unchanged. With auth off nothing
+          is dropped.
+        </p>
+        <p>
+          <strong>Use high-entropy secrets.</strong> <code>keyFingerprint</code> is the first 12 hex
+          characters of an unsalted SHA-256 of the secret, so a weak secret can be guessed from it
+          offline. Matched-secret masking is substring-based, so a short or common secret is masked
+          wherever that text appears.
+        </p>
+
         <h2>Quick Start</h2>
 
         <div class="cli-docker-tabs">
