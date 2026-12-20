@@ -32,7 +32,9 @@
       "@copilotkit/core": "1.57.2",
       "proxy-addr": "^2.0.8",
       "cross-spawn": "^7.1.0",
-      "@a2ui/web_core": "^0.10.2"
+      "@a2ui/web_core": "^0.10.2",
+      "postcss@8": "^8.5.23",
+      "prismjs@1": "^1.30.0"
     }
   }
 }
