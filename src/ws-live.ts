@@ -265,7 +265,6 @@ export function handleLiveSession(
       upstreamIdle?.();
       recordJournal(undefined, endReason ?? CLIENT_ABORTED);
       recorder?.abort();
-      upstream?.destroy();
       pending.length = 0;
       pendingBytes = 0;
       replay?.close();
@@ -281,20 +280,27 @@ export function handleLiveSession(
       ws.removeListener("close", cleanup);
       ws.removeListener("error", cleanup);
     } finally {
-      // The client socket and the upstream are both closed: release gate
-      // slots, also when a teardown step above threw (cleanup runs once, so
-      // a slot held here would be held until restart). The access line agrees
-      // with the journal: a failed session carries its failure's status, not
-      // 101 (success); a session cut short is 101 and aborted, as its journal
-      // entry is interrupted. `upstream` is true only once a connection was
-      // tried.
-      endUpstreamSession(
-        options.securityRequest,
-        failure ? liveFailureStatus(failure) : undefined,
-        upstreamAttempted,
-        cutShort,
-      );
-      options.onDispose();
+      try {
+        // Close the upstream here, also when a teardown step above threw: its
+        // gate slot is released below, and a slot released with the upstream
+        // still open undercounts the key's live upstream sessions.
+        upstream?.destroy();
+      } finally {
+        // The client socket and the upstream are both closed: release gate
+        // slots, also when a teardown step above threw (cleanup runs once, so
+        // a slot held here would be held until restart). The access line agrees
+        // with the journal: a failed session carries its failure's status, not
+        // 101 (success); a session cut short is 101 and aborted, as its journal
+        // entry is interrupted. `upstream` is true only once a connection was
+        // tried.
+        endUpstreamSession(
+          options.securityRequest,
+          failure ? liveFailureStatus(failure) : undefined,
+          upstreamAttempted,
+          cutShort,
+        );
+        options.onDispose();
+      }
     }
   }
   function dispose() {

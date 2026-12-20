@@ -703,15 +703,60 @@ describe("Live upstream gate: access log", () => {
     expect(accessLines(logs)).toHaveLength(1);
   });
 
-  it("a throw during session cleanup still releases the slot and writes the line (H7)", async () => {
+  it("a throw during session cleanup still closes the upstream, releases the slot once and writes the line (H7)", async () => {
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-    const mock = await startMock(await liveUpstream(), {
+    const acquire = vi.spyOn(ConcurrencyLimiter.prototype, "acquire");
+    // A provider that completes the WebSocket upgrade and acknowledges the
+    // session, then stays open: only aimock closing it ends its socket.
+    const startedEvent = readLiveCase("client").transcript.entries.find(
+      (entry) => entry.direction === "server",
+    )?.event;
+    if (!startedEvent) throw new Error("Missing server event");
+    const payload = Buffer.from(JSON.stringify(startedEvent));
+    const header =
+      payload.length < 126
+        ? Buffer.from([0x81, payload.length])
+        : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 0xff]);
+    const sockets: import("node:stream").Duplex[] = [];
+    const ended: boolean[] = [];
+    const peer = createServer();
+    peer.on("upgrade", (req, socket) => {
+      const index = sockets.push(socket) - 1;
+      ended[index] = false;
+      // The peer's server socket is half-open: aimock's side ending it is the signal.
+      socket.once("end", () => (ended[index] = true));
+      const accept = createHash("sha1")
+        .update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest("base64");
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
+      // Acknowledge the session once aimock forwards its start.
+      socket.once("data", () => socket.write(Buffer.concat([header, payload])));
+    });
+    peer.listen(0, "127.0.0.1");
+    await once(peer, "listening");
+    cleanup.push(
+      () =>
+        new Promise<void>((resolve) => {
+          for (const socket of sockets) socket.destroy();
+          peer.close(() => resolve());
+        }),
+    );
+    const address = peer.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    const mock = await startMock(`http://127.0.0.1:${address.port}`, {
       apiKeys: [],
       keys: [{ id: "solo", secret: "solo-secret", concurrency: 1 }],
     });
     const ws = await openSession(mock, "solo-secret");
     const [started] = await ws.waitForMessages(1, 5000);
     expect(JSON.parse(started)).toMatchObject({ type: "session.started" });
+    expect(sockets).toHaveLength(1);
+    // The admitted session holds the key's one slot.
+    expect(acquire.mock.contexts).toHaveLength(1);
+    const limiter = acquire.mock.contexts[0] as ConcurrencyLimiter;
+    expect(limiter.size()).toBe(1);
     // The session's cleanup step that journals the capture throws once.
     const add = vi.spyOn(Journal.prototype, "add").mockImplementationOnce(() => {
       throw new Error("journal write failed");
@@ -729,10 +774,24 @@ describe("Live upstream gate: access log", () => {
     expect(accessLines(logs)).toEqual([
       expect.objectContaining({ event: "request", keyId: "solo", status: 101, aborted: true }),
     ]);
+    // The teardown error is not swallowed: it reaches the process once.
+    await vi.waitFor(() => expect(thrown).toHaveLength(1));
+    expect(thrown[0]).toBeInstanceOf(Error);
+    expect((thrown[0] as Error).message).toBe("journal write failed");
+    // The slot was released, and the upstream it counted is closed too: a
+    // released slot with a live upstream undercounts the key's sessions.
+    expect(limiter.size()).toBe(0);
+    await vi.waitFor(() => expect(ended[0]).toBe(true), { timeout: 2000 });
     // The key's one slot was released: the next session is admitted.
     const next = await openSession(mock, "solo-secret");
     const [again] = await next.waitForMessages(1, 5000);
     expect(JSON.parse(again)).toMatchObject({ type: "session.started" });
+    // Released once: the next session's slot is counted, not cancelled out.
+    expect(acquire.mock.contexts).toHaveLength(2);
+    expect(limiter.size()).toBe(1);
+    expect(sockets).toHaveLength(2);
+    expect(ended[1]).toBe(false);
+    expect(accessLines(logs)).toHaveLength(1);
   });
 
   it("a session that times out is logged with the timeout's status, 504 (M20)", async () => {
