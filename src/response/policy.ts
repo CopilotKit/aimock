@@ -1,5 +1,6 @@
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { AimockPolicy, HandlerDefaults } from "../types.js";
+import { hasNoUpstreamPolicy, noteFixtureMiss } from "../upstream-gate.js";
 
 /** Entry points choose whether a failed parse warns or becomes a CLI usage error. */
 export function parsePolicyEntry(
@@ -128,10 +129,17 @@ export function resolveRequestDecisions(
   rawHeaders?: IncomingHttpHeaders,
 ) {
   const strict = resolveStrictMode(serverDefault, rawHeaders);
+  // A fixtures-only inbound key (`upstream: false`) is not strict: its miss
+  // takes the "no upstream" path, the answer a server with no upstream
+  // configured gives any key. Sites that read `upstream` skip the proxy
+  // through upstreamForMiss, which logs the miss; proxyAndRecord and the fal walks refuse it there as not configured, and
+  // every other egress is refused by the backstop. The key comes from the
+  // server's own auth, never from a caller header.
+  const noUpstream = hasNoUpstreamPolicy(rawHeaders);
   return Object.freeze({
     strict,
     fixtureMiss: strict,
-    upstream: !strict,
+    upstream: !strict && !noUpstream,
     reasoningSuppression: strict,
     thinkingRejection: strict,
     // Sampling parameters a model refuses together (sampling-params.ts).
@@ -139,4 +147,22 @@ export function resolveRequestDecisions(
     mcpRecordingStrict: strict,
     strictOverride: strict !== (serverDefault ?? false) ? strict : undefined,
   });
+}
+
+/**
+ * The proxy decision at a site that reads `upstream` (a fixture miss, a
+ * catalog list, a record job's poll): true when the request may go upstream.
+ * When a fixtures-only key is all that keeps it from an upstream this site has
+ * (`upstreamConfigured`), the refusal is logged here as an `upstream_disabled`
+ * denial, as proxyAndRecord logs it on the routes that reach it. Strict mode
+ * refuses on its own, so a strict refusal is not a denial.
+ */
+export function upstreamForMiss(
+  req: IncomingMessage,
+  decisions: { readonly strict: boolean; readonly upstream: boolean },
+  upstreamConfigured: unknown,
+): boolean {
+  if (decisions.upstream) return true;
+  if (!decisions.strict && upstreamConfigured) noteFixtureMiss(req);
+  return false;
 }

@@ -128,6 +128,7 @@ import {
   describeMatch,
   attachSentRequest,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { collect, idsFor } from "./response/catalog/collect.js";
 import { anthropicPage } from "./response/catalog/anthropic-page.js";
@@ -395,6 +396,7 @@ import { createMetricsRegistry, normalizePathLabel, DESTROYED_STATUS_LABEL } fro
 import { assertRecordMatchOn, proxyAndRecord } from "./recorder.js";
 import {
   resolveInboundAuth,
+  inboundSecrets,
   markAuthenticatedRequest,
   googleApiKeyRejectionReason,
   validateRequestApiKey,
@@ -402,6 +404,8 @@ import {
   writeApiKeyUpgradeRejection,
   type ResolvedInboundAuth,
 } from "./api-key-auth.js";
+import { attachSecurityContext, createUpstreamGate } from "./upstream-gate.js";
+import { resolveClientIp } from "./client-ip.js";
 import type { McpFakeSource } from "./types.js";
 import {
   ensureFakeMount,
@@ -1745,7 +1749,7 @@ async function handleCompletions(
     // own — and it logs either way, because a read failure answered in
     // silence is a request that vanishes from the logs.
     const clientFault = err instanceof RequestBodyTooLargeError;
-    const route = `${req.method ?? "POST"} ${req.url ?? COMPLETIONS_PATH}`;
+    const route = `${req.method ?? "POST"} ${redactCredentialQuery(req.url ?? COMPLETIONS_PATH)}`;
     const clientAbort = clientAbortedMidBody(req, res, err);
     const bodyLimitDisconnect = clientFault && (req.destroyed || res.destroyed);
     if (clientAbort || bodyLimitDisconnect) {
@@ -2214,7 +2218,7 @@ async function handleCompletions(
     // so the injection is not burned by a client that walked away.
     releaseOneShotError(fixtures, fixture);
     defaults.logger.debug(
-      `[chaos] ${method} ${path}: ${describeUnwritableReason(goneAfterLatency)} after the ` +
+      `[chaos] ${method} ${redactCredentialQuery(path)}: ${describeUnwritableReason(goneAfterLatency)} after the ` +
         `latency delay — not served, not journalled`,
     );
     return;
@@ -3206,6 +3210,23 @@ async function startServer(
 
   const host = options?.host ?? "127.0.0.1";
   const localAccess: LocalAccessPolicy = resolveLocalAccessPolicy(host, options);
+  // The upstream gate exists only when named keys or the access log ask for
+  // it. Without it no request gets a security context.
+  const upstreamGate = createUpstreamGate(resolvedAuth.policy, options);
+  // Only an omitted value defaults to 0: a JavaScript caller's `null` (or any
+  // other non-integer, or one past Number.MAX_SAFE_INTEGER) fails startup, as
+  // the config file and AIMOCK_TRUST_PROXY do.
+  const trustProxyValue: unknown = options?.trustProxy === undefined ? 0 : options.trustProxy;
+  if (
+    typeof trustProxyValue !== "number" ||
+    !Number.isSafeInteger(trustProxyValue) ||
+    trustProxyValue < 0
+  ) {
+    throw new TypeError("trustProxy must be a non-negative integer");
+  }
+  const trustProxyHops: number = trustProxyValue;
+  const clientIpOf = (req: http.IncomingMessage): string =>
+    resolveClientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustProxyHops);
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;
   const serverOptions = options ?? {};
@@ -3307,6 +3328,11 @@ async function startServer(
     misbehavior: misbehaviorEnabled ? misbehavior : undefined,
     get misbehaviorCounters(): Journal {
       return journal;
+    },
+    // Set only with an upstream gate: a gate denial inside proxyAndRecord is
+    // journaled there. Without a gate nothing reads it.
+    get journal(): Journal | undefined {
+      return upstreamGate ? journal : undefined;
     },
     // Handlers get a SCOPE, not a flat config: chaos.ts picks the override for
     // the request's X-Test-Id and falls back to the baseline.
@@ -3943,7 +3969,7 @@ async function startServer(
     try {
       parsedUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     } catch (err: unknown) {
-      const route = `${req.method ?? "?"} ${req.url ?? "?"}`;
+      const route = `${req.method ?? "?"} ${redactCredentialQuery(req.url ?? "?")}`;
       const msg = err instanceof Error ? err.message : "Internal error";
       logger.error(`${route}: ${msg}`);
       if (err instanceof Error && err.stack) logger.debug(err.stack);
@@ -4062,9 +4088,20 @@ async function startServer(
           authErrors,
           reason,
         );
+        upstreamGate?.logAuthFailure(clientIpOf(req), req.url ?? pathname, res.statusCode, reason);
         return;
       }
-      markAuthenticatedRequest(req, resolvedAuth.policy);
+      markAuthenticatedRequest(req, resolvedAuth.policy, authResult.index);
+      if (upstreamGate) {
+        attachSecurityContext(
+          upstreamGate,
+          resolvedAuth.policy,
+          authResult.index,
+          req,
+          res,
+          clientIpOf(req),
+        );
+      }
     }
 
     // Control API — must be checked before mounts and path rewrites
@@ -6164,9 +6201,23 @@ async function startServer(
       return;
     }
 
-    if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
+    const upgradeAuth = validateRequestApiKey(req, resolvedAuth.policy);
+    if (!upgradeAuth.ok) {
+      // Read the IP first: the rejection destroys the socket, and a destroyed
+      // socket has no remote address.
+      upstreamGate?.logAuthFailure(clientIpOf(req), req.url ?? pathname, 401, upgradeAuth.reason);
       writeApiKeyUpgradeRejection(socket);
       return;
+    }
+    if (upstreamGate) {
+      attachSecurityContext(
+        upstreamGate,
+        resolvedAuth.policy,
+        upgradeAuth.index,
+        req,
+        undefined,
+        clientIpOf(req),
+      );
     }
 
     // Dispatch to mounted services before any path rewrites
@@ -6279,7 +6330,8 @@ async function startServer(
       const dispose = handleLiveSession(ws, fixtures, journal, {
         defaults,
         limits: liveLimits,
-        localApiKeys: resolvedAuth.publicConfig?.apiKeys,
+        localApiKeys: inboundSecrets(resolvedAuth.publicConfig),
+        securityRequest: req,
         testId: wsTestId,
         headers: req.headers,
         onDispose: () => {
@@ -6330,6 +6382,8 @@ async function startServer(
   // Close active WS connections when server shuts down
   const originalClose = server.close.bind(server);
   server.close = function (this: http.Server, callback?: (err?: Error) => void) {
+    // Sampled auth-failure counts still pending are written before shutdown.
+    upstreamGate?.flushAuthFailures();
     closeLiveSessions();
     streamHolds.close();
     for (const ws of activeConnections) {

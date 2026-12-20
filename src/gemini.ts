@@ -5,7 +5,11 @@
  * used by the fixture router, and converts fixture responses back into the
  * Gemini GenerateContent streaming (or non-streaming) format.
  */
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -50,6 +54,7 @@ import {
   surrogateSafeChunks,
   attachSentRequest,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { geminiResponseFormat, responseFormatField } from "./response-format.js";
 import { requestPromptText } from "./response/usage/estimate.js";
 import { matchFixtureDiagnostic, recordMatchOptions } from "./router.js";
@@ -1542,7 +1547,10 @@ export async function handleGemini(
       return;
     }
 
-    if (decisions.upstream && defaults.record) {
+    if (
+      upstreamForMiss(req, decisions, defaults.record?.providers?.[providerKey]) &&
+      defaults.record
+    ) {
       const { outcome, clientHungUp } = await withHangUpDetection(req, res, () =>
         proxyAndRecord(req, res, completionReq, providerKey, path, fixtures, defaults, raw),
       );
@@ -1608,7 +1616,9 @@ export async function handleGemini(
     });
     recordMisbehaviorOutcome({ entry, summary: misbehavior.summary, defaults, testId });
     if (misbehavior.summary?.evaluations.length === 0) {
-      logger.error(`${req.method ?? "POST"} ${path}: ${misbehavior.message}`);
+      logger.error(
+        `${req.method ?? "POST"} ${redactCredentialQuery(path)}: ${misbehavior.message}`,
+      );
     }
     writeErrorResponse(
       res,
