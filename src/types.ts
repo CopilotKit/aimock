@@ -2060,8 +2060,31 @@ export interface AimockPolicy {
 
 export interface MockServerOptions {
   live?: LiveOptions;
-  /** Optional inbound test-client access keys. Omit to preserve permissive behavior. */
+  /**
+   * Optional inbound test-client access keys. Omit to preserve permissive
+   * behavior. For named keys only, set `apiKeys: []` next to `keys`.
+   */
   auth?: ApiKeyAuthConfig;
+  /**
+   * Reverse proxies in front of aimock whose X-Forwarded-For entries are
+   * trusted when resolving the client IP for the access log. A non-negative
+   * safe integer (at most Number.MAX_SAFE_INTEGER); anything else, including
+   * `null`, fails startup. Default 0: the socket peer. The
+   * server does not read the environment: the CLI and config file read
+   * `AIMOCK_TRUST_PROXY` (see `AimockConfig.trustProxy`).
+   */
+  trustProxy?: number;
+  /**
+   * Print one access-log line per request that goes upstream or is denied,
+   * and one sampled `auth_failure` line for a rejected inbound credential
+   * (normally at most one per client IP per minute, with a count of the lines
+   * it suppressed; a pending count is also written when the IP is forgotten
+   * or the server closes). Default: on when `auth.keys` names a key, else
+   * off. An explicit `false` turns it off even with named keys. The
+   * server does not read the environment: the CLI and config file read
+   * `AIMOCK_ACCESS_LOG` (see `AimockConfig.accessLog`).
+   */
+  accessLog?: boolean;
   port?: number;
   host?: string;
   /**
@@ -2279,7 +2302,72 @@ export interface MockServerOptions {
 }
 
 export interface ApiKeyAuthConfig {
+  /**
+   * Unrestricted inbound keys with no name (logged with key id `anonymous`).
+   * Must not be empty, unless `keys` names at least one key: then `[]` is
+   * allowed. A config file or env may omit it next to `keys`; it reads as `[]`.
+   */
   apiKeys: readonly string[];
+  /** Named inbound keys, each with its own upstream policy and limits. Must not be empty when set. */
+  keys?: readonly NamedApiKeyConfig[];
+}
+
+/**
+ * One named inbound key. Its policy applies only to requests that would go to
+ * a real upstream provider; fixture replays are never limited or denied.
+ * An invalid entry fails startup, and the error never prints a secret.
+ */
+export interface NamedApiKeyConfig {
+  /**
+   * Stable name for the access log: 1-64 letters, digits, `.`, `_` or `-`,
+   * unique among the keys. `anonymous` is reserved for `apiKeys` entries.
+   */
+  id: string;
+  /**
+   * The key value. Give exactly one of this or `secretEnv`. Use a high-entropy
+   * secret: the access log prints an unsalted fingerprint of it, and the
+   * fingerprint of a weak secret can be guessed offline.
+   */
+  secret?: string;
+  /** Name of an environment variable that holds the key value. */
+  secretEnv?: string;
+  /**
+   * `false`: fixtures only. A fixture miss gets the answer aimock gives when no
+   * upstream is configured, not the strict mode answer: other routes give
+   * their usual no-fixture 404, and Live fails the session as a fixture
+   * mismatch (503). When the miss would have gone upstream (a record upstream
+   * is configured for its provider), it is logged as an `upstream_disabled`
+   * denial; only then is the access line written. Default: true.
+   */
+  upstream?: boolean;
+  /**
+   * Upstream providers this key may use, as aimock provider keys
+   * ({@link RecordProviderKey}, for example `openai`, `anthropic`, `gemini`).
+   * Names are lower case (surrounding whitespace is trimmed): an unknown name
+   * fails startup. Omit to allow every provider; an empty list fails startup.
+   */
+  providers?: readonly RecordProviderKey[];
+  /**
+   * Upstream models this key may use: exact names, or a prefix ending in one
+   * `*` (no other `*`); surrounding whitespace is trimmed. Omit to allow
+   * every model; an empty list or an empty entry fails startup.
+   *
+   * Applied where aimock proxies a request itself (chat, messages, responses
+   * and the other proxyAndRecord routes) and on Live. fal queue walks, video
+   * and catalog egress check only `upstream` and `providers`.
+   */
+  models?: readonly string[];
+  /**
+   * Upstream requests per minute for this key, counted once per inbound
+   * request in fixed wall-clock minute windows. Applied where `models` is;
+   * fal queue walks, video and catalog egress are not counted.
+   */
+  rpm?: number;
+  /**
+   * Upstream requests in flight at once for this key. Applied where `models`
+   * is; fal queue walks, video and catalog egress are not counted.
+   */
+  concurrency?: number;
 }
 
 /**
@@ -2320,6 +2408,8 @@ export interface HandlerDefaults {
   /** Present only when misbehavior is enabled; without it no fault is planned. */
   misbehavior?: MisbehaviorScope;
   misbehaviorCounters?: MisbehaviorCounters;
+  /** The server journal, set only when the upstream gate is on (see upstream-gate.ts). */
+  journal?: Journal;
   latency: number;
   chunkSize: number;
   /**
