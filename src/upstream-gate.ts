@@ -18,6 +18,8 @@
  *   model. Live attaches its key under full admission only.
  *
  * Fixture replays never reach the gate, so they are never limited or denied.
+ * With the access log on, each one gets an `[aimock] fixture` line, never an
+ * `[aimock] access` line (`noteFixtureAnswer`).
  * With nothing configured no context is attached: every function here is a
  * no-op, and behavior is unchanged.
  */
@@ -32,7 +34,9 @@ import {
 import {
   ACCESS_LOG_PREFIX,
   AuthFailureSampler,
+  FIXTURE_LOG_PREFIX,
   buildAccessLogLine,
+  buildFixtureLogLine,
   validateAccessLogOption,
   type AccessLogInput,
 } from "./access-log.js";
@@ -137,6 +141,16 @@ interface RequestState {
   lineWritten: boolean;
   /** A WebSocket session's failure status, reported by its handler at the end. */
   sessionStatus?: number;
+  /** The request was answered from a fixture: the provider and model its fixture line shows. */
+  fixture?: FixtureAnswerInfo;
+  /** The request's one fixture line has been written. */
+  fixtureWritten: boolean;
+}
+
+/** The provider and model shown on a fixture line; null when not known. */
+export interface FixtureAnswerInfo {
+  provider: string | null;
+  model: string | null;
 }
 
 /**
@@ -151,6 +165,8 @@ export interface UpstreamGateOptions {
   accessLog: boolean;
   /** Where access-log lines go. Default: `console.log(ACCESS_LOG_PREFIX, line)`. */
   log?: (line: string) => void;
+  /** Where fixture lines go. Default: `console.log(FIXTURE_LOG_PREFIX, line)`. */
+  fixtureLog?: (line: string) => void;
   now?: () => number;
 }
 
@@ -164,6 +180,7 @@ export class UpstreamGate {
   readonly accessLog: boolean;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
+  private readonly fixtureLog: (line: string) => void;
   private readonly keyLimiters = new Map<string, KeyLimiters>();
   private readonly sampler: AuthFailureSampler;
 
@@ -171,6 +188,7 @@ export class UpstreamGate {
     this.now = options.now ?? Date.now;
     this.accessLog = options.accessLog;
     this.log = options.log ?? ((line) => console.log(ACCESS_LOG_PREFIX, line));
+    this.fixtureLog = options.fixtureLog ?? ((line) => console.log(FIXTURE_LOG_PREFIX, line));
     this.sampler = new AuthFailureSampler({
       now: this.now,
       onFlush: (f) => this.write({ event: "auth_failure", ...f }),
@@ -202,6 +220,7 @@ export class UpstreamGate {
       sessionAborted: false,
       denialLogged: false,
       lineWritten: false,
+      fixtureWritten: false,
     };
     states.set(req, state);
     states.set(req.headers, state);
@@ -431,6 +450,57 @@ export class UpstreamGate {
       // before it completed: the client saw it cut off.
       ...((res ? !res.writableFinished : state.sessionAborted) ? { aborted: true } : {}),
     });
+  }
+
+  /**
+   * Note that the request was answered from a fixture. Its fixture line is
+   * written when the HTTP response closes (or, for a WebSocket session, when
+   * the session ends), unless the request has an access line by then. No
+   * limit is charged and no ticket is taken.
+   * @internal
+   */
+  noteFixture(state: RequestState, info: FixtureAnswerInfo): void {
+    if (!this.accessLog || state.fixture) return;
+    state.fixture = info;
+    const res = state.res;
+    if (!res) return;
+    if (res.closed) this.writeFixture(state);
+    else res.once("close", () => this.writeFixture(state));
+  }
+
+  /**
+   * Write the request's one fixture line. A request with any upstream or
+   * denial activity (an admitted or sent egress, a recorded denial, or an
+   * access line) is upstream traffic: its access line covers it, and it gets
+   * no fixture line.
+   * @internal
+   */
+  writeFixture(state: RequestState, sessionStatus?: number, sessionAborted = false): void {
+    const info = state.fixture;
+    if (!info || !this.accessLog || state.fixtureWritten) return;
+    if (state.lineWritten || state.watchingClose || state.denialLogged) return;
+    if (state.admitted || state.sent) return;
+    state.fixtureWritten = true;
+    const res = state.res;
+    this.fixtureLog(
+      buildFixtureLogLine(
+        {
+          ip: state.ctx.clientIp,
+          keyId: state.ctx.keyId,
+          keyFingerprint: state.ctx.keyFingerprint,
+          method: state.method,
+          route: state.route,
+          provider: info.provider,
+          model: info.model,
+          // As on an access line: the status the client got (0 when none was
+          // sent); a WebSocket session is 101 or its handler's failure status.
+          status: res ? (res.headersSent ? res.statusCode : 0) : (sessionStatus ?? 101),
+          latencyMs: Math.max(0, this.now() - state.attachedMs),
+          aborted: res ? !res.writableFinished : sessionAborted,
+        },
+        this.now,
+      ),
+    );
   }
 
   private base(state: RequestState): Omit<AccessLogInput, "event" | "status"> {
@@ -818,9 +888,10 @@ export function settleUpstream(key: GateKey): void {
  * `aborted` marks a session the client (or a server shutdown) ended before it
  * completed: not a failure, but cut short.
  *
- * Only an admitted session is finished here; for any other this is a no-op.
- * A denied session or a fixtures-only miss is logged when it happens, and a
- * replay gets no line.
+ * Only an admitted session is finished here. A session answered from fixtures
+ * (`noteFixtureAnswer`) gets its one fixture line here instead. For any other
+ * this is a no-op: a denied session or a fixtures-only miss is logged when it
+ * happens.
  */
 export function endUpstreamSession(
   key: GateKey | undefined,
@@ -829,13 +900,29 @@ export function endUpstreamSession(
   aborted = false,
 ): void {
   const state = key === undefined ? undefined : states.get(key);
-  if (!state || !state.admitted) return;
+  if (!state) return;
+  if (!state.admitted) {
+    state.gate.writeFixture(state, failureStatus, aborted);
+    return;
+  }
   if (sent) state.sent = true;
   state.sessionStatus = failureStatus;
   state.sessionAborted = aborted;
   state.closed = true;
   state.inflight = 0;
   state.gate.finish(state);
+}
+
+/**
+ * The request was answered from a fixture. With the access log on, it gets
+ * one `[aimock] fixture` line (never an `[aimock] access` line): on HTTP when
+ * its response closes, for a WebSocket session at `endUpstreamSession`. A
+ * request that also reached, or was denied, an upstream gets its access line
+ * only. A fixture answer is never charged against a key's limits.
+ */
+export function noteFixtureAnswer(key: GateKey | undefined, info: FixtureAnswerInfo): void {
+  const state = key === undefined ? undefined : states.get(key);
+  if (state) state.gate.noteFixture(state, info);
 }
 
 /**

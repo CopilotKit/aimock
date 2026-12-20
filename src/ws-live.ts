@@ -19,6 +19,7 @@ import {
   getSecurityContext,
   logUpstreamDenial,
   matchesModelPattern,
+  noteFixtureAnswer,
   noteFixtureMiss,
   type GateKey,
 } from "./upstream-gate.js";
@@ -629,6 +630,12 @@ export function handleLiveSession(
       fixture,
     );
     hold?.record.setJournalId(entry.id);
+    // The session is answered from fixtures: its one `[aimock] fixture` line
+    // is written when cleanup ends the session (endUpstreamSession).
+    noteFixtureAnswer(options.securityRequest, {
+      provider: "openai",
+      model: typeof request.model === "string" ? request.model : null,
+    });
     startup();
     starting = false;
     state = "active";

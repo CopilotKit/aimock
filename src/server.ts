@@ -18,6 +18,7 @@ import type {
   JournalEntry,
   MockServerOptions,
   Mountable,
+  RecordConfig,
   RecordProviderKey,
   ResponsesToolsMode,
 } from "./types.js";
@@ -404,7 +405,12 @@ import {
   writeApiKeyUpgradeRejection,
   type ResolvedInboundAuth,
 } from "./api-key-auth.js";
-import { attachSecurityContext, createUpstreamGate } from "./upstream-gate.js";
+import {
+  attachSecurityContext,
+  createUpstreamGate,
+  noteFixtureAnswer,
+  type FixtureAnswerInfo,
+} from "./upstream-gate.js";
 import { noteMatchedInboundSecret } from "./matched-secret-redaction.js";
 import { resolveClientIp } from "./client-ip.js";
 import type { McpFakeSource } from "./types.js";
@@ -1707,6 +1713,67 @@ function clientAbortedMidBody(
 ): boolean {
   if (err instanceof RequestBodyTooLargeError) return false;
   return res.destroyed && !req.complete;
+}
+
+/** A request target without its query and fragment. */
+function targetPathname(target: string): string {
+  const end = target.search(/[?#]/);
+  return end === -1 ? target : target.slice(0, end);
+}
+
+/**
+ * The provider a fixture line shows: the provider key an access line uses
+ * for the same route, so a key's traffic joins across both line types.
+ * The path-prefix attributions follow the dispatcher (Azure deployment,
+ * OpenRouter `/api/v1/`, BytePlus `/api/v3/` and Gemini `/v1beta/openai/`
+ * when that upstream is configured); then the route registry, under the
+ * access line's name where it differs (Vertex `vertexai`, Gemini
+ * Interactions `gemini-interactions`). A route that is not a provider's keeps
+ * its registry service name (`images`, `video`, ...); an unknown route is null.
+ */
+function fixtureLineProvider(
+  method: string,
+  rawPathname: string,
+  journalPathname: string,
+  recordProviders: RecordConfig["providers"] | undefined,
+): string | null {
+  if (AZURE_DEPLOYMENT_RE.test(rawPathname)) return "azure";
+  if (isOpenRouterPath(rawPathname)) return "openrouter";
+  if (recordProviders?.byteplus !== undefined && rawPathname.startsWith("/api/v3/")) {
+    return "byteplus";
+  }
+  if (recordProviders?.gemini !== undefined && rawPathname.startsWith(GEMINI_OPENAI_PREFIX)) {
+    return "gemini";
+  }
+  const def =
+    matchRouteDefinition(method, rawPathname) ?? matchRouteDefinition(method, journalPathname);
+  if (!def) return null;
+  if (def.path === GEMINI_INTERACTIONS_PATH) return "gemini-interactions";
+  return def.service === "vertex" ? "vertexai" : def.service;
+}
+
+/**
+ * The provider and model a fixture line shows for a journaled fixture answer
+ * of `req`: see fixtureLineProvider, and the request's `model`. Each is null
+ * when not known.
+ */
+function fixtureAnswerInfo(
+  req: http.IncomingMessage,
+  entry: JournalEntry,
+  recordProviders: RecordConfig["providers"] | undefined,
+): FixtureAnswerInfo {
+  const body: unknown = entry.body;
+  const model =
+    body !== null && typeof body === "object" && "model" in body ? body.model : undefined;
+  return {
+    provider: fixtureLineProvider(
+      entry.method,
+      targetPathname(req.url ?? entry.path),
+      targetPathname(entry.path),
+      recordProviders,
+    ),
+    model: typeof model === "string" ? model : null,
+  };
 }
 
 async function handleCompletions(
@@ -3530,6 +3597,11 @@ async function startServer(
     onAdd: (entry) => {
       const req = requestScope.getStore();
       if (req) ownJournalEntry.set(req, entry);
+      // Every HTTP fixture answer is journaled here, so this one hook gives
+      // it its `[aimock] fixture` line (a no-op without a gate or access log).
+      if (req && upstreamGate && entry.response.fixture) {
+        noteFixtureAnswer(req, fixtureAnswerInfo(req, entry, defaults.record?.providers));
+      }
       const stale = entry.response.staleFixture;
       if (stale && entry.response.fixture) {
         const fixture = entry.response.fixture;

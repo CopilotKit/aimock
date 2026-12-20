@@ -6,6 +6,8 @@ import {
   type AuthFailureFlush,
   buildAccessLogEntry,
   buildAccessLogLine,
+  buildFixtureLogLine,
+  FIXTURE_LOG_PREFIX,
   fingerprintSecret,
   redactCredentialQuery,
   type AccessLogInput,
@@ -179,6 +181,45 @@ describe("buildAccessLogEntry / buildAccessLogLine", () => {
     const line = buildAccessLogLine(sneaky, () => T0);
     expect(line).not.toContain(CANARY);
     expect(line).not.toContain("authorization");
+  });
+});
+
+describe("buildFixtureLogLine", () => {
+  it("is a distinct prefix and kind, cleaned and masked as an access line, with no upstream field", () => {
+    expect(FIXTURE_LOG_PREFIX).toBe("[aimock] fixture");
+    expect(FIXTURE_LOG_PREFIX).not.toBe(ACCESS_LOG_PREFIX);
+    const line = buildFixtureLogLine(
+      {
+        ip: "10.0.0.1\u0000",
+        keyId: "ci",
+        keyFingerprint: fingerprintSecret(CANARY),
+        method: "PO\nST",
+        route: `/v1/chat/completions?api_key=${CANARY}&x=${"a".repeat(3000)}`,
+        provider: "openai",
+        model: `m\u0007${"b".repeat(200)}`,
+        status: 200,
+        latencyMs: 3,
+      },
+      () => T0,
+    );
+    expect(line).not.toContain(CANARY);
+    const entry = JSON.parse(line) as Record<string, unknown>;
+    expect(entry).toMatchObject({
+      ts: new Date(T0).toISOString(),
+      kind: "fixture",
+      ip: "10.0.0.1",
+      keyId: "ci",
+      method: "POST",
+      provider: "openai",
+      status: 200,
+      latencyMs: 3,
+    });
+    expect(entry.route).toMatch(/\.\.\.$/);
+    expect((entry.route as string).length).toBe(2048 + 3);
+    expect(entry.model).toBe(`m${"b".repeat(127)}...`);
+    for (const field of ["event", "upstream", "reason", "aborted", "suppressed"]) {
+      expect(entry).not.toHaveProperty(field);
+    }
   });
 });
 

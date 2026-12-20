@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACCESS_LOG_PREFIX } from "../access-log.js";
+import { ACCESS_LOG_PREFIX, FIXTURE_LOG_PREFIX } from "../access-log.js";
 import { LLMock } from "../llmock.js";
 import { Journal } from "../journal.js";
 import { ConcurrencyLimiter } from "../limiter.js";
@@ -462,6 +462,12 @@ describe("Live upstream gate: access log", () => {
       .filter((args) => args[0] === ACCESS_LOG_PREFIX)
       .map((args) => JSON.parse(args.slice(1).join(" ")) as Record<string, unknown>);
   }
+  function fixtureLines(spy: { mock: { calls: unknown[][] } }): Record<string, unknown>[] {
+    return spy.mock.calls
+      .map((call) => call.map(String))
+      .filter((args) => args[0] === FIXTURE_LOG_PREFIX)
+      .map((args) => JSON.parse(args.slice(1).join(" ")) as Record<string, unknown>);
+  }
 
   // A failed session's line is written inside the server's synchronous
   // fail-then-cleanup step, before the close frame reaches the client. So once
@@ -613,6 +619,64 @@ describe("Live upstream gate: access log", () => {
         aborted: true,
       }),
     ]);
+    // A proxied session is upstream traffic: no fixture line.
+    expect(fixtureLines(logs)).toEqual([]);
+  });
+
+  it("a session answered from fixtures writes one [aimock] fixture line and no access line", async () => {
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { url, seen } = await refusingPeer();
+    const mock = await startMock(url, {
+      apiKeys: [],
+      keys: [{ id: "replay", secret: "replay-canary-31d0", rpm: 1, concurrency: 1 }],
+    });
+    mock.onLive({}, readLiveCase("client").transcript);
+    // Two sessions on a key with rpm 1 and concurrency 1: replays never touch the budgets.
+    for (let session = 0; session < 2; session += 1) {
+      const ws = await openSession(mock, "replay-canary-31d0");
+      const [started] = await ws.waitForMessages(1, 5000);
+      expect(JSON.parse(started)).toMatchObject({ type: "session.started" });
+      ws.close();
+      await ws.waitForClose();
+    }
+    await vi.waitFor(() => expect(fixtureLines(logs)).toHaveLength(2));
+    expect(seen).toHaveLength(0);
+    expect(accessLines(logs)).toEqual([]);
+    const [line] = fixtureLines(logs);
+    expect(Object.keys(line).sort()).toEqual(
+      [
+        "ts",
+        "kind",
+        "ip",
+        "keyId",
+        "keyFingerprint",
+        "method",
+        "route",
+        "provider",
+        "model",
+        "status",
+        "latencyMs",
+      ].sort(),
+    );
+    // The session's status as its handler reports it: a replay the client
+    // closes is not a failure, so 101 (its journal entry is not interrupted).
+    expect(line).toMatchObject({
+      kind: "fixture",
+      ip: "127.0.0.1",
+      keyId: "replay",
+      keyFingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
+      method: "GET",
+      route: "/v1/live/sessions",
+      provider: "openai",
+      status: 101,
+      latencyMs: expect.any(Number),
+    });
+    expect(
+      logs.mock.calls
+        .flat()
+        .map(String)
+        .some((text) => text.includes("replay-canary-31d0")),
+    ).toBe(false);
   });
 
   it("a session a server shutdown ends is logged aborted, and its concurrency slot is released", async () => {

@@ -173,6 +173,67 @@ export function buildAccessLogLine(input: AccessLogInput, now: () => number = Da
   return JSON.stringify(buildAccessLogEntry(input, now));
 }
 
+/**
+ * Prefix for a request answered from fixtures. It is never `[aimock] access`,
+ * so anything that reads or counts access lines does not see fixture answers.
+ */
+export const FIXTURE_LOG_PREFIX = "[aimock] fixture";
+
+/**
+ * What a caller supplies for one fixture line: the identity fields of an
+ * access line, and no upstream field. There is no field for a secret.
+ */
+export interface FixtureLogInput {
+  ip: string;
+  keyId: string | null;
+  keyFingerprint: string | null;
+  method: string;
+  /** Path plus query; credential query values are masked. */
+  route: string;
+  provider: string | null;
+  model: string | null;
+  /** The status the client got: 0 when nothing was sent; 101 for a Live session. */
+  status: number;
+  latencyMs: number;
+  /** True when the client saw the answer cut off (as on an access line). */
+  aborted?: boolean;
+}
+
+export interface FixtureLogEntry extends FixtureLogInput {
+  ts: string;
+  kind: "fixture";
+}
+
+/**
+ * The entry for one fixture line. Client-supplied fields are cleaned and
+ * capped exactly as on an access line, and credential query values in the
+ * route are masked.
+ */
+export function buildFixtureLogEntry(
+  input: FixtureLogInput,
+  now: () => number = Date.now,
+): FixtureLogEntry {
+  return {
+    ts: new Date(now()).toISOString(),
+    kind: "fixture",
+    ip: clientText(input.ip, IP_MAX),
+    keyId: input.keyId,
+    keyFingerprint: input.keyFingerprint,
+    method: clientText(input.method, METHOD_MAX),
+    route: clientText(input.route, ROUTE_MAX, true),
+    provider: input.provider,
+    model: input.model === null ? null : clientText(input.model, MODEL_MAX),
+    status: input.status,
+    latencyMs: input.latencyMs,
+    ...(input.aborted ? { aborted: true } : {}),
+  };
+}
+
+/** One fixture line of JSON (no prefix, no newline) for `input`. */
+export function buildFixtureLogLine(input: FixtureLogInput, now: () => number = Date.now): string {
+  return JSON.stringify(buildFixtureLogEntry(input, now));
+}
+
 export interface AuthFailureSample {
   /** Failures from this IP not logged since its previous line. */
   suppressed: number;

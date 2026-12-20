@@ -9,7 +9,7 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { createServer, type ServerInstance } from "../server.js";
-import { ACCESS_LOG_PREFIX } from "../access-log.js";
+import { ACCESS_LOG_PREFIX, FIXTURE_LOG_PREFIX } from "../access-log.js";
 import type { Fixture, MockServerOptions } from "../types.js";
 
 interface StubHit {
@@ -103,20 +103,26 @@ function freezeClock(iso: string): void {
   vi.setSystemTime(new Date(iso));
 }
 
-/** Capture `[aimock] access` lines (and everything else printed). */
-function captureConsole(): { all: string[]; access: () => Record<string, unknown>[] } {
+/** Capture `[aimock] access` and `[aimock] fixture` lines (and everything else printed). */
+function captureConsole(): {
+  all: string[];
+  access: () => Record<string, unknown>[];
+  fixture: () => Record<string, unknown>[];
+} {
   const all: string[] = [];
   for (const method of ["log", "warn", "error", "info", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       all.push(args.map(String).join(" "));
     });
   }
+  const lines = (prefix: string) =>
+    all
+      .filter((l) => l.startsWith(`${prefix} `))
+      .map((l) => JSON.parse(l.slice(prefix.length + 1)) as Record<string, unknown>);
   return {
     all,
-    access: () =>
-      all
-        .filter((l) => l.startsWith(ACCESS_LOG_PREFIX))
-        .map((l) => JSON.parse(l.slice(ACCESS_LOG_PREFIX.length + 1)) as Record<string, unknown>),
+    access: () => lines(ACCESS_LOG_PREFIX),
+    fixture: () => lines(FIXTURE_LOG_PREFIX),
   };
 }
 
@@ -924,6 +930,10 @@ describe("proxy hardening: access log", () => {
     });
     // A response that finished is not marked aborted.
     expect(access.map((a) => a.aborted)).toEqual([undefined, undefined, undefined]);
+    // The fixture hit, after the key's rpm ran out, is answered and gets its
+    // own fixture line: a fixture answer is never limited.
+    await vi.waitFor(() => expect(output.fixture()).toHaveLength(1));
+    expect(output.fixture()[0]).toMatchObject({ kind: "fixture", keyId: "ci", status: 200 });
     expect(output.all.join("\n")).not.toContain("canary-secret-7f3a");
   });
 
@@ -994,8 +1004,200 @@ describe("proxy hardening: access log", () => {
   });
 });
 
+describe("proxy hardening: fixture lines", () => {
+  /** The answer without the fields that differ on every response. */
+  function stable(body: string): unknown {
+    const parsed = JSON.parse(body) as Record<string, unknown>;
+    delete parsed.id;
+    delete parsed.created;
+    return parsed;
+  }
+
+  it("a fixture answer writes one [aimock] fixture line and no access line; the client response is unchanged", async () => {
+    const output = captureConsole();
+    const { url, hits } = await startStub();
+    const keys = [{ id: "ci", secret: "fixture-canary-5b1e", rpm: 1, concurrency: 1 }];
+    const path = "/v1/chat/completions?api_key=query-canary-77c4&testId=t1";
+    const headers = { "X-Forwarded-For": "203.0.113.9" };
+
+    // The access log off: the same answer, and no line at all.
+    const off = await createServer(structuredClone(FIXTURES), {
+      auth: { apiKeys: [], keys },
+      accessLog: false,
+      trustProxy: 1,
+    });
+    const quiet = await post(
+      off.url,
+      path,
+      "fixture-canary-5b1e",
+      chat("gpt-4", "fixture-hit"),
+      headers,
+    );
+    await new Promise<void>((resolve) => off.server.close(() => resolve()));
+    expect(output.access()).toEqual([]);
+    expect(output.fixture()).toEqual([]);
+
+    const base = await start(url, { auth: { apiKeys: [], keys }, trustProxy: 1 });
+    // Three fixture answers on a key with rpm 1 and concurrency 1: a fixture
+    // answer never touches the key's budgets.
+    const answers = await Promise.all(
+      [0, 1, 2].map(() =>
+        post(base, path, "fixture-canary-5b1e", chat("gpt-4", "fixture-hit"), headers),
+      ),
+    );
+    for (const answer of answers) {
+      expect(answer.status).toBe(quiet.status);
+      expect(answer.headers["content-type"]).toBe(quiet.headers["content-type"]);
+      expect(stable(answer.body)).toEqual(stable(quiet.body));
+    }
+    await vi.waitFor(() => expect(output.fixture()).toHaveLength(3));
+    expect(output.access()).toEqual([]);
+    expect(hits).toHaveLength(0);
+    const line = output.fixture()[0];
+    expect(Object.keys(line).sort()).toEqual(
+      [
+        "ts",
+        "kind",
+        "ip",
+        "keyId",
+        "keyFingerprint",
+        "method",
+        "route",
+        "provider",
+        "model",
+        "status",
+        "latencyMs",
+      ].sort(),
+    );
+    expect(line).toMatchObject({
+      ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+      kind: "fixture",
+      ip: "203.0.113.9",
+      keyId: "ci",
+      keyFingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
+      method: "POST",
+      route: expect.stringContaining("/v1/chat/completions?"),
+      provider: "openai",
+      model: "gpt-4",
+      status: 200,
+      latencyMs: expect.any(Number),
+    });
+    const printed = output.all.join("\n");
+    expect(printed).not.toContain("fixture-canary-5b1e");
+    expect(printed).not.toContain("query-canary-77c4");
+    // Then the budgets still hold for upstream traffic: one miss reaches the
+    // provider, and it is an access line, not a fixture line.
+    expect(
+      (await post(base, "/v1/chat/completions", "fixture-canary-5b1e", chat("gpt-4", "miss")))
+        .status,
+    ).toBe(200);
+    await vi.waitFor(() => expect(output.access()).toHaveLength(1));
+    expect(output.access()[0]).toMatchObject({ event: "request", upstream: true, status: 200 });
+    expect(output.fixture()).toHaveLength(3);
+  });
+
+  it("fixture and access lines name the same provider for the same route (Vertex, Anthropic, OpenAI, Interactions, Azure, OpenRouter)", async () => {
+    const output = captureConsole();
+    const { url } = await startStub();
+    aimock = await createServer(structuredClone(FIXTURES), {
+      record: {
+        providers: {
+          openai: url,
+          anthropic: url,
+          vertexai: url,
+          gemini: url,
+          "gemini-interactions": url,
+          azure: url,
+          openrouter: url,
+        },
+        proxyOnly: true,
+        providerKeys: {
+          openai: "sk-p",
+          anthropic: "sk-ant-p",
+          vertexai: "sk-v",
+          gemini: "sk-g",
+          "gemini-interactions": "sk-g",
+          azure: "sk-az",
+          openrouter: "sk-or",
+        },
+      },
+      auth: { apiKeys: [], keys: [{ id: "join", secret: "join-secret" }] },
+    });
+    const vertex =
+      "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-2.0-flash:generateContent";
+    const routes: {
+      path: string;
+      body: (text: string) => unknown;
+      headers?: Record<string, string>;
+    }[] = [
+      {
+        path: vertex,
+        body: (text) => ({ contents: [{ role: "user", parts: [{ text }] }] }),
+      },
+      {
+        path: "/v1/messages",
+        body: (text) => ({
+          model: "claude-sonnet-4",
+          max_tokens: 10,
+          messages: [{ role: "user", content: text }],
+        }),
+        headers: { "anthropic-version": "2023-06-01" },
+      },
+      { path: "/v1/chat/completions", body: (text) => chat("gpt-4", text) },
+      { path: "/v1beta/interactions", body: (text) => ({ model: "gemini-x", input: text }) },
+      {
+        path: "/openai/deployments/dep-1/chat/completions?api-version=2024-10-21",
+        body: (text) => chat("gpt-4", text),
+      },
+      { path: "/api/v1/chat/completions", body: (text) => chat("openai/gpt-4", text) },
+    ];
+    for (const route of routes) {
+      const hit = await post(
+        aimock.url,
+        route.path,
+        "join-secret",
+        route.body("fixture-hit"),
+        route.headers,
+      );
+      expect(hit.status).toBe(200);
+      await post(aimock.url, route.path, "join-secret", route.body("miss"), route.headers);
+    }
+    await vi.waitFor(() => expect(output.fixture()).toHaveLength(routes.length));
+    await vi.waitFor(() => expect(output.access()).toHaveLength(routes.length));
+    const fixtureProviders = output.fixture().map((line) => line.provider);
+    const accessProviders = output.access().map((line) => line.provider);
+    expect(accessProviders).toEqual([
+      "vertexai",
+      "anthropic",
+      "openai",
+      "gemini-interactions",
+      "azure",
+      "openrouter",
+    ]);
+    expect(fixtureProviders).toEqual(accessProviders);
+  });
+
+  it("an upstream request and a denied request each write one access line and no fixture line", async () => {
+    const output = captureConsole();
+    const { url, hits } = await startStub();
+    const base = await start(url, {
+      auth: { apiKeys: [], keys: [{ id: "m", secret: "m-secret", models: ["gpt-4"] }] },
+    });
+    const upstream = await post(base, "/v1/chat/completions", "m-secret", chat("gpt-4", "miss"));
+    const denied = await post(base, "/v1/chat/completions", "m-secret", chat("gpt-9", "miss"));
+    expect([upstream.status, denied.status]).toEqual([200, 404]);
+    expect(hits).toHaveLength(1);
+    await vi.waitFor(() => expect(output.access()).toHaveLength(2));
+    expect(output.access()).toMatchObject([
+      { event: "request", status: 200, upstream: true },
+      { event: "request", status: 404, upstream: false, reason: "model_not_allowed" },
+    ]);
+    expect(output.fixture()).toEqual([]);
+  });
+});
+
 describe("proxy hardening: denials on real requests", () => {
-  it("logs an upstream:false miss with reason upstream_disabled; a fixture hit is not a denial (B1)", async () => {
+  it("logs an upstream:false miss with reason upstream_disabled; a fixture hit is a fixture line, not a denial (B1)", async () => {
     const output = captureConsole();
     const { url, hits } = await startStub();
     const base = await start(url, {
@@ -1011,6 +1213,8 @@ describe("proxy hardening: denials on real requests", () => {
     );
     expect(hit.status).toBe(200);
     await vi.waitFor(() => expect(output.access()).toHaveLength(1));
+    await vi.waitFor(() => expect(output.fixture()).toHaveLength(1));
+    // The miss is the one access line; the fixture hit is a fixture line only.
     expect(output.access()).toMatchObject([
       {
         event: "request",
@@ -1020,6 +1224,9 @@ describe("proxy hardening: denials on real requests", () => {
         reason: "upstream_disabled",
         upstream: false,
       },
+    ]);
+    expect(output.fixture()).toMatchObject([
+      { kind: "fixture", keyId: "partner", route: "/v1/chat/completions", status: 200 },
     ]);
     expect(hits).toHaveLength(0);
   });

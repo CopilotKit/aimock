@@ -123,9 +123,10 @@ Options:
                             are trusted for the access-log client IP (default: 0;
                             env AIMOCK_TRUST_PROXY when the flag is absent)
       --access-log          Print one JSON line per upstream or denied request and sampled
-                            auth-failure lines (default: off, or on when AIMOCK_KEYS_JSON names
-                            keys; env AIMOCK_ACCESS_LOG=1|true|0|false when the flag is absent,
-                            and 0|false turns it off even with named keys)
+                            auth-failure lines ("[aimock] access"), and one "[aimock] fixture"
+                            line per request answered from fixtures (default: off, or on
+                            when AIMOCK_KEYS_JSON names keys; env AIMOCK_ACCESS_LOG=1|true|0|false
+                            when the flag is absent, and 0|false turns it off even with named keys)
       AIMOCK_API_KEYS  Comma-separated inbound test API keys (environment only)
       AIMOCK_KEYS_JSON  JSON array of named inbound keys: [{"id","secret"|"secretEnv",
                             "upstream","providers","models","rpm","concurrency"}] (environment only)
