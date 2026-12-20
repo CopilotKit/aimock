@@ -374,6 +374,18 @@ function nonObjectErrorClass(
     keys === "error,fixture,source,status"
   )
     return "request journal response data";
+  if (
+    path === "src/upstream-gate.ts" &&
+    scope === "gateUpstreamHttp" &&
+    keys === "error,fixture,source,status"
+  )
+    return "request journal response data";
+  if (
+    path === "src/ws-live.ts" &&
+    scope === "handleLiveSession/startRecording" &&
+    keys === "error,fixture,source,status"
+  )
+    return "request journal response data";
   if (path === "src/server.ts" && scope === "planControlApiFakes" && keys === "error,position")
     return "control validation result";
   if (
@@ -674,7 +686,7 @@ const strictAllocation = [
 ] as const;
 
 describe("A8 complete strict adoption", () => {
-  it("accounts for all32 files and201 historical calls", () => {
+  it("accounts for all 32 files and 201 historical calls", () => {
     expect(strictAllocation).toHaveLength(32);
     expect(new Set(strictAllocation.map(([, file]) => file)).size).toBe(32);
     expect(strictAllocation.reduce((total, [, , count]) => total + count, 0)).toBe(201);
@@ -693,7 +705,7 @@ describe("A8 complete strict adoption", () => {
       expect(legacy.length).toBe(0);
       expect(decisions.length).toBeGreaterThan(0);
       // A1's accepted composed inventory adds F5B's required-header journal
-      // site to Messages; the historical201-call allocation remains unchanged.
+      // site to Messages; the historical 201-call allocation remains unchanged.
       const addedRequiredHeaderJournal = file === "messages" ? 1 : 0;
       // 1.52.0's signed-thinking and sent-back-reasoning checks (thinking-binding.ts) each read
       // the thinking-rejection decision once per entry point, and journal a strict refusal.
@@ -708,6 +720,8 @@ describe("A8 complete strict adoption", () => {
       // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
       // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
       const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
+      // The Live upstream gate's denial journal entry adds no site: like an HTTP gate denial it
+      // carries no strict override, because strict mode does not decide a denial.
       expect(
         decisions.length + journals.length,
         `${file} accepted composed policy/journal sites`,
