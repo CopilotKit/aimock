@@ -157,7 +157,7 @@ function isLogCredentialQueryParam(rawName: string): boolean {
  * is part of the value (`?key=abc;def` masks `abc;def`). Everything else is
  * kept byte for byte.
  *
- * Then every inbound secret a request has matched is masked wherever it
+ * Then every configured inbound secret is masked wherever it
  * appears, under any name, in a bare part or in the path, raw or encoded
  * (see {@link redactMatchedSecrets}).
  */

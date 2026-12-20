@@ -336,7 +336,7 @@ The policy applies only to requests that would go upstream; fixture replays are 
 
 **Use high-entropy secrets.** `keyFingerprint` is the first 12 hex characters of an unsalted SHA-256 of the secret, so a weak secret can be guessed from it offline. Matched-secret masking (below) is substring-based, so a short or common secret is masked wherever that text appears.
 
-**Credential query parameters.** Logs, upstream error messages and the journal mask the values of `key`, `api_key`, `apikey`, `api-key`, `subscription-key`, `x-goog-api-key`, `token`, `access_token`, `auth`, `signature`, `client_secret` and `password` (any case, also in the fragment), and URL userinfo in upstream URLs. Every inbound secret a request matched is also masked wherever it appears, raw or encoded. With inbound auth on, a proxied request drops the `key` query parameter and every query part that contains the matched secret before it goes upstream; other parameters are forwarded unchanged. With auth off nothing is dropped.
+**Credential query parameters.** Logs, upstream error messages and the journal mask the values of `key`, `api_key`, `apikey`, `api-key`, `subscription-key`, `x-goog-api-key`, `token`, `access_token`, `auth`, `signature`, `client_secret` and `password` (any case, also in the fragment), and URL userinfo in upstream URLs. Every configured inbound secret is also masked wherever it appears, raw or encoded, from the first request on. With inbound auth on, a proxied request drops the `key` query parameter and every query part that contains the matched secret before it goes upstream; other parameters are forwarded unchanged. With auth off nothing is dropped.
 
 ### Local-only control API
 

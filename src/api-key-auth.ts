@@ -10,7 +10,6 @@ import {
 } from "./response/errors.js";
 import { authErrorDialectForPath, isGeminiDeveloperApiPath } from "./response/profiles.js";
 import { anthropicRequestId } from "./request-id.js";
-import { noteMatchedInboundSecret } from "./matched-secret-redaction.js";
 
 export const INBOUND_API_KEY_HEADERS = [
   "authorization",
@@ -575,8 +574,6 @@ export function markAuthenticatedRequest(
   const key = index === undefined ? undefined : policy.keys[index];
   const secret = key?.toString("utf8");
   authenticatedRequests.set(req, secret);
-  // Logs and the journal mask this secret wherever it appears from now on.
-  noteMatchedInboundSecret(secret);
 }
 
 /** @internal Used by egress paths to select safe credential handling. */

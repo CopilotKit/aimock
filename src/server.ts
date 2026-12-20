@@ -405,6 +405,7 @@ import {
   type ResolvedInboundAuth,
 } from "./api-key-auth.js";
 import { attachSecurityContext, createUpstreamGate } from "./upstream-gate.js";
+import { noteMatchedInboundSecret } from "./matched-secret-redaction.js";
 import { resolveClientIp } from "./client-ip.js";
 import type { McpFakeSource } from "./types.js";
 import {
@@ -3213,6 +3214,9 @@ async function startServer(
   // The upstream gate exists only when named keys or the access log ask for
   // it. Without it no request gets a security context.
   const upstreamGate = createUpstreamGate(resolvedAuth.policy, options);
+  // Every configured inbound secret is masked in logs and the journal from
+  // the first request on, before (or without) its own key authenticating.
+  for (const secret of inboundSecrets(resolvedAuth.publicConfig)) noteMatchedInboundSecret(secret);
   // Only an omitted value defaults to 0: a JavaScript caller's `null` (or any
   // other non-integer, or one past Number.MAX_SAFE_INTEGER) fails startup, as
   // the config file and AIMOCK_TRUST_PROXY do.

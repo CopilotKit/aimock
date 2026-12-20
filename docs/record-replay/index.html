@@ -360,11 +360,11 @@
           <code>subscription-key</code>, <code>x-goog-api-key</code>, <code>token</code>,
           <code>access_token</code>, <code>auth</code>, <code>signature</code>,
           <code>client_secret</code> and <code>password</code> (any case, also in the fragment), and
-          URL userinfo in upstream URLs. Every inbound secret a request matched is also masked
-          wherever it appears, raw or encoded. With inbound auth on, a proxied request drops the
-          <code>key</code> query parameter and every query part that contains the matched secret
-          before it goes upstream; other parameters are forwarded unchanged. With auth off nothing
-          is dropped.
+          URL userinfo in upstream URLs. Every configured inbound secret is also masked wherever it
+          appears, raw or encoded, from the first request on. With inbound auth on, a proxied
+          request drops the <code>key</code> query parameter and every query part that contains the
+          matched secret before it goes upstream; other parameters are forwarded unchanged. With
+          auth off nothing is dropped.
         </p>
         <p>
           <strong>Use high-entropy secrets.</strong> <code>keyFingerprint</code> is the first 12 hex

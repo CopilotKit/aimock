@@ -592,6 +592,101 @@ describe("the matched inbound secret is never forwarded upstream, in any query f
   });
 });
 
+describe("configured inbound secrets are masked from the first request (R6 F1)", () => {
+  // Fresh canaries: the masking set is process-wide, so a secret another test
+  // used would already be noted.
+  const SECRET_A = "r6f1A+canary/9x=m%2Fz3";
+  const SECRET_B = "r6f1B+canary/2k=n%41p8";
+  const BASE = "/v1beta/models/gemini-2.5-flash:generateContent";
+
+  /** Test oracle: `text` shows SECRET_A raw, percent-decoded or form-decoded. */
+  function exposesA(text: string): boolean {
+    const decode = (t: string): string =>
+      t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+        try {
+          return decodeURIComponent(run);
+        } catch {
+          return run;
+        }
+      });
+    return [text, decode(text), decode(text.replace(/\+/g, " "))].some((r) => r.includes(SECRET_A));
+  }
+
+  it("a secret whose key never authenticated is masked in the access log, the logger and the journal", async () => {
+    const record: RecordConfig = {
+      providers: { gemini: upstreamOrigin },
+      providerKeys: { gemini: PROVIDER_KEY },
+      fixturePath: tmpDir,
+      proxyOnly: true,
+    };
+    instance = await createServer([], {
+      auth: {
+        apiKeys: [],
+        keys: [
+          { id: "a", secret: SECRET_A },
+          { id: "b", secret: SECRET_B },
+        ],
+      },
+      accessLog: true,
+      logLevel: "debug",
+      record,
+    });
+    const port = Number(new URL(instance.url).port);
+    const target = `${BASE}?x=${encodeURIComponent(SECRET_A)}&alt=json`;
+    // A wrong key: 401, written to the access log as an auth failure.
+    expect(await post(port, target, GEMINI_BODY_REQ, { "x-goog-api-key": "wrong-key" })).toBe(401);
+    // Key B, a fixture miss: proxied, journaled and logged.
+    expect(await post(port, target, GEMINI_BODY_REQ, { "x-goog-api-key": SECRET_B })).toBe(200);
+    // Forwarding is unchanged: another key's secret is kept upstream.
+    expect(hits.map((hit) => exposesA(hit.url))).toEqual([true]);
+    const access = logged.filter((line) => line.includes("[aimock] access"));
+    expect(access).toHaveLength(2);
+    for (const line of access) expect(line).toContain("x=[REDACTED]&alt=json");
+    expect(logged.some((line) => line.includes("NO FIXTURE MATCH"))).toBe(true);
+    expect(logged.filter(exposesA)).toHaveLength(0);
+    const paths = instance.journal.getAll().map((entry) => entry.path);
+    expect(paths).toEqual([`${BASE}?x=[REDACTED]&alt=json`]);
+    // Key A authenticates later: the earlier entry was never stored with A.
+    expect(
+      await post(port, `${BASE}?alt=json`, GEMINI_BODY_REQ, { "x-goog-api-key": SECRET_A }),
+    ).toBe(200);
+    expect(exposesA(JSON.stringify(instance.journal.getAll()))).toBe(false);
+  });
+
+  it("a secret behind a run that is not valid UTF-8 is still dropped upstream (per-byte decoding)", async () => {
+    // Every byte of an ASCII secret percent-encoded, then `%FF` in the same
+    // run: the run as a whole does not decode, so only the per-byte fallback
+    // reads the secret in it.
+    const secret = "r6s3gap4-canary-5d1e";
+    const encodedRun = [...Buffer.from(secret, "utf8")]
+      .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`)
+      .join("");
+    const record: RecordConfig = {
+      providers: { gemini: upstreamOrigin },
+      providerKeys: { gemini: PROVIDER_KEY },
+      fixturePath: tmpDir,
+      proxyOnly: true,
+    };
+    instance = await createServer([], { auth: { apiKeys: [secret] }, record });
+    const port = Number(new URL(instance.url).port);
+    const status = await post(port, `${BASE}?x=${encodedRun}%FF&alt=json`, GEMINI_BODY_REQ, {
+      "x-goog-api-key": secret,
+    });
+    expect(status).toBe(200);
+    expect(hits).toHaveLength(1);
+    // Checker: turn every `%XX` into its byte, one byte at a time, and look
+    // for the secret's bytes in what the upstream received.
+    const bytes = Buffer.from(
+      hits[0].url.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) =>
+        String.fromCharCode(Number.parseInt(hex, 16)),
+      ),
+      "latin1",
+    );
+    expect(bytes.includes(Buffer.from(secret, "utf8"))).toBe(false);
+    expect(hits[0].url).toBe(`${BASE}?alt=json`);
+  });
+});
+
 describe("matched secret redaction helper (K8)", () => {
   it("masks every spelling of a noted secret and leaves other text alone", () => {
     const secret = "k8 helper+canary/;x";
