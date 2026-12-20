@@ -230,8 +230,9 @@ AIMOCK_PROVIDER_OPENAI_KEY=&lt;your-openai-provider-key&gt;</code></pre>
         <h3 id="denials">What a Denial Looks Like</h3>
         <p>
           The policy applies only to requests that would go upstream. Fixture answers are never
-          limited or denied. A denied request gets an error in the native shape of the provider it
-          was going to, so SDKs handle it as they handle a real provider error:
+          limited or denied. On the proxied provider routes, a denied request gets an error in the
+          native shape of the provider it was going to, so SDKs handle it as they handle a real
+          provider error:
         </p>
         <table class="endpoint-table">
           <thead>
@@ -285,7 +286,8 @@ content-type: application/json
           A key with <code>upstream: false</code> never causes an upstream request. Fixture hits
           work as usual. A fixture miss gets the answer aimock gives when no upstream is configured:
           the route&rsquo;s usual no-fixture <code>404</code>. A Live session fails as a fixture
-          mismatch. No request reaches the provider, and no provider key is spent.
+          mismatch (<code>503</code>). No request reaches the provider, and no provider key is
+          spent.
         </p>
         <p>
           Use this for partner demos, public playgrounds and any caller that only needs your
@@ -335,6 +337,9 @@ content-type: application/json
         <p>
           The log is on by default when named keys are set. The environment variable is read only
           when the flag or config field is absent. Any other value fails startup.
+          <code>--access-log</code> is an <code>llmock</code> flag only.
+          <code>aimock --config</code> has no such flag: it uses the <code>accessLog</code> config
+          field or <code>AIMOCK_ACCESS_LOG</code>.
         </p>
         <div class="code-block">
           <div class="code-block-header">Access-log lines <span class="lang-tag">text</span></div>
@@ -443,11 +448,42 @@ content-type: application/json
 
         <h3 id="fixture-lines">Fixture Lines</h3>
         <p>
-          A fixture answer writes a separate line with the prefix <code>[aimock] fixture</code> and
-          the field <code>"kind":"fixture"</code>. Fixture lines never use the
-          <code>[aimock] access</code> prefix, so a search for <code>[aimock] access</code> counts
-          only traffic that reached, or tried to reach, a provider.
+          With the access log on, a request answered from fixtures writes one separate line with the
+          prefix <code>[aimock] fixture</code> and the field <code>"kind":"fixture"</code>. Fixture
+          lines never use the <code>[aimock] access</code> prefix, so a search for
+          <code>[aimock] access</code> counts only traffic that reached, or tried to reach, a
+          provider. A request that reached, or was denied, an upstream gets its access line only.
         </p>
+        <div class="code-block">
+          <div class="code-block-header">Fixture line <span class="lang-tag">text</span></div>
+          <pre><code>[aimock] fixture {"ts":"2026-12-20T18:06:12.402Z","kind":"fixture","ip":"127.0.0.1","keyId":"demo","keyFingerprint":"9b2e4f71c0ad","method":"POST","route":"/v1/chat/completions?api_key=[REDACTED]","provider":"openai","model":"gpt-4","status":200,"latencyMs":8}</code></pre>
+        </div>
+        <p>
+          A fixture line has the identity fields of an access line: <code>ts</code>,
+          <code>ip</code>, <code>keyId</code>, <code>keyFingerprint</code>, <code>method</code>,
+          <code>route</code>, <code>provider</code>, <code>model</code>, <code>status</code> and
+          <code>latencyMs</code>. It has no <code>event</code>, <code>upstream</code> or
+          <code>reason</code> field. The same cleaning, length caps and credential masking apply, so
+          the <code>api_key</code> value above shows as <code>[REDACTED]</code>.
+        </p>
+        <ul>
+          <li>
+            <code>"aborted":true</code> appears only when the client cut the answer off. A complete
+            answer has no <code>aborted</code> field.
+          </li>
+          <li>
+            Fixture answers never count toward a key&rsquo;s <code>rpm</code> or
+            <code>concurrency</code> limits.
+          </li>
+          <li>
+            A Live session answered from fixtures writes one line, with status <code>101</code>,
+            when the session ends.
+          </li>
+          <li>
+            Responses over WebSocket, Realtime and Gemini Live fixture answers do not write fixture
+            lines yet. See <a href="#known-limits">Known Limits</a>.
+          </li>
+        </ul>
 
         <h3 id="investigate">Investigating a Leaked Key</h3>
         <p>If you think an aimock key has leaked:</p>
@@ -526,6 +562,11 @@ grep '"keyFingerprint":"3f9a1c2b7d4e"' aimock.log</code></pre>
           value changes only the logged IP and auth-failure sampling. It does not change auth or the
           key policy.
         </p>
+        <p>
+          <code>--trust-proxy</code> is an <code>llmock</code> flag only.
+          <code>aimock --config</code> has no such flag: it uses the <code>trustProxy</code> config
+          field or <code>AIMOCK_TRUST_PROXY</code>.
+        </p>
 
         <h2 id="credentials-in-urls">Credentials in URLs</h2>
         <p>
@@ -588,6 +629,11 @@ grep '"keyFingerprint":"3f9a1c2b7d4e"' aimock.log</code></pre>
             <strong>Auth-failure sampling is per IP.</strong> A caller that rotates its address, for
             example with many IPv6 addresses or forged <code>X-Forwarded-For</code> entries under
             <code>--trust-proxy</code>, gets more <code>auth_failure</code> lines through.
+          </li>
+          <li>
+            <strong>Some WebSocket fixture answers write no fixture line yet.</strong> Responses
+            over WebSocket, Realtime and Gemini Live sessions answered from fixtures are not in the
+            log. HTTP fixture answers and Live sessions are.
           </li>
         </ul>
       </main>

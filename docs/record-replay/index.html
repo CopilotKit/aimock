@@ -324,12 +324,17 @@
           The policy applies only to requests that would go upstream; fixture replays are never
           limited or denied. <code>models</code>, <code>rpm</code> and
           <code>concurrency</code> apply on the proxied provider routes and Live; fal queue walks,
-          video and catalog egress check only <code>upstream</code> and <code>providers</code>. A
-          denial answers in the route&rsquo;s native error shape: <code>403</code> for
-          <code>upstream_disabled</code> or <code>provider_not_allowed</code>, <code>404</code> for
+          video and catalog egress check only <code>upstream</code> and <code>providers</code>. On
+          the proxied provider routes a denial answers in the route&rsquo;s native error shape:
+          <code>403</code> for <code>provider_not_allowed</code>, <code>404</code> for
           <code>model_not_allowed</code>, and <code>429</code> with <code>Retry-After</code> for
-          <code>rpm_limit</code> or <code>concurrency_limit</code>. Unknown fields, unknown
-          providers, empty lists and bad numbers fail startup; the error never prints a secret.
+          <code>rpm_limit</code> or <code>concurrency_limit</code>. A fixtures-only (<code
+            >upstream: false</code
+          >) miss gets the usual no-fixture <code>404</code> (<code>503</code> on Live) and is
+          logged as <code>upstream_disabled</code>. On fal, video and catalog routes a policy
+          refusal is a <code>502</code> &ldquo;Upstream not permitted for this API key
+          (&lt;reason&gt;)&rdquo;. Unknown fields, unknown providers, empty lists and bad numbers
+          fail startup; the error never prints a secret.
         </p>
 
         <h3 id="access-log">Access Log</h3>
@@ -340,11 +345,15 @@
           is denied. A line carries <code>ts</code>, <code>event</code>, <code>ip</code>,
           <code>keyId</code>, <code>keyFingerprint</code>, <code>method</code>, <code>route</code>,
           <code>provider</code>, <code>model</code>, <code>status</code>, <code>latencyMs</code>,
-          <code>upstream</code>, and <code>reason</code> on a denial. Fixture hits write no line.
-          Rejected inbound credentials get <code>auth_failure</code> lines, sampled to at most one
-          per client IP per minute with a <code>suppressed</code> count. The log is on by default
-          when named keys are set; <code>accessLog: false</code> or
-          <code>AIMOCK_ACCESS_LOG=0</code> turns it off.
+          <code>upstream</code>, and <code>reason</code> on a denial. Fixture answers write a
+          separate <code>[aimock] fixture</code> line, when the access log is on; it is never an
+          <code>[aimock] access</code> line. Rejected inbound credentials get
+          <code>auth_failure</code> lines, sampled to at most one per client IP per minute with a
+          <code>suppressed</code> count. The log is on by default when named keys are set;
+          <code>accessLog: false</code> or <code>AIMOCK_ACCESS_LOG=0</code> turns it off.
+          <code>--access-log</code> and <code>--trust-proxy</code> are <code>llmock</code> flags
+          only; <code>aimock --config</code> uses the <code>accessLog</code> and
+          <code>trustProxy</code> config fields or the environment variables instead.
         </p>
         <p>
           <code>--trust-proxy &lt;n&gt;</code> (<code>llmock</code>), <code>trustProxy</code> or
