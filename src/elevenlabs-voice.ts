@@ -20,6 +20,7 @@ import {
   strictNoMatchLogLine,
   wouldProxyMiss,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { releaseOneShotError } from "./fixture-loader.js";
 import { selectFixtureForServing } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
@@ -1301,7 +1302,7 @@ function logVoiceSlotShadow(
   voiceId: string,
 ): void {
   defaults.logger.debug(
-    `ElevenLabs ${method} ${path}: a matching fixture shadows the in-process voice ` +
+    `ElevenLabs ${method} ${redactCredentialQuery(path)}: a matching fixture shadows the in-process voice ` +
       `store entry for '${voiceId}' — the fixture is being served`,
   );
 }

@@ -60,6 +60,7 @@
 import { createHash } from "node:crypto";
 import type * as http from "node:http";
 import { flattenHeaders, generateId, isJsonObject, parseStrictIntegerText } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { applyChaosAsync } from "./chaos.js";
 import { removeVectorStoreFile } from "./vector-stores.js";
 import type { ChaosDefaults, ChatCompletionRequest, JournalBody } from "./types.js";
@@ -496,7 +497,11 @@ function rejectFiles(
   setCorsHeaders: (res: http.ServerResponse) => void,
 ): void {
   const envelope = invalidRequest(message);
-  logger.warn(filesRejectionWarning(`Files mock: rejected ${method} ${path} with 400: ${message}`));
+  logger.warn(
+    filesRejectionWarning(
+      `Files mock: rejected ${method} ${redactCredentialQuery(path)} with 400: ${message}`,
+    ),
+  );
   writeJson(res, 400, envelope, setCorsHeaders);
   journalFiles(journal, method, path, headers, 400, envelope);
 }

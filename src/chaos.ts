@@ -32,6 +32,7 @@ import type {
 import { delay, writeErrorResponse } from "./sse-writer.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { describeMatch, parseStrictIntegerText, resolveTestId } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import type { Journal } from "./journal.js";
 import type { Logger } from "./logger.js";
 import type { MetricsRegistry } from "./metrics.js";
@@ -980,7 +981,7 @@ export async function applyChaosAsync(
   const gone = responseGoneReason(res);
   if (gone !== null) {
     logger?.debug(
-      `[chaos] not applying chaos to ${context.method} ${context.path}: ` +
+      `[chaos] not applying chaos to ${context.method} ${redactCredentialQuery(context.path)}: ` +
         `${UNWRITABLE_DESCRIPTION[gone]} — nothing written, nothing journalled`,
     );
     return "unwritable";
@@ -1229,7 +1230,7 @@ export function applyChaosAction(
   // other reason means the response is gone and blocks all of them.
   if (unwritable !== null && (unwritable !== "headers-sent" || action !== "disconnect")) {
     logger?.debug(
-      `[chaos] skipping ${action} on ${context.method} ${context.path}: ` +
+      `[chaos] skipping ${action} on ${context.method} ${redactCredentialQuery(context.path)}: ` +
         `${UNWRITABLE_DESCRIPTION[unwritable]} — no metric, no journal entry, no write`,
     );
     return "skipped";
