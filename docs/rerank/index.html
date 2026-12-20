@@ -82,6 +82,10 @@
             are case-insensitive substring matches, RegExp patterns are tested as-is
           </li>
           <li>First matching fixture wins, so register specific patterns before catch-alls</li>
+          <li>
+            Optional <code>top_n</code> limits the returned results in fixture order. Omit it to
+            return all results; a limit larger than the fixture returns all available results.
+          </li>
           <li>Unmatched queries return an empty <code>results</code> array</li>
           <li>
             Under strict mode (<code>--strict</code>, or <code>X-AIMock-Strict: true</code> on the
@@ -136,6 +140,10 @@
         <h2>Validation</h2>
         <ul>
           <li>Malformed JSON bodies are rejected with <code>400</code></li>
+          <li>
+            If provided, <code>top_n</code> must be a positive integer; invalid values return
+            <code>400</code>
+          </li>
           <li>
             A <code>query</code> that is neither a string nor an array is rejected with
             <code>400</code>

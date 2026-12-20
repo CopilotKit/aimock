@@ -47,9 +47,9 @@ export async function handleRerank(
   const { logger } = defaults;
   setCorsHeaders(res);
 
-  let body: { query?: unknown; model?: string };
+  let body: { query?: unknown; model?: string; top_n?: unknown };
   try {
-    body = JSON.parse(raw) as { query?: unknown; model?: string };
+    body = JSON.parse(raw) as { query?: unknown; model?: string; top_n?: unknown };
   } catch (parseErr) {
     const detail = parseErr instanceof Error ? parseErr.message : "unknown";
     journal.add({
@@ -114,6 +114,25 @@ export async function handleRerank(
     return;
   }
   const query = normalizedQuery;
+  const topN = body.top_n;
+  if (topN !== undefined && (typeof topN !== "number" || !Number.isInteger(topN) || topN < 1)) {
+    journal.add({
+      method: req.method ?? "POST",
+      path: req.url ?? "/v2/rerank",
+      headers: flattenHeaders(req.headers),
+      body: null,
+      service: "rerank",
+      response: { status: 400, fixture: null },
+    });
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      renderError("openai", "validation", {
+        message: "Invalid parameter: 'top_n' must be a positive integer",
+        type: "invalid_request_error",
+      }).body,
+    );
+    return;
+  }
 
   // Find first matching fixture
   let matchedResults: RerankResult[] = [];
@@ -163,7 +182,7 @@ export async function handleRerank(
   }
 
   // Build response (Cohere rerank v2 format: index + relevance_score only)
-  const results = matchedResults.map((r) => ({
+  const results = matchedResults.slice(0, topN).map((r) => ({
     index: r.index,
     relevance_score: r.relevance_score,
   }));
