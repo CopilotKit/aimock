@@ -301,6 +301,8 @@ Use `Authorization: Bearer <key>`, `Authorization: Key <key>`, `x-api-key`, `x-g
 
 For record or `--proxy-only` deployments, `auth.keys` gives each caller a named key with its own upstream policy. Everything here is opt-in; `apiKeys` works as before.
 
+> **Securing aimock.** If aimock holds real provider keys (record mode, `--proxy-only`, or a shared or deployed instance), read [Securing aimock](docs/securing/index.html). It has a checklist, the access log, leaked-key steps and known limits.
+
 ```json
 {
   "auth": {

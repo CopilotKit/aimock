@@ -4,7 +4,7 @@
 
 ### Added
 
-- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`) with an id and a fingerprint; opt-in
+- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`), opt-in; see the new Securing aimock page
 - Per-key upstream policy: `upstream: false`, provider and model allowlists, `rpm`, `concurrency`
 - `--access-log`: JSON lines for upstream and denied requests, sampled auth failures; opt-in
 - `--trust-proxy <n>` trusts `n` X-Forwarded-For hops for the logged client IP; opt-in
