@@ -109,7 +109,7 @@ export function currentTurnHasToolResult(messages: ChatMessage[]): boolean {
 }
 
 /**
- * Concatenate the text content of every `system` role message in order.
+ * Concatenate the text content of `system` and `developer` messages in order.
  * Hosts that build a system context from multiple sources (persona, agent
  * context entries, tool guidance) often emit several system messages in one
  * request; this joins SEPARATE system messages with newlines so a substring
@@ -125,7 +125,9 @@ export function currentTurnHasToolResult(messages: ChatMessage[]): boolean {
 export function getSystemText(messages: ChatMessage[]): string {
   const parts: string[] = [];
   for (const m of messages) {
-    if (m.role !== "system") continue;
+    // OpenAI Chat Completions also sends system instructions with the developer role.
+    const role = m.role as string;
+    if (role !== "system" && role !== "developer") continue;
     const text = getTextContent(m.content);
     if (text === null) continue;
     parts.push(text);
@@ -520,7 +522,7 @@ export function matchFixtureDiagnostic(
     }
 
     // systemMessage — case-sensitive substring, regexp, or array-of-substrings
-    // match against the joined text of every system message in the request.
+    // match against the joined text of system and developer messages.
     // Use to gate a fixture on host-supplied context (e.g. agent-context
     // entries) so that when the calling app changes that context the fixture
     // stops matching and the request falls through to the next fixture or
