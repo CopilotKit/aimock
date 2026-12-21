@@ -38,6 +38,19 @@ import {
   isProviderOrigin,
 } from "./provider-auth.js";
 import { isAuthenticatedRequest, isRecognizedApiKeyHeader } from "./api-key-auth.js";
+import type { Journal } from "./journal.js";
+import {
+  DENIAL_REASONS,
+  egressPermitted,
+  gateUpstreamHttp,
+  getSecurityContext,
+  hasNoUpstreamPolicy,
+  noteFixtureMiss,
+  noteUpstreamEgress,
+  settleUpstream,
+  upstreamModel,
+} from "./upstream-gate.js";
+import { redactUrlCredentials, stripForwardedCredentialQuery } from "./credential-query.js";
 import {
   getTestId,
   slugifyTestId,
@@ -262,8 +275,74 @@ export function setForwardHeaderDefault(
  * The configured credential is attached only when `target` is on the origin of
  * `providerBase` (the configured upstream). Off that origin the headers carry
  * no configured credential: with inbound auth on they carry none at all.
+ *
+ * @returns the headers to send, or `undefined` when no upstream request may be
+ * sent: the upstream gate's egress backstop denied the request's key
+ * (`upstream: false` or a provider outside its allowlist), or inbound auth is
+ * on and no usable provider credential is configured. Callers answer
+ * `undefined` with {@link egressRefusedMessage}, which tells the two apart.
  */
 export function prepareEgressHeaders(
+  req: http.IncomingMessage,
+  target: URL,
+  providerKey: RecordProviderKey,
+  configuredKey: string | undefined,
+  providerBase: string | undefined,
+): Record<string, string> | undefined {
+  const headers = permittedEgressHeaders(req, target, providerKey, configuredKey, providerBase);
+  // Headers are ready: these callers send the request right away.
+  if (headers) noteUpstreamEgress(req, { provider: providerKey });
+  return headers;
+}
+
+/**
+ * The client message and log text for an egress the upstream gate's backstop
+ * refused because of the request's key policy (not a missing credential):
+ * `Upstream not permitted for this API key (<reason>)`, where the reason is
+ * `upstream_disabled` for a fixtures-only key and `provider_not_allowed`
+ * otherwise. It names no key and no secret. Call it only after
+ * `egressPermitted` returned false.
+ */
+export function upstreamNotPermittedMessage(req: http.IncomingMessage): string {
+  const reason = hasNoUpstreamPolicy(req) ? DENIAL_REASONS.upstream : DENIAL_REASONS.provider;
+  return `Upstream not permitted for this API key (${reason})`;
+}
+
+/**
+ * The client message and log text for a {@link prepareEgressHeaders} that
+ * returned `undefined`: {@link upstreamNotPermittedMessage} when the egress
+ * backstop refused the request's key, else "No configured provider
+ * credential". The backstop logs its denial once per request, so asking it
+ * again here writes no second line.
+ */
+export function egressRefusedMessage(
+  req: http.IncomingMessage,
+  providerKey: RecordProviderKey,
+): string {
+  return egressPermitted(req, providerKey)
+    ? "No configured provider credential"
+    : upstreamNotPermittedMessage(req);
+}
+
+/**
+ * {@link prepareEgressHeaders} without noting the egress: for a caller that
+ * notes it itself, right before it dispatches the request.
+ */
+function permittedEgressHeaders(
+  req: http.IncomingMessage,
+  target: URL,
+  providerKey: RecordProviderKey,
+  configuredKey: string | undefined,
+  providerBase: string | undefined,
+): Record<string, string> | undefined {
+  // The egress backstop (upstream-gate.ts): a permission check only. Limits
+  // and the model allowlist are enforced by the core admission in
+  // proxyAndRecord, never here.
+  if (!egressPermitted(req, providerKey)) return undefined;
+  return egressHeaders(req, target, providerKey, configuredKey, providerBase);
+}
+
+function egressHeaders(
   req: http.IncomingMessage,
   target: URL,
   providerKey: RecordProviderKey,
@@ -602,6 +681,8 @@ export async function proxyAndRecord(
     logger: Logger;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
+    /** With a journal, an upstream-gate denial is journaled here ("handled_by_hook"). */
+    journal?: Journal;
   },
   rawBody?: string | Buffer,
   options?: ProxyOptions,
@@ -620,9 +701,25 @@ export async function proxyAndRecord(
     return "not_configured";
   }
 
+  // A fixtures-only key (`upstream: false`) has no upstream: the caller answers
+  // its miss as it answers one with no upstream configured. The miss would
+  // have gone upstream, so the gate logs it as an `upstream_disabled` denial.
+  if (hasNoUpstreamPolicy(req)) {
+    noteFixtureMiss(req);
+    return "not_configured";
+  }
+
+  // When inbound auth is on, the caller's `?key=` query parameter (Gemini's
+  // credential) and any query part that contains the inbound secret this
+  // request matched (raw or decoded; see stripForwardedCredentialQuery) are
+  // dropped: they are aimock test
+  // credentials. Other parameters, including `token` and `api_key` with any
+  // other value, are forwarded. With auth off the path is forwarded unchanged.
+  const forwardPath = stripForwardedCredentialQuery(req, pathname);
+
   let target: URL;
   try {
-    target = resolveUpstreamUrl(upstreamUrl, pathname);
+    target = resolveUpstreamUrl(upstreamUrl, forwardPath);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (err instanceof UnsafeUpstreamPathError) {
@@ -637,30 +734,65 @@ export async function proxyAndRecord(
       );
       return "relayed";
     }
+    const shownUpstream = redactUrlCredentials(upstreamUrl);
     defaults.logger.error(
-      `Invalid upstream URL for provider "${providerKey}": ${upstreamUrl} (${msg})`,
+      `Invalid upstream URL for provider "${providerKey}": ${shownUpstream} (${redactUrlCredentials(msg)})`,
     );
     writeErrorResponse(
       res,
       502,
       renderError("openai", "transport-failure", {
-        message: `Invalid upstream URL: ${upstreamUrl}`,
+        message: `Invalid upstream URL: ${shownUpstream}`,
         type: "proxy_error",
       }).body,
     );
     return "relayed";
   }
 
-  defaults.logger.warn(`NO FIXTURE MATCH — proxying to ${upstreamUrl}${pathname}`);
+  // The bytes the client sent, when the route passes on what it read: a
+  // multipart upload's picture or audio must reach the provider byte for byte
+  // (readBody's text would turn every non-UTF-8 byte into U+FFFD).
+  const requestBody = exactRequestBody(req, rawBody) ?? JSON.stringify(request);
+  // Read before admission: from admission on, every path must reach a
+  // settleUpstream, so everything after admission that can throw (the log
+  // line, the header build) runs inside a try whose finally settles.
+  const maxProxyBufferBytes = clampMaxBufferBytes(record.maxProxyBufferBytes);
+  const maxProxyBufferFrames = clampMaxBufferFrames(record.maxProxyBufferFrames);
+
+  // The upstream gate (upstream-gate.ts): key policy and limits, checked on the
+  // body that is forwarded. Without a security context this is skipped.
+  if (getSecurityContext(req)) {
+    const gate = gateUpstreamHttp(req, res, {
+      provider: providerKey,
+      // The source of the model is decided by the provider and the inbound
+      // route (`pathname`); a path-borne model (native Gemini/Vertex, Azure
+      // deployment, Bedrock modelId) is read from the URL sent. See upstreamModel.
+      model: upstreamModel(requestBody, target.pathname, providerKey, pathname),
+      pathname,
+      journal: defaults.journal,
+      journalBody: request,
+    });
+    if (!gate.admitted) return gate.journaled ? "handled_by_hook" : "relayed";
+  }
 
   // Forward all request headers except hop-by-hop and client-set ones.
-  const forwardHeaders = prepareEgressHeaders(
-    req,
-    target,
-    providerKey,
-    record.providerKeys?.[lookupKey],
-    upstreamUrl,
-  );
+  let forwardHeaders: Record<string, string> | undefined;
+  try {
+    // A caller-supplied logger can throw: inside the try, it cannot leak the slot.
+    defaults.logger.warn(
+      `NO FIXTURE MATCH — proxying to ${redactUrlCredentials(`${upstreamUrl}${forwardPath}`)}`,
+    );
+    forwardHeaders = permittedEgressHeaders(
+      req,
+      target,
+      providerKey,
+      record.providerKeys?.[lookupKey],
+      upstreamUrl,
+    );
+  } finally {
+    // No upstream call without headers: release gate slots (also on a throw).
+    if (!forwardHeaders) settleUpstream(req);
+  }
   if (!forwardHeaders) {
     writeErrorResponse(
       res,
@@ -672,11 +804,6 @@ export async function proxyAndRecord(
     );
     return "relayed";
   }
-
-  // The bytes the client sent, when the route passes on what it read: a
-  // multipart upload's picture or audio must reach the provider byte for byte
-  // (readBody's text would turn every non-UTF-8 byte into U+FFFD).
-  const requestBody = exactRequestBody(req, rawBody) ?? JSON.stringify(request);
 
   // Make upstream request
   let upstreamStatus: number;
@@ -695,9 +822,9 @@ export async function proxyAndRecord(
   let sawDone = false;
   let frameTimestamps: number[] = [];
   let streamStartTime = 0;
-  const maxProxyBufferBytes = clampMaxBufferBytes(record.maxProxyBufferBytes);
-  const maxProxyBufferFrames = clampMaxBufferFrames(record.maxProxyBufferFrames);
   try {
+    // The request is dispatched now: its access line says upstream: true.
+    noteUpstreamEgress(req, { provider: providerKey });
     const result = await makeUpstreamRequest(
       target,
       forwardHeaders,
@@ -723,7 +850,8 @@ export async function proxyAndRecord(
     totalBytes = result.totalBytes;
     hardCeilingExceeded = result.hardCeilingExceeded;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown proxy error";
+    // An error message can carry the upstream URL: never print its credentials.
+    const msg = redactUrlCredentials(err instanceof Error ? err.message : "Unknown proxy error");
     defaults.logger.error(`Proxy request failed: ${msg}`);
     if (!res.headersSent) {
       res.writeHead(502, { "Content-Type": "application/json" });
@@ -742,6 +870,10 @@ export async function proxyAndRecord(
       res.destroy();
     }
     return "relayed";
+  } finally {
+    // The upstream exchange is over: a concurrency slot held for it can go
+    // once the client response has closed too (never on client close alone).
+    settleUpstream(req);
   }
 
   // Buffer cap tripped: skip collapse + recording (the in-memory buffer can't
@@ -1769,7 +1901,9 @@ function makeUpstreamRequest(
     req.on("timeout", () => {
       req.destroy(
         new Error(
-          `Upstream request timed out after ${UPSTREAM_TIMEOUT_MS / 1000}s: ${target.href}`,
+          // This message reaches the log and the client's 502 body: a credential
+          // query parameter forwarded with inbound auth off must not appear.
+          `Upstream request timed out after ${UPSTREAM_TIMEOUT_MS / 1000}s: ${redactUrlCredentials(target.href)}`,
         ),
       );
     });

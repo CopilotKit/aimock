@@ -977,11 +977,11 @@ export interface AGUIToolDefinition {
 export interface AimockConfig {
     // (undocumented)
     a2a?: A2AConfig;
+    accessLog?: boolean;
     // (undocumented)
     agui?: AGUIConfig;
     allowCrossOrigin?: boolean;
     allowedHosts?: string[] | string;
-    // (undocumented)
     auth?: ApiKeyAuthConfig;
     // (undocumented)
     host?: string;
@@ -1016,6 +1016,7 @@ export interface AimockConfig {
     };
     // (undocumented)
     strict?: boolean;
+    trustProxy?: number;
     // (undocumented)
     vector?: VectorConfig;
 }
@@ -1046,14 +1047,15 @@ export class AimockTestIdCollisionError extends Error {
 
 // @public (undocumented)
 export interface ApiKeyAuthConfig {
-    // (undocumented)
     apiKeys: readonly string[];
+    keys?: readonly NamedApiKeyConfig[];
 }
 
 // @internal (undocumented)
 interface ApiKeyPolicy {
     // (undocumented)
     readonly enabled: boolean;
+    readonly entries?: readonly InboundKeyEntry[];
     // (undocumented)
     readonly keys: readonly Buffer[];
 }
@@ -1292,7 +1294,7 @@ export function buildTextChunks(content: string, model: string, chunkSize: numbe
 // @public (undocumented)
 export function buildTextCompletion(content: string, model: string, reasoning?: string, overrides?: ResponseOverrides, request?: ChatCompletionRequest | ChatCompletionRequest["messages"]): ChatCompletion;
 
-// @public (undocumented)
+// @public
 export function buildTextStreamEvents(content: string, model: string, chunkSize: number, reasoning?: string, webSearches?: string[], overrides?: ResponseOverrides, emitEncryptedReasoning?: boolean, synthesizeSummarylessReasoning?: boolean): ResponsesSSEEvent[];
 
 // @public
@@ -2811,6 +2813,7 @@ interface HandlerDefaults {
     falQueue?: FalQueueConfig;
     // (undocumented)
     grokVideo?: FalQueueConfig;
+    journal?: Journal;
     // (undocumented)
     latency: number;
     // (undocumented)
@@ -3005,6 +3008,15 @@ export interface ImageResponse {
     image?: ImageItem;
     // (undocumented)
     images?: ImageItem[];
+}
+
+// @internal
+interface InboundKeyEntry {
+    readonly fingerprint: string;
+    readonly id: string;
+    readonly named: boolean;
+    // (undocumented)
+    readonly policy: KeyPolicy;
 }
 
 // @public (undocumented)
@@ -3291,6 +3303,19 @@ export type JsonRpcResponse = {
         data?: unknown;
     };
 };
+
+// @internal
+interface KeyPolicy {
+    // (undocumented)
+    readonly concurrency?: number;
+    // (undocumented)
+    readonly models?: readonly string[];
+    // (undocumented)
+    readonly providers?: readonly string[];
+    // (undocumented)
+    readonly rpm?: number;
+    readonly upstream: boolean;
+}
 
 // @public (undocumented)
 export interface LiveBinding {
@@ -4523,6 +4548,7 @@ interface MisbehaviorSummary {
 
 // @public (undocumented)
 export interface MockServerOptions {
+    accessLog?: boolean;
     allowCrossOrigin?: boolean;
     allowedHosts?: string[];
     auth?: ApiKeyAuthConfig;
@@ -4560,6 +4586,7 @@ export interface MockServerOptions {
     responsesTools?: ResponsesToolsMode;
     strict?: boolean;
     strictToolArguments?: boolean;
+    trustProxy?: number;
     veoVideo?: FalQueueConfig;
 }
 
@@ -4637,6 +4664,18 @@ export interface Mountable {
     // (undocumented)
     setRegistry?(registry: MetricsRegistry): void;
     setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
+}
+
+// @public
+export interface NamedApiKeyConfig {
+    concurrency?: number;
+    id: string;
+    models?: readonly string[];
+    providers?: readonly RecordProviderKey[];
+    rpm?: number;
+    secret?: string;
+    secretEnv?: string;
+    upstream?: boolean;
 }
 
 // @public (undocumented)
@@ -4817,6 +4856,7 @@ export function proxyAndRecord(req: http$1.IncomingMessage, res: http$1.ServerRe
     logger: Logger;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
+    journal?: Journal;
 }, rawBody?: string | Buffer, options?: ProxyOptions): Promise<ProxyOutcome>;
 
 // @public

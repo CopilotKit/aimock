@@ -97,6 +97,7 @@
         { label: "aimock CLI & Config", href: "/aimock-cli" },
         { label: "Control API", href: "/control-api" },
         { label: "Docker & Helm", href: "/docker" },
+        { label: "Securing aimock", href: "/securing" },
         { label: "GitHub Action", href: "/github-action" },
         { label: "Test Plugins", href: "/test-plugins" },
         { label: "Drift Detection", href: "/drift-detection" },

@@ -19,7 +19,11 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
 } from "./helpers.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
 import type { Journal } from "./journal.js";
@@ -27,6 +31,7 @@ import { applyChaosAsync, responseGone } from "./chaos.js";
 import { resolveProgression } from "./fal.js";
 import {
   buildFixtureMatch,
+  egressRefusedMessage,
   prepareEgressHeaders,
   persistFixture,
   sanitizeHeaderValue,
@@ -612,7 +617,7 @@ export async function handleGrokVideoStatus(
     return;
 
   if (job.kind === "record") {
-    if (!resolveRequestDecisions(defaults.strict, req.headers).upstream) {
+    if (!upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), true)) {
       defaults.logger.error(
         `STRICT: video job ${id} is proxied live upstream (record mode) — refusing the upstream poll`,
       );
@@ -784,7 +789,7 @@ async function proxyGrokVideoSubmit(args: {
       record.providerKeys?.grok,
       record.providers.grok,
     );
-    if (!headers) return proxyError("No configured provider credential");
+    if (!headers) return proxyError(egressRefusedMessage(req, "grok"));
     const upstreamRes = await fetch(submitUrl, {
       // A redirect could name another origin; never follow it with credentials.
       redirect: "manual",
@@ -969,7 +974,7 @@ async function proxyGrokVideoRecordPoll(args: {
       record.providers.grok,
     );
     if (!headers) {
-      proxyError("No configured provider credential");
+      proxyError(egressRefusedMessage(req, "grok"));
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {

@@ -34,10 +34,18 @@ import {
   persistFixture,
   proxyAndRecord,
   sanitizeHeaderValue,
+  upstreamNotPermittedMessage,
 } from "./recorder.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
 import { isUnsafeUpstreamPath, resolveUpstreamUrl } from "./url.js";
 import { applyProviderAuth } from "./provider-auth.js";
+import {
+  egressPermitted,
+  hasNoUpstreamPolicy,
+  noteFixtureMiss,
+  noteUpstreamEgress,
+} from "./upstream-gate.js";
+import { redactUrlCredentials } from "./credential-query.js";
 import type { Journal } from "./journal.js";
 import { audioToFalFile } from "./fal-audio.js";
 
@@ -973,6 +981,8 @@ export async function walkFalQueue(args: {
    */
   builtinKey?: string;
   requireConfiguredKey?: boolean;
+  /** Called right before the submit is sent: nothing reaches upstream before it. */
+  onSubmit?: () => void;
 }): Promise<FalQueueWalkResult> {
   const {
     upstreamBase,
@@ -987,6 +997,7 @@ export async function walkFalQueue(args: {
     logger,
     builtinKey,
     requireConfiguredKey,
+    onSubmit,
   } = args;
 
   if (requireConfiguredKey && !builtinKey) {
@@ -1010,6 +1021,7 @@ export async function walkFalQueue(args: {
     AbortSignal.timeout(Math.max(1, Math.min(perFetchTimeoutMs, deadline - Date.now())));
 
   // ── 1. POST submit ────────────────────────────────────────────────
+  onSubmit?.();
   const submitRes = await fetch(submitUrl, {
     // A redirect could name another origin; never follow it with credentials.
     redirect: "manual",
@@ -1162,6 +1174,14 @@ async function proxyAndRecordFalQueueSubmit(args: {
     return "no_upstream";
   }
 
+  // A fixtures-only key (`upstream: false`) has no upstream: the caller answers
+  // its miss as it answers one with no fal upstream, and the gate logs the
+  // miss as an `upstream_disabled` denial.
+  if (hasNoUpstreamPolicy(req)) {
+    noteFixtureMiss(req);
+    return "no_upstream";
+  }
+
   // A request path that would leave the upstream origin is a client error:
   // refuse it before any upstream contact. walkFalQueue still fails closed.
   if (isUnsafeUpstreamPath(strippedPath)) {
@@ -1183,7 +1203,19 @@ async function proxyAndRecordFalQueueSubmit(args: {
     return "handled";
   }
 
-  defaults.logger.warn(`NO FIXTURE MATCH — walking fal queue at ${upstreamBase}${strippedPath}`);
+  defaults.logger.warn(
+    `NO FIXTURE MATCH — walking fal queue at ${redactUrlCredentials(`${upstreamBase}${strippedPath}`)}`,
+  );
+
+  // The upstream gate's egress backstop (upstream-gate.ts): a permission check
+  // only (no limits, no model allowlist), always true without a security
+  // context. At this point only the provider allowlist can deny: a
+  // fixtures-only key (`upstream: false`) returned above. A denied walk gets no
+  // credential but must have one, so walkFalQueue throws before any fetch; the
+  // client and the log then get the key-policy message, not a missing-credential one.
+  const permitted = egressPermitted(req, "fal");
+  const builtinKey = permitted ? record.providerKeys?.fal : undefined;
+  const requireConfiguredKey = isAuthenticatedRequest(req) || !permitted;
 
   let finalBody: unknown;
   let billableUnits: number | null;
@@ -1195,19 +1227,25 @@ async function proxyAndRecordFalQueueSubmit(args: {
       headers: buildForwardHeaders(req),
       // aimock's built-in fal key (Authorization: Key), injected by the walk on
       // a no/dummy caller credential; a real caller key overrides.
-      builtinKey: record.providerKeys?.fal,
-      requireConfiguredKey: isAuthenticatedRequest(req),
+      builtinKey,
+      requireConfiguredKey,
       pollIntervalMs: record.fal?.pollIntervalMs,
       timeoutMs: record.fal?.timeoutMs,
       upstreamTimeoutMs: record.upstreamTimeoutMs,
       fallbackStatusPath: (id) => `${modelId}/requests/${id}/status`,
       fallbackResultPath: (id) => `${modelId}/requests/${id}`,
       logger: defaults.logger,
+      // Only a submit actually sent makes the access line say upstream: true.
+      onSubmit: () => noteUpstreamEgress(req, { provider: "fal", model: modelId }),
     });
     finalBody = walk.body;
     billableUnits = walk.billableUnits;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown queue-walk error";
+    // A key-policy refusal says so (not "No configured provider credential").
+    // Any other message can carry an upstream URL: never print its credentials.
+    const msg = permitted
+      ? redactUrlCredentials(err instanceof Error ? err.message : "Unknown queue-walk error")
+      : upstreamNotPermittedMessage(req);
     defaults.logger.error(`fal queue-walk proxy failed: ${msg}`);
     // Guard BEFORE journaling (openrouter-video convention): a client that
     // disconnected during the multi-second walk gets neither a write nor a

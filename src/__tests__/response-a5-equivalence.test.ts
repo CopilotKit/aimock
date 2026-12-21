@@ -15,19 +15,24 @@ import {
   type GoldenServer,
 } from "./golden/harness.js";
 
+// [file, resolveRequestDecisions calls, strictOverrideField calls, upstreamForMiss calls].
+// upstreamForMiss (response/policy.ts) is the policy owner's proxy decision at a
+// site that reads `upstream`: it takes the whole resolveRequestDecisions result,
+// so that call is counted with the other decision reads and must still take the
+// shared (defaults.strict, req.headers) inputs.
 const consumers = [
-  ["byteplus-video", 3, 7],
-  ["grok-video", 3, 7],
-  ["veo-video", 3, 7],
-  ["video", 1, 2],
-  ["openrouter-video", 5, 13],
-  ["fal", 1, 2],
+  ["byteplus-video", 3, 7, 1],
+  ["grok-video", 3, 7, 1],
+  ["veo-video", 3, 7, 1],
+  ["video", 1, 2, 0],
+  ["openrouter-video", 5, 13, 3],
+  ["fal", 1, 2, 0],
 ] as const;
 
 describe("A5 compiler-bound source ownership", () => {
   it.each(consumers)(
     "%s uses named shared decisions at all inventoried reads",
-    (name, decisions, overrides) => {
+    (name, decisions, overrides, upstreamGates) => {
       const path = fileURLToPath(new URL(`../${name}.ts`, import.meta.url));
       const program = ts.createProgram([path], { noResolve: true, noLib: true });
       const source = program.getSourceFile(path)!;
@@ -67,14 +72,35 @@ describe("A5 compiler-bound source ownership", () => {
           for (const [exported, owner] of policySymbols) {
             if (symbol !== owner) continue;
             calls.set(exported, [...(calls.get(exported) ?? []), node]);
+            if (exported === "upstreamForMiss") {
+              // Its decisions argument is a direct shared resolver call, checked below.
+              expect(node.arguments).toHaveLength(3);
+              expect(node.arguments[0]!.getText(source)).toBe("req");
+              const decisionsArgument = node.arguments[1]!;
+              expect(
+                ts.isCallExpression(decisionsArgument) &&
+                  checker.getSymbolAtLocation(decisionsArgument.expression) ===
+                    policySymbols.get("resolveRequestDecisions"),
+                "upstreamForMiss takes the shared named decisions",
+              ).toBe(true);
+              continue;
+            }
             expect(node.arguments.map((argument) => argument.getText(source))).toEqual([
               "defaults.strict",
               "req.headers",
             ]);
             if (exported === "resolveRequestDecisions") {
-              expect(ts.isPropertyAccessExpression(node.parent)).toBe(true);
-              if (ts.isPropertyAccessExpression(node.parent)) {
-                expect(["fixtureMiss", "upstream"]).toContain(node.parent.name.text);
+              const parent: ts.Node = node.parent;
+              const passedToUpstreamGate =
+                ts.isCallExpression(parent) &&
+                parent.arguments[1] === node &&
+                checker.getSymbolAtLocation(parent.expression) ===
+                  policySymbols.get("upstreamForMiss");
+              if (!passedToUpstreamGate) {
+                expect(ts.isPropertyAccessExpression(parent)).toBe(true);
+                if (ts.isPropertyAccessExpression(parent)) {
+                  expect(["fixtureMiss", "upstream"]).toContain(parent.name.text);
+                }
               }
             }
           }
@@ -84,6 +110,7 @@ describe("A5 compiler-bound source ownership", () => {
       inspect(source);
       expect(calls.get("resolveRequestDecisions")).toHaveLength(decisions);
       expect(calls.get("strictOverrideField")).toHaveLength(overrides);
+      expect(calls.get("upstreamForMiss") ?? []).toHaveLength(upstreamGates);
     },
   );
 

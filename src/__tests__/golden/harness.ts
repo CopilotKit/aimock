@@ -256,6 +256,7 @@ export const NON_EPOCH_KEYS: Readonly<Record<string, string>> = {
   deprecated_at: "Anthropic model optional metadata, always null in synthetic catalogs",
   expiresAt: "AG-UI ISO string (rule 3)",
   observedAt: "ISO string (rule 3)",
+  resetAt: "limiter.ts internal window bookkeeping, never on the wire",
   retires_at: "Anthropic model optional metadata, always null in synthetic catalogs",
 };
 
@@ -1015,6 +1016,15 @@ function currentMalformedJsonDiagnostic() {
 
 const malformedJsonDiagnostic = currentMalformedJsonDiagnostic();
 
+/** The parsed JSON value, or undefined when `text` is not JSON. */
+function parseJsonOrUndefined(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Adapt only explicitly selected native error bodies, preserving strict bytes elsewhere. */
 function expectedForCurrentJsonParser(
   expected: string,
@@ -1025,7 +1035,10 @@ function expectedForCurrentJsonParser(
     malformedJsonDiagnostic !== "Expected property name or '}' in JSON at position 1"
   )
     return expected;
-  const parsed: unknown = JSON.parse(expected);
+  // A golden or opted-in body that is not JSON is compared byte for byte, so a
+  // bad golden gives the usual "golden mismatch" error naming its file.
+  const parsed = parseJsonOrUndefined(expected);
+  if (parsed === undefined) return expected;
   if (`${JSON.stringify(parsed, null, 2)}\n` !== expected) return expected;
   for (const path of bodyPaths) {
     let parent: unknown = parsed;
@@ -1038,8 +1051,9 @@ function expectedForCurrentJsonParser(
     const descriptor = Object.getOwnPropertyDescriptor(parent, key);
     const body: unknown = descriptor?.value;
     if (typeof body !== "string") return expected;
-    const errorBody: unknown = JSON.parse(body);
+    const errorBody = parseJsonOrUndefined(body);
     if (
+      errorBody === undefined ||
       JSON.stringify(errorBody) !== body ||
       errorBody === null ||
       typeof errorBody !== "object" ||

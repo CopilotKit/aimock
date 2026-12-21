@@ -1,5 +1,18 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Added
+
+- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`), opt-in; see the new Securing aimock page
+- Per-key upstream policy: `upstream: false`, provider and model allowlists, `rpm`, `concurrency`
+- `--access-log`: JSON lines for upstream and denied requests, sampled auth failures; opt-in
+- `--trust-proxy <n>` trusts `n` X-Forwarded-For hops for the logged client IP; opt-in
+
+### Fixed
+
+- With inbound auth on, proxying drops `?key=` and the matched secret; logs mask credential params
+
 ## [1.60.0] - 2026-12-19
 
 ### Added

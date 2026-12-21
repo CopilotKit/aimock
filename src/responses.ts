@@ -59,6 +59,7 @@ import {
   surrogateSafeChunks,
   attachSentRequest,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
 import { isReasoningModel, isXaiModel } from "./model-utils.js";
 import { matchFixtureDiagnostic, recordMatchOptions, setResponsesOfferedTools } from "./router.js";
@@ -2254,15 +2255,12 @@ export async function handleResponses(
     { ...recordMatchOptions(!!defaults.record, defaults.logger), wire: "openai-responses" },
   );
 
+  const shownUrl = redactCredentialQuery(req.url ?? "/v1/responses");
   if (fixture) {
-    defaults.logger.debug(
-      `Responses fixture matched for ${req.method ?? "POST"} ${req.url ?? "/v1/responses"}`,
-    );
+    defaults.logger.debug(`Responses fixture matched for ${req.method ?? "POST"} ${shownUrl}`);
     journal.incrementFixtureMatchCount(fixture, fixtures, testId);
   } else {
-    defaults.logger.debug(
-      `No responses fixture matched for ${req.method ?? "POST"} ${req.url ?? "/v1/responses"}`,
-    );
+    defaults.logger.debug(`No responses fixture matched for ${req.method ?? "POST"} ${shownUrl}`);
   }
 
   if (
