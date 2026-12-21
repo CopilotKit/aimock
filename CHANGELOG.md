@@ -1,17 +1,20 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.61.0] - 2026-12-21
 
 ### Added
 
-- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`), opt-in; see the new Securing aimock page
-- Per-key upstream policy: `upstream: false`, provider and model allowlists, `rpm`, `concurrency`
-- `--access-log`: JSON lines for upstream and denied requests, sampled auth failures; opt-in
-- `--trust-proxy <n>` trusts `n` X-Forwarded-For hops for the logged client IP; opt-in
+- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`), opt-in; see new Securing aimock page (#786)
+- Per-key upstream policy: `upstream: false`, provider/model allowlists, `rpm`, `concurrency` (#786)
+- `--access-log`: JSON lines for upstream and denied requests, plus `[aimock] fixture` lines (#786)
+
+### Changed
+
+- `aimock-pytest` 0.7.41 defaults to `@copilotkit/aimock` 1.61.0
 
 ### Fixed
 
-- With inbound auth on, proxying drops `?key=` and the matched secret; logs mask credential params
+- With inbound auth on, proxying drops `?key=` and the matched secret; logs mask credentials (#786)
 
 ## [1.60.0] - 2026-12-19
 
