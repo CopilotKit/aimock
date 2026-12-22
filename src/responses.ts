@@ -611,10 +611,12 @@ export function validateResponsesRequestShape(
           item.role === "user" ||
           item.role === "assistant") &&
         item.content &&
-        typeof item.content !== "string" &&
-        !Array.isArray(item.content)
+        typeof item.content !== "string"
       ) {
-        return `input[${index}].content must be a string or an array`;
+        const parts: unknown = item.content;
+        if (!Array.isArray(parts)) return `input[${index}].content must be a string or an array`;
+        const nullIndex = parts.indexOf(null);
+        if (nullIndex !== -1) return `input[${index}].content[${nullIndex}] must not be null`;
       }
     }
   }

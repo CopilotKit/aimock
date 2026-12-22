@@ -40,6 +40,21 @@ describe("WebSocket /v1/responses request validation", () => {
       "input[0].content must be a string or an array",
     ],
     [
+      "message content holds only a null part",
+      { input: [{ role: "user", content: [null] }] },
+      "input[0].content[0] must not be null",
+    ],
+    [
+      "message content has a null part after a text part",
+      {
+        input: [
+          { role: "user", content: "hello" },
+          { role: "assistant", content: [{ type: "output_text", text: "Hi!" }, null] },
+        ],
+      },
+      "input[1].content[1] must not be null",
+    ],
+    [
       "tools is not an array",
       { input: [{ role: "user", content: "hello" }], tools: "nope" },
       "tools must be an array",
