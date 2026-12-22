@@ -126,6 +126,28 @@ const controls = [
     ],
     converted: [{ role: "user", content: "hello" }],
   },
+  ...[5, "x", true].flatMap((entry) => [
+    {
+      id: `inert-${typeof entry}-block-alone`,
+      messages: [{ role: "user", content: [entry] }],
+      converted: [{ role: "user", content: null }],
+    },
+    {
+      id: `inert-${typeof entry}-block-first`,
+      messages: [{ role: "user", content: [entry, { text: "hello" }] }],
+      converted: [{ role: "user", content: "hello" }],
+    },
+    {
+      id: `inert-${typeof entry}-block-last`,
+      messages: [{ role: "user", content: [{ text: "hello" }, entry] }],
+      converted: [{ role: "user", content: "hello" }],
+    },
+  ]),
+  {
+    id: "empty-text-block",
+    messages: [{ role: "user", content: [{ text: "" }] }],
+    converted: [{ role: "user", content: "" }],
+  },
 ];
 let mock: LLMock;
 let baseUrl: string;

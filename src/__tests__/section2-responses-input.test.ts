@@ -29,12 +29,19 @@ async function post(body: unknown) {
   return { status: response.status, text: await response.text() };
 }
 
+const textPart = { type: "input_text", text: "hello" };
+
 const candidates = [
   { id: "missing-input", fields: {} },
   { id: "numeric-input", fields: { input: 42 } },
   { id: "object-input", fields: { input: {} } },
   { id: "null-item", fields: { input: [null] } },
   { id: "numeric-message-content", fields: { input: [{ role: "user", content: 42 }] } },
+  ...["system", "developer", "user", "assistant"].flatMap((role) => [
+    { id: `null-${role}-part-alone`, fields: { input: [{ role, content: [null] }] } },
+    { id: `null-${role}-part-first`, fields: { input: [{ role, content: [null, textPart] }] } },
+    { id: `null-${role}-part-last`, fields: { input: [{ role, content: [textPart, null] }] } },
+  ]),
 ];
 
 test.each(candidates)(
@@ -82,6 +89,11 @@ const controls = [
   { id: "zero-content", input: [{ role: "user", content: 0 }] },
   { id: "false-content", input: [{ role: "assistant", content: false }] },
   { id: "inert-primitive-items", input: [42, false, "ignored", []] },
+  { id: "inert-content-parts", input: [{ role: "user", content: [5, "x", false, [], {}] }] },
+  {
+    id: "ignored-item-null-content-part",
+    input: [{ type: "local_shell_call", content: [null] }],
+  },
 ];
 
 test.each(controls)("control $id preserves fixture output", async ({ id, input }) => {
