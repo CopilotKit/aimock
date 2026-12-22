@@ -179,6 +179,7 @@ function validateInteractionsInput(input: unknown): string | null {
       if (error) return error;
     }
   } else {
+    if (first && typeof first !== "object") return "input[0] must be an object";
     const nullIndex = input.findIndex((part) => part === null);
     if (nullIndex !== -1) return `input[${nullIndex}] must be an object`;
   }

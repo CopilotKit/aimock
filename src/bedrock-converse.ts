@@ -716,7 +716,7 @@ export function converseToCompletionRequest(
         .filter((b) => b.text !== undefined && b.text !== "")
         .map((b) => b.text ?? "")
         .join("");
-      const hasText = msg.content.length === 0 || msg.content.some((b) => "text" in b);
+      const hasText = msg.content.length === 0 || msg.content.some((b) => b.text !== undefined);
       messages.push({ role: "user", content: hasText ? text : null });
     } else if (msg.role === "assistant") {
       const toolUseBlocks = msg.content.filter((b) => b.toolUse);
