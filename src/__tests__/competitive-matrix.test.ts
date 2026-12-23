@@ -789,6 +789,40 @@ describe("extractFeatures keyword precision", () => {
     const features = extractFeatures(text);
     expect(features["Request journal"]).toBe(true);
   });
+
+  it("does not trigger WebSocket APIs on mokksy's admin WebSocket", () => {
+    // Verbatim from the mokksy README. This socket feeds a live stream; it does
+    // not mock an LLM WebSocket API.
+    const text = [
+      "| **Additional APIs**  | Responses (sync and SSE) | -  | -      | Generate | Agent card             | -                |",
+      '`respond.kind: "live"` holds the connection open so a test can feed it. The id of each open stream is returned in the',
+      "`x-mokksy-stream-id` response header and listed by `GET /__mokksy/streams`. Send commands",
+      "(`chunk`, `error`, `close`, `abort`) with `POST /__mokksy/streams/{id}/commands`, or as JSON text messages on the",
+      "WebSocket `GET /__mokksy/streams/{id}/ws`. In Java:",
+    ].join("\n");
+    expect(extractFeatures(text)["WebSocket APIs"]).toBe(false);
+  });
+
+  it.each([
+    "Dashboard updates in realtime at ws://localhost:8080/events.",
+    "Supports the Responses API. A WebSocket feeds the dashboard.",
+  ])("does not trigger WebSocket APIs without an LLM WebSocket API: %s", (text) => {
+    expect(extractFeatures(text)["WebSocket APIs"]).toBe(false);
+  });
+
+  it.each([
+    // The first three are VidaiMock README wording.
+    "streaming SSE, and the OpenAI Responses API's WebSocket mode",
+    "`/v1/responses` (+ WebSocket `GET /v1/responses`)",
+    "# Connect to ws://localhost:8100/v1/responses and send:",
+    "Mocks the OpenAI Realtime API",
+    "Connect to wss://localhost/v1/realtime",
+    "Supports Gemini Live sessions",
+    "Handles BidiGenerateContent messages",
+    "WebSocket support for the Responses API",
+  ])("triggers WebSocket APIs on an LLM WebSocket API: %s", (text) => {
+    expect(extractFeatures(text)["WebSocket APIs"]).toBe(true);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

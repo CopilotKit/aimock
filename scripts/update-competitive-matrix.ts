@@ -117,7 +117,22 @@ export const FEATURE_RULES = [
   },
   {
     rowLabel: "WebSocket APIs",
-    keywords: ["websocket", "realtime", "ws://", "wss://"],
+    // Evidence of an LLM WebSocket API: OpenAI Realtime, Responses over
+    // WebSocket, or Gemini Live. A bare "websocket", "realtime" or "ws://" is
+    // not enough: mokksy's only WebSocket is an admin channel that feeds a live
+    // stream ("WebSocket `GET /__mokksy/streams/{id}/ws`"). The Responses API
+    // also runs over SSE, so its name must be within 40 characters of
+    // "WebSocket", in the same sentence and line.
+    keywords: [
+      "openai realtime",
+      "realtime api",
+      "v1/realtime",
+      "gemini live",
+      "bidigeneratecontent",
+      "wss?://[^\\s`]*/v1/responses",
+      "(?:openai responses|responses api|v1/responses)[^.\\n]{0,40}(?<![a-z0-9])(?:websockets?|ws)",
+      "websockets?[^.\\n]{0,40}(?<![a-z0-9])(?:openai responses|responses api|v1/responses)",
+    ],
   },
   {
     rowLabel: "Realtime GA protocol",
