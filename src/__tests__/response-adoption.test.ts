@@ -720,6 +720,9 @@ describe("A8 complete strict adoption", () => {
       // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
       // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
       const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
+      // Gemini :batchEmbedContents (#795) reads the fixture-miss decision once and journals a
+      // strict refusal, like :embedContent.
+      const addedBatchEmbed = file === "gemini-embeddings" ? 2 : 0;
       // The Live upstream gate's denial journal entry adds no site: like an HTTP gate denial it
       // carries no strict override, because strict mode does not decide a denial.
       expect(
@@ -731,7 +734,8 @@ describe("A8 complete strict adoption", () => {
           addedThinkingBinding +
           addedThoughtSignatures +
           addedServerToolResult +
-          addedSamplingRejection,
+          addedSamplingRejection +
+          addedBatchEmbed,
       );
       for (const statement of node.statements) {
         if (

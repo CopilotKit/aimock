@@ -175,7 +175,7 @@ import {
   googleChatChunks,
   stampChatCompletion,
 } from "./gemini-thought-signatures.js";
-import { handleGeminiEmbedContent } from "./gemini-embeddings.js";
+import { handleGeminiBatchEmbedContents, handleGeminiEmbedContent } from "./gemini-embeddings.js";
 import { handleBedrock, handleBedrockStream } from "./bedrock.js";
 import { handleConverse, handleConverseStream } from "./bedrock-converse.js";
 import {
@@ -346,6 +346,8 @@ import {
   GEMINI_PATH_RE,
   GEMINI_COUNT_RE,
   GEMINI_EMBED_RE,
+  GEMINI_BATCH_EMBED_RE,
+  GEMINI_V1_ACTION_RE,
   AZURE_DEPLOYMENT_RE,
   BEDROCK_INVOKE_RE,
   BEDROCK_STREAM_RE,
@@ -496,6 +498,15 @@ const COMPAT_SUFFIXES = [
  * Skips /v1/ (already standard) and /v2/ (Cohere convention).
  */
 function normalizeCompatPath(pathname: string, logger?: Logger): string {
+  // Gemini Developer API actions under /v1/ (@google/genai with apiVersion
+  // "v1") are served by the /v1beta/ handlers. The `:action` suffix keeps
+  // OpenAI /v1/models/{id} lookups out of this rewrite.
+  if (GEMINI_V1_ACTION_RE.test(pathname)) {
+    const rewritten = "/v1beta" + pathname.slice("/v1".length);
+    if (logger) logger.debug(`Path normalized: ${pathname} → ${rewritten}`);
+    return rewritten;
+  }
+
   // Strip /openai/ prefix (Groq/OpenAI-compat alias)
   if (pathname.startsWith("/openai/")) {
     pathname = pathname.slice("/openai".length);
@@ -5479,6 +5490,29 @@ async function startServer(
         const raw = await readBody(req);
         ensureRawFixturePositions();
         await handleGeminiEmbedContent(
+          req,
+          res,
+          raw,
+          embedModel,
+          fixtures,
+          journal,
+          defaults,
+          setCorsHeaders,
+        );
+      } catch (err: unknown) {
+        routeError(req, res, err, pathname);
+      }
+      return;
+    }
+
+    // POST /v1beta/models/{model}:batchEmbedContents — Google Gemini batch embedding
+    const geminiBatchEmbedMatch = pathname.match(GEMINI_BATCH_EMBED_RE);
+    if (geminiBatchEmbedMatch && req.method === "POST") {
+      const embedModel = geminiBatchEmbedMatch[1];
+      try {
+        const raw = await readBody(req);
+        ensureRawFixturePositions();
+        await handleGeminiBatchEmbedContents(
           req,
           res,
           raw,

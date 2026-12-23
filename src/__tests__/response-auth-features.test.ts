@@ -77,8 +77,15 @@ describe("native auth bodies (policy authErrors=native) on the source HTTP and i
     "/v1beta/models/gemini-test:generateContent",
     "/v1beta/models/gemini-test:streamGenerateContent?alt=sse",
     "/v1beta/models/gemini-test:countTokens",
+    "/v1beta/models/gemini-test:batchEmbedContents",
     "/v1beta/models",
     "/v1beta/interactions",
+    // The Gemini actions Google also serves under /v1/ (#794).
+    "/v1/models/gemini-test:generateContent",
+    "/v1/models/gemini-test:streamGenerateContent?alt=sse",
+    "/v1/models/gemini-test:countTokens",
+    "/v1/models/gemini-test:embedContent",
+    "/v1/models/gemini-test:batchEmbedContents",
     "/v1/projects/p/locations/l/publishers/google/models/gemini-test:generateContent",
   ])("Google %s selects by path", async (path) => {
     const vertex = path.startsWith("/v1/projects/");

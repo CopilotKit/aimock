@@ -100,12 +100,33 @@
               <td>JSON: totalTokens</td>
             </tr>
             <tr>
+              <td>POST</td>
+              <td>/v1beta/models/:model:embedContent</td>
+              <td>JSON: embedding.values</td>
+            </tr>
+            <tr>
+              <td>POST</td>
+              <td>/v1beta/models/:model:batchEmbedContents</td>
+              <td>JSON: embeddings[].values</td>
+            </tr>
+            <tr>
               <td>WS</td>
               <td>/ws/google.ai.generativelanguage.*</td>
               <td>WebSocket JSON</td>
             </tr>
           </tbody>
         </table>
+
+        <p>
+          The <code>generateContent</code>, <code>streamGenerateContent</code>,
+          <code>countTokens</code>, <code>embedContent</code> and
+          <code>batchEmbedContents</code> actions are also served under <code>/v1/models/</code>,
+          the base the <code>@google/genai</code> SDK uses with <code>apiVersion: "v1"</code>, from
+          the same fixtures. <code>batchEmbedContents</code> matches each entry of
+          <code>requests</code> against the embedding fixtures as <code>embedContent</code> does and
+          returns one embedding per entry, in order; an unmatched entry gets the deterministic
+          fallback embedding.
+        </p>
 
         <p>
           If the client hangs up before the reply is complete, aimock stops delivery and journals
