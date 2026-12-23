@@ -125,7 +125,8 @@
           the same fixtures. <code>batchEmbedContents</code> matches each entry of
           <code>requests</code> against the embedding fixtures as <code>embedContent</code> does and
           returns one embedding per entry, in order; an unmatched entry gets the deterministic
-          fallback embedding.
+          fallback embedding. Batch requests are never proxied or recorded, even in record or
+          proxy-only mode.
         </p>
 
         <p>
@@ -234,14 +235,16 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           To get the provider-native body instead, set <code>policy.authErrors</code> to
           <code>"native"</code>, pass <code>--policy authErrors=native</code>, or send the request
           header <code>X-AIMock-Policy: authErrors=native</code>. Gemini Developer API paths under
-          <code>/v1beta/</code> (except <code>/v1beta/openai/</code>) then return Google-shaped
-          bodies. The setting changes only the body, never whether a request is accepted: every
-          supported key header is checked as usual. The no-key and wrong-key bodies match live
-          captures. To pick the body, aimock reads only <code>x-goog-api-key</code> as an API key
-          and <code>Authorization: Bearer</code> as an OAuth token, as Google does. A rejected
-          request with neither credential gets HTTP 403. Other key headers,
-          <code>Authorization: Key</code>, and a Bearer header with no token count as no credential
-          (for example, a wrong key only in <code>x-api-key</code>):
+          <code>/v1beta/</code> (except <code>/v1beta/openai/</code>), and <code>POST</code>s to the
+          five actions served under <code>/v1/models/</code>, then return Google-shaped bodies. A
+          <code>GET</code> under <code>/v1/models/</code> keeps the default body. The setting
+          changes only the body, never whether a request is accepted: every supported key header is
+          checked as usual. The no-key and wrong-key bodies match live captures. To pick the body,
+          aimock reads only <code>x-goog-api-key</code> as an API key and
+          <code>Authorization: Bearer</code> as an OAuth token, as Google does. A rejected request
+          with neither credential gets HTTP 403. Other key headers, <code>Authorization: Key</code>,
+          and a Bearer header with no token count as no credential (for example, a wrong key only in
+          <code>x-api-key</code>):
         </p>
         <div class="code-block">
           <div class="code-block-header">
@@ -254,9 +257,12 @@ curl http://localhost:4010/v1beta/models/gemini-test:countTokens \
           <code>error.status: "UNAUTHENTICATED"</code> and the ErrorInfo reason
           <code>CREDENTIALS_MISSING</code>. The ErrorInfo carries the RPC method only on
           <code>/v1beta/models</code> and <code>/v1beta/models/{id}:{action}</code> paths, where the
-          body matches live captures. Other paths omit the method. A request with a wrong or
-          malformed <code>x-goog-api-key</code> (and no wrong Bearer token) gets HTTP 400. The body
-          has <code>error.status: "INVALID_ARGUMENT"</code>, the message
+          body matches live captures, and on the five <code>/v1/models/{id}:{action}</code> paths,
+          where the method names <code>v1</code> (for example
+          <code>google.ai.generativelanguage.v1.GenerativeService.GenerateContent</code>). Other
+          paths omit the method. A request with a wrong or malformed
+          <code>x-goog-api-key</code> (and no wrong Bearer token) gets HTTP 400. The body has
+          <code>error.status: "INVALID_ARGUMENT"</code>, the message
           <code>API key not valid. Please pass a valid API key.</code>, and the ErrorInfo reason
           <code>API_KEY_INVALID</code>. A request with credentials that resolve to two different
           keys also gets HTTP 400 with <code>error.status: "INVALID_ARGUMENT"</code>, but with an
