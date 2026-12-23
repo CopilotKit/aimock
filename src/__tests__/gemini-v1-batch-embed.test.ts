@@ -94,6 +94,56 @@ describe("Gemini routes under /v1/ (#794)", () => {
     expect((await post("/v1/models/imagen-3:predict", {})).status).toBe(404);
   });
 
+  describe.each([
+    "generateContent",
+    "streamGenerateContent",
+    "countTokens",
+    "embedContent",
+    "batchEmbedContents",
+  ])("a model id ending in :%s", (action) => {
+    const path = `/v1/models/tuned:${action}`;
+
+    it("GET is still an OpenAI model lookup, and other methods still 404 under /v1/", async () => {
+      instance = await createServer(
+        [{ match: { model: `tuned:${action}` }, response: { content: "Tuned" } }],
+        { metrics: true },
+      );
+      const detail = await fetch(instance.url + path);
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toMatchObject({ id: `tuned:${action}`, object: "model" });
+      expect((await fetch(instance.url + path, { method: "DELETE" })).status).toBe(404);
+      const metrics = await (await fetch(instance.url + "/metrics")).text();
+      expect(metrics).not.toContain("/v1beta/");
+    });
+
+    it("GET is proxied to the OpenAI upstream", async () => {
+      const upstream = await createServer([
+        { match: { model: `tuned:${action}` }, response: { content: "Tuned" } },
+      ]);
+      try {
+        instance = await createServer([], {
+          record: { proxyOnly: true, providers: { openai: upstream.url } },
+        });
+        const res = await fetch(instance.url + path);
+        expect(res.status).toBe(200);
+        expect((await res.json()).id).toBe(`tuned:${action}`);
+        expect(instance.journal.getLast()?.response.source).toBe("proxy");
+      } finally {
+        await new Promise<void>((resolve) => upstream.server.close(() => resolve()));
+      }
+    });
+
+    it("GET keeps the OpenAI auth error under the native policy", async () => {
+      instance = await createServer([], {
+        auth: { apiKeys: ["accepted"] },
+        policy: { authErrors: "native" },
+      });
+      const res = await fetch(instance.url + path, { headers: { "x-goog-api-key": "bogus" } });
+      expect(res.status).toBe(401);
+      expect((await res.json()).error.code).toBe("invalid_api_key");
+    });
+  });
+
   it("the installed @google/genai SDK with apiVersion v1 gets the fixture", async () => {
     instance = await createServer([chatFixture, alpha, beta]);
     const ai = new GoogleGenAI({

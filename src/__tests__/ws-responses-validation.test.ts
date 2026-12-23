@@ -73,6 +73,22 @@ describe("WebSocket /v1/responses request validation", () => {
     });
   });
 
+  // A compaction request is answered without converting its input.
+  it.each(["system", "developer", "user", "assistant"])(
+    "still compacts a history whose %s message has a null part, over HTTP and WebSocket",
+    async (role) => {
+      const input = [{ role, content: [null] }, { type: "compaction_trigger" }];
+      expect(await sendCreate({ input })).toMatchObject({ type: "response.created" });
+      const res = await fetch(instance!.url + "/v1/responses", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-4", input }),
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).output).toMatchObject([{ type: "compaction" }]);
+    },
+  );
+
   it("journals the rejected request with status 400", async () => {
     await sendCreate({ input: 5 });
     const last = instance!.journal.getAll().at(-1);
