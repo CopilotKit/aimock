@@ -589,7 +589,8 @@ export function validateResponsesTools(tools: unknown): string | undefined {
 /**
  * The request-shape check shared by the HTTP and WebSocket handlers. Guards only shapes consumed by
  * input conversion: other item fields may be intentionally ignored, and falsy message content
- * normalizes to empty text. Returns the 400 message, or `undefined` when the request is usable.
+ * normalizes to empty text. A compaction request is never converted, so its `null` content parts
+ * pass. Returns the 400 message, or `undefined` when the request is usable.
  * `requireInput: false` lets an absent or `null` `input` through (a WebSocket `response.create` may omit it,
  * and the WebSocket handler has always read `null` as no new items).
  */
@@ -615,7 +616,7 @@ export function validateResponsesRequestShape(
       ) {
         const parts: unknown = item.content;
         if (!Array.isArray(parts)) return `input[${index}].content must be a string or an array`;
-        const nullIndex = parts.indexOf(null);
+        const nullIndex = isCompactionRequest(req) ? -1 : parts.indexOf(null);
         if (nullIndex !== -1) return `input[${index}].content[${nullIndex}] must not be null`;
       }
     }

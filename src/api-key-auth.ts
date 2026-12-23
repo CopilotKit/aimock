@@ -596,10 +596,11 @@ export function writeApiKeyHttpRejection(
   pathname = "",
   authErrors: "legacy" | "native" = "legacy",
   reason: AuthRejectionReason,
+  method?: string,
 ): void {
   setCorsHeaders(res);
   // The 1.45 body stays the default on every route; native bodies are opt-in.
-  const dialect = authErrors === "native" ? authErrorDialectForPath(pathname) : "openai";
+  const dialect = authErrors === "native" ? authErrorDialectForPath(pathname, method) : "openai";
   // On the Gemini Developer API the reason comes from googleApiKeyRejectionReason:
   // 403 for no x-goog-api-key or bearer token, 400 API_KEY_INVALID for a wrong
   // or malformed x-goog-api-key, 401 UNAUTHENTICATED for a wrong bearer token,
@@ -608,7 +609,7 @@ export function writeApiKeyHttpRejection(
   // header next to one valid Google key gets 400 or 401 by the same function.
   // Vertex and /v1beta/openai/ paths keep the 401 UNAUTHENTICATED body.
   const googleApiKeyRejection: GoogleApiKeyRejection | undefined =
-    dialect === "gemini" && isGeminiDeveloperApiPath(pathname) ? reason : undefined;
+    dialect === "gemini" && isGeminiDeveloperApiPath(pathname, method) ? reason : undefined;
   const googleMethod =
     googleApiKeyRejection === "unauthenticated" ? googleMethodForPath(pathname) : undefined;
   // Anthropic returns the same request id in the request-id header and the body.

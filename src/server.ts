@@ -497,11 +497,15 @@ const COMPAT_SUFFIXES = [
  * Strips /openai/ prefix and rewrites paths ending in known suffixes to /v1/<suffix>.
  * Skips /v1/ (already standard) and /v2/ (Cohere convention).
  */
-function normalizeCompatPath(pathname: string, logger?: Logger): string {
+function normalizeCompatPath(
+  pathname: string,
+  method: string | undefined,
+  logger?: Logger,
+): string {
   // Gemini Developer API actions under /v1/ (@google/genai with apiVersion
-  // "v1") are served by the /v1beta/ handlers. The `:action` suffix keeps
-  // OpenAI /v1/models/{id} lookups out of this rewrite.
-  if (GEMINI_V1_ACTION_RE.test(pathname)) {
+  // "v1") are served by the /v1beta/ handlers. They are POST only: a GET is an
+  // OpenAI /v1/models/{id} lookup, whose id may itself end in `:action`.
+  if (method === "POST" && GEMINI_V1_ACTION_RE.test(pathname)) {
     const rewritten = "/v1beta" + pathname.slice("/v1".length);
     if (logger) logger.debug(`Path normalized: ${pathname} → ${rewritten}`);
     return rewritten;
@@ -552,7 +556,10 @@ function normalizeCompatPath(pathname: string, logger?: Logger): string {
  * provider-prefix aliases such as /openai/v1/_requests.
  */
 function isControlSurface(pathname: string): boolean {
-  return pathname.startsWith(CONTROL_PREFIX) || normalizeCompatPath(pathname) === REQUESTS_PATH;
+  return (
+    pathname.startsWith(CONTROL_PREFIX) ||
+    normalizeCompatPath(pathname, undefined) === REQUESTS_PATH
+  );
 }
 
 /**
@@ -4165,7 +4172,7 @@ async function startServer(
         const authErrors = resolvePolicy(defaults, req.headers, () => {}).authErrors;
         // Native Gemini Developer API bodies follow the headers Google reads as credentials.
         const reason =
-          authErrors === "native" && isGeminiDeveloperApiPath(pathname)
+          authErrors === "native" && isGeminiDeveloperApiPath(pathname, req.method)
             ? googleApiKeyRejectionReason(req, resolvedAuth.policy)
             : authResult.reason;
         writeApiKeyHttpRejection(
@@ -4175,6 +4182,7 @@ async function startServer(
           pathname,
           authErrors,
           reason,
+          req.method,
         );
         upstreamGate?.logAuthFailure(clientIpOf(req), req.url ?? pathname, res.statusCode, reason);
         return;
@@ -4236,7 +4244,7 @@ async function startServer(
       writeErrorResponse(
         res,
         400,
-        invalidMisbehaviorHeaderEnvelope(normalizeCompatPath(pathname), detail),
+        invalidMisbehaviorHeaderEnvelope(normalizeCompatPath(pathname, req.method), detail),
       );
       return;
     }
@@ -4259,7 +4267,7 @@ async function startServer(
           await handleCatalogRecordReplay(
             req,
             res,
-            normalizeCompatPath(pathname),
+            normalizeCompatPath(pathname, req.method),
             fixtures,
             journal,
             defaults,
@@ -4508,7 +4516,7 @@ async function startServer(
 
     // Normalize OpenAI-compatible paths (strip /openai/ prefix + rewrite arbitrary prefixes)
     if (!azureDeploymentId) {
-      pathname = normalizeCompatPath(pathname, logger);
+      pathname = normalizeCompatPath(pathname, req.method, logger);
     }
 
     // Health / readiness probes
@@ -6347,7 +6355,7 @@ async function startServer(
     // Read before normalizeCompatPath rewrites the Codex backend path to /v1/responses.
     const codexBackend = CODEX_RESPONSES_RE.test(pathname);
     if (!pathname.match(AZURE_DEPLOYMENT_RE)) {
-      pathname = normalizeCompatPath(pathname, logger);
+      pathname = normalizeCompatPath(pathname, req.method, logger);
     }
 
     if (
