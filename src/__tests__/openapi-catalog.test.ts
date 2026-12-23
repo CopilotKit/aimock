@@ -2106,8 +2106,7 @@ describe("OpenAPI route catalog", () => {
     ];
     for (const r of ROUTE_DEFINITIONS) {
       const operation = doc.paths[r.path]?.[r.method.toLowerCase()] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       if (operation === undefined) throw new Error(`missing operation ${r.method} ${r.path}`);
       const responses = operation.responses as Record<string, unknown>;
       // 400 is always the validation error; anything else (200, 204, or the

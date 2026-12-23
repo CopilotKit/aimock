@@ -408,9 +408,7 @@ const HEADERS: Record<string, string> = {
  * so the scan must not treat it as "nothing changed".
  */
 export type FetchResult =
-  | { status: "ok"; text: string }
-  | { status: "missing" }
-  | { status: "failed"; reason: string };
+  { status: "ok"; text: string } | { status: "missing" } | { status: "failed"; reason: string };
 
 /** A source that could not be fetched, recorded per competitor and file. */
 export interface FetchFailure {

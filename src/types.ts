@@ -1224,11 +1224,7 @@ export type MisbehaviorFault = MisbehaviorCommon &
     | {
         fault: "tool-args-schema-violation";
         violation?:
-          | "missing-required"
-          | "wrong-type"
-          | "extra-property"
-          | "enum-mismatch"
-          | "not-object";
+          "missing-required" | "wrong-type" | "extra-property" | "enum-mismatch" | "not-object";
         property?: string;
       }
     | { fault: "tool-unknown-name"; name?: string }
@@ -2547,20 +2543,15 @@ export type McpFakeStructuredResult = Record<string, unknown> & {
  * allowed and served as given.
  */
 export type McpFakeResult =
-  | string
-  | McpFakeContentBlock[]
-  | McpFakeFullResult
-  | McpFakeStructuredResult;
+  string | McpFakeContentBlock[] | McpFakeFullResult | McpFakeStructuredResult;
 
 /** How a call entry matches: exactly one of `args` / `anyArgs`. */
 export type McpFakeCallMatch =
-  | { args: Record<string, unknown>; anyArgs?: never }
-  | { anyArgs: true; args?: never };
+  { args: Record<string, unknown>; anyArgs?: never } | { anyArgs: true; args?: never };
 
 /** What a call entry answers: exactly one of `result` / `error`. */
 export type McpFakeCallAnswer =
-  | { result: McpFakeResult; error?: never }
-  | { error: string; result?: never };
+  { result: McpFakeResult; error?: never } | { error: string; result?: never };
 
 /** One ordered answer for a tool. */
 export type McpFakeCall = McpFakeCallMatch &

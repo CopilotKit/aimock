@@ -225,9 +225,7 @@ describe("competitive-matrix scan when GitHub fetches fail", () => {
 // the run fails whenever a competitor's scan came back with nothing.
 type Outcome = "ok" | "empty" | "nocontent" | "large" | "largefail" | "404" | "500";
 type Expect =
-  | { result: "proceed" }
-  | { result: "warn"; warning: string }
-  | { result: "fail"; lines: string[] };
+  { result: "proceed" } | { result: "warn"; warning: string } | { result: "fail"; lines: string[] };
 
 /** The package.json text the stub returns for the target with outcome "ok". */
 const STUB_PKG_TEXT = JSON.stringify({ name: "stub-pkg" });

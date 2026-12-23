@@ -433,7 +433,7 @@ function splitsSurrogatePair(text: string, at: number): boolean {
  */
 export function surrogateSafeChunks(text: string, chunkSize: number): string[] {
   const chunks: string[] = [];
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     let end = Math.min(i + chunkSize, text.length);
     const high = text.charCodeAt(end - 1);
     const low = text.charCodeAt(end);

@@ -85,13 +85,7 @@ const variants: Array<{ id: string; response: FixtureResponse }> = [
 ];
 
 type Shape =
-  | "openai"
-  | "openrouter"
-  | "messages"
-  | "google"
-  | "bedrock"
-  | "ollama"
-  | "interactions";
+  "openai" | "openrouter" | "messages" | "google" | "bedrock" | "ollama" | "interactions";
 
 interface Route {
   path: string;
@@ -297,7 +291,7 @@ async function start(
  */
 function eventStreamPayloads(buf: Buffer): string[] {
   const payloads: string[] = [];
-  for (let offset = 0; offset < buf.length; ) {
+  for (let offset = 0; offset < buf.length;) {
     const total = buf.readUInt32BE(offset);
     const headers = buf.readUInt32BE(offset + 4);
     if (total < 16 || offset + total > buf.length) throw new Error("bad event-stream frame");

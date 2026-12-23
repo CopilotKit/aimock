@@ -171,8 +171,7 @@ export interface DeprecationCandidate {
 }
 
 export type DeprecationCheckResult =
-  | { status: "skipped"; reason: string }
-  | { status: "checked"; candidates: DeprecationCandidate[] };
+  { status: "skipped"; reason: string } | { status: "checked"; candidates: DeprecationCandidate[] };
 
 /**
  * Pure `classified − live` diff for one provider, given an already-fetched

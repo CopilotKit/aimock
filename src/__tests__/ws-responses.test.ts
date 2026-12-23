@@ -1031,8 +1031,7 @@ describe("WebSocket /v1/responses encrypted reasoning", () => {
 
       const events = await collectUntilCompleted(ws);
       const done = reasoningDone(events) as
-        | { id: string; summary: unknown[]; encrypted_content?: string }
-        | undefined;
+        { id: string; summary: unknown[]; encrypted_content?: string } | undefined;
       expect(done, "no done reasoning item").toBeDefined();
       expect(done!.summary).toEqual([]);
       expect(done!.encrypted_content).toBe(expectedBlob(done!.id));

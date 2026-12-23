@@ -86,8 +86,7 @@ function streamDeltaTexts(rawBody: string): string {
     .filter((e) => e.event === "content-delta")
     .map((e) => {
       const delta = e.data.delta as
-        | { message?: { content?: { type?: string; text?: string } } }
-        | undefined;
+        { message?: { content?: { type?: string; text?: string } } } | undefined;
       return delta?.message?.content?.text ?? "";
     })
     .join("");

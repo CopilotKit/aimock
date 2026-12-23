@@ -37,10 +37,7 @@ export interface StreamingTaskPatternEntry {
 }
 
 export type PatternEntry =
-  | MessagePatternEntry
-  | TaskPatternEntry
-  | StreamingTaskPatternEntry
-  | ConversationPatternEntry;
+  MessagePatternEntry | TaskPatternEntry | StreamingTaskPatternEntry | ConversationPatternEntry;
 
 // ---- Helpers ----
 

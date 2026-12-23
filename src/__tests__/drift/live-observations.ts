@@ -2,12 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isKnownSurface } from "./surface-registry.js";
 
 export type ObservationBody =
-  | null
-  | boolean
-  | number
-  | string
-  | ObservationBody[]
-  | { [key: string]: ObservationBody };
+  null | boolean | number | string | ObservationBody[] | { [key: string]: ObservationBody };
 export interface ObservedResponse {
   status: number;
   body: ObservationBody;

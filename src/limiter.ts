@@ -150,8 +150,7 @@ export interface ConcurrencyTicket {
 }
 
 export type AcquireResult =
-  | { limited: false; ticket: ConcurrencyTicket; limit: number; remaining: number }
-  | LimitDenial;
+  { limited: false; ticket: ConcurrencyTicket; limit: number; remaining: number } | LimitDenial;
 
 export interface ConcurrencyLimiterOptions {
   /** Requests in flight allowed per scope. */

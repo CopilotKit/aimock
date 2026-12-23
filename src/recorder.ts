@@ -427,9 +427,7 @@ export type ProxyOutcome = "not_configured" | "relayed" | "handled_by_hook";
  *    (e.g. setting `X-AIMock-Record-Error` on a relay response).
  */
 export type PersistFixtureResult =
-  | { kind: "skipped" }
-  | { kind: "written"; filepath: string }
-  | { kind: "failed"; error: string };
+  { kind: "skipped" } | { kind: "written"; filepath: string } | { kind: "failed"; error: string };
 
 /**
  * Make an arbitrary string safe to set as an HTTP header value. Node's
@@ -2638,8 +2636,7 @@ function buildFixtureResponse(
       const converseSignature = reasoningBlocks
         .map((b) => {
           const rt = (b.reasoningContent as Record<string, unknown>)?.reasoningText as
-            | Record<string, unknown>
-            | undefined;
+            Record<string, unknown> | undefined;
           return typeof rt?.signature === "string" ? rt.signature : undefined;
         })
         .filter((one): one is string => !!one)
