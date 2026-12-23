@@ -85,7 +85,9 @@ Options:
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
                             authErrors=legacy|native (default: legacy),
-                            modelCatalog=legacy|native (default: legacy)
+                            modelCatalog=legacy|native (default: legacy),
+                            developerMessages=off|match (default: off; match lets systemMessage
+                            fixtures read Chat Completions developer messages)
       --journal-max <n>     Max request entries retained in memory (default: 1000, 0 = unbounded)
       --journal-body-cap <bytes>  Max size of each request body a journal entry keeps; bigger ones
                             are kept as a truncation marker (default: 65536, 0 = keep whole)

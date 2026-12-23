@@ -9,6 +9,7 @@ export function parsePolicyEntry(
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
   | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
+  | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: false; reason: string } {
   if (key === "requiredHeaders") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -24,6 +25,13 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "legacy" or "native".' };
   }
+  if (key === "developerMessages") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "match") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "match".' };
+  }
   return { ok: false, reason: "unknown policy key." };
 }
 
@@ -33,6 +41,7 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else target[entry.key] = entry.value;
 }
 
@@ -90,6 +99,7 @@ export function resolvePolicy(
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
+    developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
   });
 }
 

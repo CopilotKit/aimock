@@ -24,6 +24,7 @@ export interface AimockHandle {
 // @public (undocumented)
 interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     requiredHeaders?: "off" | "enforce";
 }
