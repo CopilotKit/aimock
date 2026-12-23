@@ -2052,6 +2052,12 @@ export interface AimockPolicy {
    * `GET /v1/models/{id}` and the Gemini catalog routes always select by request.
    */
   modelCatalog?: "legacy" | "native";
+  /**
+   * Whether `match.systemMessage` also reads `developer` messages on OpenAI-style
+   * Chat Completions requests. Default "off" reads only `system` messages. "match"
+   * joins `system` and `developer` text in request order.
+   */
+  developerMessages?: "off" | "match";
 }
 
 export interface MockServerOptions {

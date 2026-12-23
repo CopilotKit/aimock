@@ -1031,6 +1031,7 @@ export class AimockFakesReportError extends Error {
 // @public (undocumented)
 export interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     requiredHeaders?: "off" | "enforce";
 }
@@ -3605,6 +3606,7 @@ export function matchFixtureDiagnostic(fixtures: Fixture[], req: ChatCompletionR
 
 // @public
 interface MatchOptions {
+    developerMessages?: "off" | "match";
     logger?: {
         warn(...args: unknown[]): void;
     };

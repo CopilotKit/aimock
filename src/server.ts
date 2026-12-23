@@ -2082,6 +2082,7 @@ async function handleCompletions(
       defaults.logger,
     ),
     wire: "openai-chat",
+    developerMessages: resolvePolicy(defaults, req.headers).developerMessages,
   };
 
   // OpenRouter `models[]` fallback simulation. When the request arrived on the
