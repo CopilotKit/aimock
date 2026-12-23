@@ -251,8 +251,7 @@ const LOOKUPS: Record<string, Lookup> = {
 
   async openrouter(model, key, ctx) {
     let listing = ctx.cache.get("openrouter") as
-      | Promise<Response | { id: string; expiration_date?: string | null }[]>
-      | undefined;
+      Promise<Response | { id: string; expiration_date?: string | null }[]> | undefined;
     if (!listing) {
       listing = getJson(ctx, "https://openrouter.ai/api/v1/models", {
         Authorization: `Bearer ${key}`,

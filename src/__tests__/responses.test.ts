@@ -2414,8 +2414,7 @@ describe("reasoning.encrypted_content emission", () => {
     it(`non-streaming ${label} with NO declared summary carries an empty-summary item + blob when opted in`, async () => {
       const output = await nonStreamReasoning(fixture, msg);
       const r = output.find((o) => o.type === "reasoning") as
-        | { id: string; summary: unknown[]; encrypted_content?: string }
-        | undefined;
+        { id: string; summary: unknown[]; encrypted_content?: string } | undefined;
       expect(r, "no reasoning output item").toBeDefined();
       expect(r!.summary).toEqual([]);
       expect(r!.encrypted_content).toBe(expectedBlob(r!.id));
@@ -2426,11 +2425,9 @@ describe("reasoning.encrypted_content emission", () => {
     it(`streaming ${label} with NO declared summary carries an empty-summary item + blob when opted in`, async () => {
       const events = await streamReasoning(fixture, msg, OPT_IN);
       const added = reasoningItem(events, "added") as
-        | { id: string; summary: unknown[]; encrypted_content?: string }
-        | undefined;
+        { id: string; summary: unknown[]; encrypted_content?: string } | undefined;
       const done = reasoningItem(events, "done") as
-        | { id: string; summary: unknown[]; encrypted_content?: string }
-        | undefined;
+        { id: string; summary: unknown[]; encrypted_content?: string } | undefined;
       expect(added, "no added reasoning item").toBeDefined();
       expect(done, "no done reasoning item").toBeDefined();
       expect(added!.summary).toEqual([]);

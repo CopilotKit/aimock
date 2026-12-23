@@ -636,10 +636,7 @@ export function resolveChaosLatencyMs(
  * The first three are collectively "gone": see {@link responseGone}.
  */
 export type ResponseUnwritableReason =
-  | "chaos-disconnected"
-  | "already-ended"
-  | "client-gone"
-  | "headers-sent";
+  "chaos-disconnected" | "already-ended" | "client-gone" | "headers-sent";
 
 /**
  * Responses this module destroyed itself, through the `disconnect` chaos

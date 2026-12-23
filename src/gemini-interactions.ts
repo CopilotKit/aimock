@@ -316,10 +316,7 @@ export function geminiInteractionsToCompletionRequest(
     } else if (Array.isArray(req.input)) {
       // Could be Turn[], a role-less result list (a user turn), Step[], or Content[]
       const firstItem = req.input[0] as
-        | InteractionsTurn
-        | InteractionsStep
-        | InteractionsContentBlock
-        | undefined;
+        InteractionsTurn | InteractionsStep | InteractionsContentBlock | undefined;
       const isStepArray =
         !!firstItem &&
         !("role" in firstItem) &&

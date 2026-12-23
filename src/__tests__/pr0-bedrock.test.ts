@@ -103,7 +103,7 @@ async function invoke(mode: (typeof modes)[number], args: string | undefined) {
       expect(wireResponse.status).toBe(status);
       const frames = Buffer.from(await wireResponse.arrayBuffer());
       rawFramesBase64 = frames.toString("base64");
-      for (let offset = 0; offset < frames.length; ) {
+      for (let offset = 0; offset < frames.length;) {
         expect(frames.length - offset).toBeGreaterThanOrEqual(16);
         const length = frames.readUInt32BE(offset);
         const headersLength = frames.readUInt32BE(offset + 4);

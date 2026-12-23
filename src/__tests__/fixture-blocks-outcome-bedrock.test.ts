@@ -21,7 +21,7 @@ afterEach(async () => {
 // Verify both CRCs while decoding the actual binary HTTP response.
 function decodeFrames(buffer: Buffer): unknown[] {
   const frames: unknown[] = [];
-  for (let offset = 0; offset < buffer.length; ) {
+  for (let offset = 0; offset < buffer.length;) {
     expect(buffer.length - offset).toBeGreaterThanOrEqual(16);
     const length = buffer.readUInt32BE(offset);
     const headers = buffer.readUInt32BE(offset + 4);

@@ -2759,13 +2759,11 @@ export function buildResponsesMisbehavior(
   emitEncryptedReasoning = false,
 ) {
   const response = plan.response;
-  if (
-    !(
-      isCombinedFixtureResponse(response) ||
-      isTextResponse(response) ||
-      isToolCallResponse(response)
-    )
-  ) {
+  if (!(
+    isCombinedFixtureResponse(response) ||
+    isTextResponse(response) ||
+    isToolCallResponse(response)
+  )) {
     throw new Error("Responses misbehavior requires a prepared chat response");
   }
   const overrides = extractOverrides(response);

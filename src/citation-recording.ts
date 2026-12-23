@@ -475,15 +475,13 @@ export class CitationRecording {
 
   /** The blocks `base` holds, or the order its flat fields imply. */
   private baseBlocks(base: CollapseResult, content: string): ResponsesFixtureBlock[] {
-    const customs = (base.customToolCalls ?? []).map(
-      (call): ResponsesFixtureBlock => ({
-        type: "customToolCall",
-        name: call.name,
-        input: call.input,
-        ...(call.id !== undefined ? { id: call.id } : {}),
-        ...(call.namespace !== undefined ? { namespace: call.namespace } : {}),
-      }),
-    );
+    const customs = (base.customToolCalls ?? []).map((call): ResponsesFixtureBlock => ({
+      type: "customToolCall",
+      name: call.name,
+      input: call.input,
+      ...(call.id !== undefined ? { id: call.id } : {}),
+      ...(call.namespace !== undefined ? { namespace: call.namespace } : {}),
+    }));
     if (base.responsesBlocks) return base.responsesBlocks.map((block) => ({ ...block }));
     if (base.blocks) return [...base.blocks.map((block) => ({ ...block })), ...customs];
     return [

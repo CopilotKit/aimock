@@ -224,7 +224,7 @@ function send(url: string, path: string, body: unknown, opts: SendOptions = {}):
 function frames(framing: Framing, bytes: Buffer): string[] {
   if (framing === "eventstream") {
     const out: string[] = [];
-    for (let offset = 0; offset + 12 <= bytes.length; ) {
+    for (let offset = 0; offset + 12 <= bytes.length;) {
       const length = bytes.readUInt32BE(offset);
       if (offset + length > bytes.length) break;
       const headerLength = bytes.readUInt32BE(offset + 4);

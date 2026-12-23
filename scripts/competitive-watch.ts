@@ -49,8 +49,7 @@ export type WatchSection =
   | { kind: "element"; tag: "article" | "main" };
 
 export type WatchTarget =
-  | { kind: "html"; url: string; section: WatchSection }
-  | { kind: "npm"; package: string };
+  { kind: "html"; url: string; section: WatchSection } | { kind: "npm"; package: string };
 
 export interface WatchCheck {
   /** Kebab-case, unique within its source. A key in the state file. */

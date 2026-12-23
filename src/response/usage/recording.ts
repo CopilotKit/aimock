@@ -24,11 +24,7 @@ interface CaptureContext {
   observation: unknown;
 }
 type CaptureMode =
-  | "last-nonempty"
-  | "transcription-object"
-  | "sanitize"
-  | "anthropic-merge"
-  | "omit";
+  "last-nonempty" | "transcription-object" | "sanitize" | "anthropic-merge" | "omit";
 
 /** Content-type precedence matches the content dispatcher, including its SSE fallback. */
 function selectedFamily(context: CaptureContext): BodyFamily | undefined {

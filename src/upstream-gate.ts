@@ -78,8 +78,7 @@ export type UpstreamDenial =
     };
 
 export type AdmitResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly denial: UpstreamDenial };
+  { readonly ok: true } | { readonly ok: false; readonly denial: UpstreamDenial };
 
 export interface UpstreamRequestInfo {
   /** The provider the request goes to (a RecordProviderKey). */

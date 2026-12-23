@@ -82,11 +82,7 @@ import { buildOpenAIError } from "./response/errors.js";
 export type VectorStoreStatus = "expired" | "in_progress" | "completed";
 export type VectorStoreFileStatus = "in_progress" | "completed" | "failed" | "cancelled";
 export type VectorFileBatchStatus =
-  | "in_progress"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "cancelling";
+  "in_progress" | "completed" | "failed" | "cancelled" | "cancelling";
 
 export interface VectorStoreObject {
   id: string;

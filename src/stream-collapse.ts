@@ -2308,8 +2308,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
     if (parsed.contentBlockStart) {
       const blockStart = parsed.contentBlockStart as Record<string, unknown>;
       const index = (parsed.contentBlockIndex ?? blockStart.contentBlockIndex) as
-        | number
-        | undefined;
+        number | undefined;
       const start = blockStart.start as Record<string, unknown> | undefined;
       if (start?.toolUse) {
         if (index !== undefined) {
@@ -2340,8 +2339,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
     if (parsed.contentBlockDelta) {
       const blockDelta = parsed.contentBlockDelta as Record<string, unknown>;
       const index = (parsed.contentBlockIndex ?? blockDelta.contentBlockIndex) as
-        | number
-        | undefined;
+        number | undefined;
       const delta = blockDelta.delta as Record<string, unknown> | undefined;
       if (!delta) continue;
 

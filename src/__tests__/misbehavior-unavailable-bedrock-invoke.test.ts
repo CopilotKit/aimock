@@ -65,7 +65,7 @@ async function request(mode: (typeof modes)[number], headers: Record<string, str
   );
   const events: unknown[] = [];
   if (result.headers.get("content-type")?.includes("eventstream")) {
-    for (let offset = 0; offset < bytes.length; ) {
+    for (let offset = 0; offset < bytes.length;) {
       const length = bytes.readUInt32BE(offset);
       const headerLength = bytes.readUInt32BE(offset + 4);
       expect(length).toBeGreaterThanOrEqual(16 + headerLength);
