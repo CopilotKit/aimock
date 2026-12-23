@@ -9,6 +9,7 @@ import {
   type GoogleApiKeyRejection,
 } from "./response/errors.js";
 import { authErrorDialectForPath, isGeminiDeveloperApiPath } from "./response/profiles.js";
+import { GEMINI_V1_ACTION_RE } from "./route-registry.js";
 import { anthropicRequestId } from "./request-id.js";
 
 export const INBOUND_API_KEY_HEADERS = [
@@ -554,9 +555,12 @@ function isUsableKey(value: string, policy: ApiKeyPolicy): boolean {
 function googleMethodForPath(pathname: string): string | undefined {
   if (pathname === "/v1beta/models")
     return "google.ai.generativelanguage.v1beta.ModelService.ListModels";
-  const action = /^\/v1beta\/models\/[^/:]+:([A-Za-z]+)$/.exec(pathname)?.[1];
-  if (action === undefined) return undefined;
-  return `google.ai.generativelanguage.v1beta.GenerativeService.${action[0].toUpperCase()}${action.slice(1)}`;
+  const match = /^\/(v1beta|v1)\/models\/[^/:]+:([A-Za-z]+)$/.exec(pathname);
+  if (match === null) return undefined;
+  const [, version, action] = match;
+  // A /v1/ path names a Gemini method only for the actions aimock serves there.
+  if (version === "v1" && !GEMINI_V1_ACTION_RE.test(pathname)) return undefined;
+  return `google.ai.generativelanguage.${version}.GenerativeService.${action[0].toUpperCase()}${action.slice(1)}`;
 }
 
 /**

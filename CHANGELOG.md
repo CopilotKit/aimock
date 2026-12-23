@@ -1,5 +1,14 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini generate, stream, countTokens and embed routes under `/v1/` no longer 404 (#797)
+- Serve Gemini `:batchEmbedContents` on `/v1beta` and `/v1`, one fixture match per request (#797)
+- Malformed Responses/Converse/Interactions content returns 400s, not 500s (#793)
+- `systemMessage` fixtures also match OpenAI `developer` messages (#785)
+
 ## [1.61.0] - 2026-12-21
 
 ### Added
