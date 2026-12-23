@@ -4718,12 +4718,17 @@ interface OllamaMessage {
     // (undocumented)
     role: "system" | "user" | "assistant" | "tool";
     // (undocumented)
+    tool_call_id?: string;
+    // (undocumented)
     tool_calls?: Array<{
+        id?: string;
         function: {
             name: string;
             arguments: unknown;
         };
     }>;
+    // (undocumented)
+    tool_name?: string;
 }
 
 // @public (undocumented)

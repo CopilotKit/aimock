@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Fixed
+
+- Ollama `/api/chat` keeps tool call ids, and pairs tool results by `tool_call_id` or `tool_name`
+
 ## [1.62.0] - 2026-12-23
 
 ### Added

@@ -2090,6 +2090,111 @@ describe("ollamaToCompletionRequest (tool_calls on assistant messages)", () => {
 
 // ─── Fix: images field preserved on OllamaMessage ─────────────────────────
 
+describe("ollamaToCompletionRequest (tool result ids)", () => {
+  const call = (name: string, city: string, id?: string) => ({
+    ...(id !== undefined && { id }),
+    function: { name, arguments: { city } },
+  });
+  const toolIds = (messages: Parameters<typeof ollamaToCompletionRequest>[0]["messages"]) =>
+    ollamaToCompletionRequest({ model: "llama3", messages })
+      .messages.filter((m) => m.role === "tool")
+      .map((m) => m.tool_call_id);
+
+  it("keeps explicit tool call ids on out-of-order parallel results", () => {
+    const messages = [
+      {
+        role: "assistant" as const,
+        content: "",
+        tool_calls: [
+          call("get_weather", "Tokyo", "call_tokyo"),
+          call("get_weather", "NYC", "call_nyc"),
+        ],
+      },
+      { role: "tool" as const, content: "70", tool_name: "get_weather", tool_call_id: "call_nyc" },
+      {
+        role: "tool" as const,
+        content: "85",
+        tool_name: "get_weather",
+        tool_call_id: "call_tokyo",
+      },
+    ];
+    const result = ollamaToCompletionRequest({ model: "llama3", messages });
+    expect(result.messages[0].tool_calls!.map((tc) => tc.id)).toEqual(["call_tokyo", "call_nyc"]);
+    expect(toolIds(messages)).toEqual(["call_nyc", "call_tokyo"]);
+  });
+
+  it("pairs results by tool_name when they carry no id", () => {
+    expect(
+      toolIds([
+        {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            call("get_weather", "Tokyo"),
+            call("get_time", "Tokyo"),
+            call("get_weather", "NYC"),
+          ],
+        },
+        { role: "tool", content: "09:00", tool_name: "get_time" },
+        { role: "tool", content: "85", tool_name: "get_weather" },
+        { role: "tool", content: "70", tool_name: "get_weather" },
+      ]),
+    ).toEqual(["call_1", "call_0", "call_2"]);
+  });
+
+  it("does not pair by name with a call another result answers by id", () => {
+    expect(
+      toolIds([
+        {
+          role: "assistant",
+          content: "",
+          tool_calls: [call("get_weather", "Tokyo", "a"), call("get_weather", "NYC", "b")],
+        },
+        { role: "tool", content: "70", tool_name: "get_weather" },
+        { role: "tool", content: "85", tool_name: "get_weather", tool_call_id: "a" },
+      ]),
+    ).toEqual(["b", "a"]);
+  });
+
+  it("pairs each round with its own assistant message", () => {
+    expect(
+      toolIds([
+        { role: "assistant", content: "", tool_calls: [call("get_weather", "Tokyo", "first")] },
+        { role: "tool", content: "85", tool_name: "get_weather" },
+        { role: "assistant", content: "", tool_calls: [call("get_weather", "NYC", "second")] },
+        { role: "tool", content: "70", tool_name: "get_weather" },
+      ]),
+    ).toEqual(["first", "second"]);
+  });
+
+  it("leaves a result without an id or a matching name unpaired", () => {
+    expect(
+      toolIds([
+        { role: "assistant", content: "", tool_calls: [call("get_weather", "Tokyo")] },
+        { role: "tool", content: "85" },
+        { role: "tool", content: "85", tool_name: "other", tool_call_id: "" },
+      ]),
+    ).toEqual([undefined, undefined]);
+  });
+
+  it("serves a toolCallId fixture on /api/chat", async () => {
+    instance = await createServer([
+      { match: { toolCallId: "call_nyc" }, response: { content: "70 in NYC" } },
+      { match: { userMessage: "weather" }, response: { content: "first turn" } },
+    ]);
+    const res = await post(`${instance.url}/api/chat`, {
+      model: "llama3",
+      stream: false,
+      messages: [
+        { role: "user", content: "weather" },
+        { role: "assistant", content: "", tool_calls: [call("get_weather", "NYC", "call_nyc")] },
+        { role: "tool", content: "70", tool_name: "get_weather" },
+      ],
+    });
+    expect(JSON.parse(res.body).message.content).toBe("70 in NYC");
+  });
+});
+
 describe("ollamaToCompletionRequest (images field)", () => {
   it("preserves images on message objects through parsing", () => {
     // The images field is on the OllamaMessage interface — verify it parses
