@@ -460,7 +460,7 @@ const DATA_FROZEN: Record<string, { members: () => string[]; pin: string }> = {
   },
   "includeFamilies.anthropic": {
     members: () => [...includeFamilies.anthropic].sort(),
-    pin: "2e4a9019ca5d772a778e2c75b281e9b644b5a6f1732f27d2df8963a93e83bb20",
+    pin: "de2af477ccd445d6838a2660c13bdeaf6a601d6aa2fbad7ea55a50057c8fc8c5",
   },
   "includeFamilies.gemini": {
     members: () => [...includeFamilies.gemini].sort(),

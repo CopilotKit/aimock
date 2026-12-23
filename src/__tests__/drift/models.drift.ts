@@ -1138,6 +1138,9 @@ describe("recorded /models family waves are classified", () => {
       "claude-haiku-5-5",
       // 2026-11-10 wave (Fix Drift run 42768106181): Fable 5.2 point release
       "claude-fable-5-2",
+      // 2026-12-22 wave (needs-human PR #796): Opus 5.6 and Sonnet 5.6 point releases
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
     ];
     expect(unclassifiedFamilies(anthropicLive, "anthropic")).toEqual([]);
   });

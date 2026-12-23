@@ -355,6 +355,21 @@ export const includeFamilies: Record<Provider, Set<string>> = {
     // Decision: INCLUDE, recorded in
     // drift-proposals/anthropic-claude-haiku-5-5-new-family.md.
     "claude-haiku-5-5",
+    // Claude Opus 5.6 and Claude Sonnet 5.6, first listed 2026-12-22 (Fix
+    // Drift run 50989557553, routed to needs-human PR #796). Point releases
+    // of the already-included `claude-opus-5` / `claude-sonnet-5`, as
+    // `claude-opus-5-5` and `claude-sonnet-5-5` are. Each `-5` family is a
+    // strict prefix of its `-5-6` release, so both must be enumerated.
+    //
+    // Classified by LINEAGE and a maintainer decision, NOT by a live probe: no
+    // probe was run. Text chat on /v1/messages; not voice/audio families, so
+    // no knownVoiceModelFamilies pairing.
+    //
+    // Decision: INCLUDE, recorded in
+    // drift-proposals/anthropic-claude-opus-5-6-new-family.md and
+    // drift-proposals/anthropic-claude-sonnet-5-6-new-family.md.
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
   ]),
   gemini: familySet("gemini", [
     // Gemini 2.0 / 2.5 text families
