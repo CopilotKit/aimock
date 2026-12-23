@@ -25,6 +25,7 @@ import type {
   ResponseOverrides,
   StreamingProfile,
   ToolCall,
+  ToolCallMessage,
   ToolDefinition,
 } from "./types.js";
 import {
@@ -198,6 +199,17 @@ function validateInteractionsTools(tools: unknown): string | null {
 
 // ─── Input conversion: Interactions → ChatCompletionRequest ───────────────
 
+function interactionToolCall(part: InteractionsContentBlock): ToolCallMessage {
+  return {
+    id: part.id ?? part.call_id ?? generateToolCallId(),
+    type: "function",
+    function: {
+      name: part.name ?? "",
+      arguments: JSON.stringify(part.arguments ?? {}),
+    },
+  };
+}
+
 // A Step result (function_result, code_execution_result, ...) as a tool message.
 function toolMessageFromResult(part: InteractionsContentBlock | InteractionsStep): ChatMessage {
   const resultValue = part.result ?? part.output;
@@ -272,14 +284,7 @@ function pushTurnMessages(messages: ChatMessage[], turn: InteractionsTurn): void
     messages.push({
       role: "assistant",
       content: textContent || null,
-      tool_calls: funcCallParts.map((p) => ({
-        id: p.id ?? p.call_id ?? generateToolCallId(),
-        type: "function" as const,
-        function: {
-          name: p.name ?? "",
-          arguments: JSON.stringify(p.arguments ?? {}),
-        },
-      })),
+      tool_calls: funcCallParts.map(interactionToolCall),
     });
   } else if (resultParts.length > 0) {
     pushTextThenToolResults(messages, textParts, resultParts);
@@ -343,6 +348,16 @@ export function geminiInteractionsToCompletionRequest(
             const text = textParts.map((p) => p.text ?? "").join("");
             const hasText = textParts.length > 0 || parts.length === 0;
             messages.push({ role: "user", content: hasText ? text : null });
+          } else if (step.type === "function_call") {
+            // Stateless clients replay interaction.steps verbatim. Parallel calls
+            // and any preceding model text belong to one assistant turn.
+            const last = messages.at(-1);
+            const call = interactionToolCall(step);
+            if (last?.role === "assistant") {
+              (last.tool_calls ??= []).push(call);
+            } else {
+              messages.push({ role: "assistant", content: null, tool_calls: [call] });
+            }
           } else if (step.type === "model_output") {
             const blocks = step.content ?? [];
             const funcCallParts = blocks.filter((p) => p.type === "function_call");
@@ -353,14 +368,7 @@ export function geminiInteractionsToCompletionRequest(
               messages.push({
                 role: "assistant",
                 content: textContent || null,
-                tool_calls: funcCallParts.map((p) => ({
-                  id: p.id ?? p.call_id ?? generateToolCallId(),
-                  type: "function" as const,
-                  function: {
-                    name: p.name ?? "",
-                    arguments: JSON.stringify(p.arguments ?? {}),
-                  },
-                })),
+                tool_calls: funcCallParts.map(interactionToolCall),
               });
             } else {
               messages.push({ role: "assistant", content: textContent });
