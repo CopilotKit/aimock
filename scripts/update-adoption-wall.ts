@@ -428,6 +428,10 @@ export const EXCLUDED_ADOPTERS: Record<string, string> = {
     "Not an aimock user: the only occurrence is a mention in docs/rewrite/PLAN.md, a planning document. No package.json declares it and no source, test or config references it.",
   "AdemBenAbdallah/openstory-tanstack-cloudflare-template":
     'Self-described derivative: README opens "A hands-on learning template derived from the MIT-licensed OpenStory project". openstory-so/openstory is the original and is already on the wall.',
+  "apache/camel":
+    'Not an aimock user: no file mentions @copilotkit/aimock, @copilotkit/llmock or copilotkit (code search, 12/22). Every "aimock" hit is Camel\'s own Java OpenAIMock class (test-infra/camel-test-infra-openai-mock), and the one "llmock" hit is a Kafka test.',
+  "appwrite/appwrite":
+    'Not an aimock user: no package.json declares @copilotkit/aimock or @copilotkit/llmock, and no file mentions copilotkit (code search, 12/22). The "aimock" hits are a local AiMockTypingInput React component, and the "llmock" hits are installMocks() helpers in console unit tests.',
   "CrimsonSithria/agentos":
     "Copy of rivet-dev/agentos: same README banner and same homepage (agentos-sdk.dev) as the original, on a personal account with 2 followers. Not a GitHub fork, so the fork filter cannot see it.",
   "idarpansharma/Advanced-AI-ML-Projects":
