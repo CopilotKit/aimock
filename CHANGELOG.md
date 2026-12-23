@@ -1,11 +1,15 @@
 # @copilotkit/aimock
 
-## [Unreleased]
+## [1.62.0] - 2026-12-23
 
 ### Added
 
 - Opt-in `policy.developerMessages: "match"`: `systemMessage` reads `developer` text (#785, #799)
 - Serve Gemini `:batchEmbedContents` on `/v1beta` and `/v1`, one fixture match per request (#797)
+
+### Changed
+
+- `aimock-pytest` 0.7.42 defaults to `@copilotkit/aimock` 1.62.0
 
 ### Fixed
 
