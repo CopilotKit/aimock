@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `policy.developerMessages: "match"`: `systemMessage` reads `developer` text (#785, #799)
+- Serve Gemini `:batchEmbedContents` on `/v1beta` and `/v1`, one fixture match per request (#797)
+
 ### Fixed
 
 - Gemini generate, stream, countTokens and embed routes under `/v1/` no longer 404 (#797)
-- Serve Gemini `:batchEmbedContents` on `/v1beta` and `/v1`, one fixture match per request (#797)
 - Bad Responses/Interactions content returns 400, not 500; Converse ignores primitive entries (#793)
-- Opt-in `policy.developerMessages: "match"`: `systemMessage` reads `developer` messages (#785)
 
 ## [1.61.0] - 2026-12-21
 
