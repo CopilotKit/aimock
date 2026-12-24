@@ -631,6 +631,22 @@ function responsesStatus(finishReason: string | undefined, defaultStatus: string
   return mapResponsesFinish(finishReason);
 }
 
+function responsesOutcome(
+  finishReason: string | undefined,
+  incompleteReason?: "max_output_tokens" | "content_filter",
+): { status: string; incomplete_details?: { reason: string } } {
+  const status = incompleteReason ? "incomplete" : responsesStatus(finishReason, "completed");
+  if (status !== "incomplete") return { status };
+  return { status, incomplete_details: { reason: incompleteReason ?? "max_output_tokens" } };
+}
+
+function terminalResponseEvent(
+  response: ReturnType<typeof responsesOutcome> & Record<string, unknown>,
+): ResponsesSSEEvent {
+  const type = response.status === "incomplete" ? "response.incomplete" : "response.completed";
+  return { type, response };
+}
+
 function responseId(): string {
   return generateId("resp");
 }
@@ -692,18 +708,17 @@ export function buildTextStreamEvents(
   );
   events.push(...msgEvents);
 
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, msgItem],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -885,19 +900,17 @@ export function toolCallStreamEvents(
     fcOutputItems.push(item);
   }
 
-  // response.completed
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, ...fcOutputItems],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -1786,7 +1799,7 @@ function buildResponseEnvelope(
     object: "response",
     created_at: overrides?.created ?? Math.floor(Date.now() / 1000),
     model: overrides?.model ?? model,
-    status: responsesStatus(overrides?.finishReason, "completed"),
+    ...responsesOutcome(overrides?.finishReason),
     output,
     usage: renderResponsesUsage(overrides),
   };
@@ -1974,18 +1987,17 @@ export function contentWithToolCallsStreamEvents(
     }
   }
 
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, ...orderedOutputItems],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -2790,7 +2802,12 @@ export function buildResponsesMisbehavior(
   );
   const output = [...prefixOutputItems];
   let outputIndex = nextOutputIndex;
-  const incomplete = plan.stop === "length" || plan.stop === "content_filter";
+  const incompleteReason =
+    plan.stop === "length"
+      ? "max_output_tokens"
+      : plan.stop === "content_filter"
+        ? "content_filter"
+        : undefined;
 
   if (plan.refusal !== undefined) {
     const id = itemId();
@@ -2875,17 +2892,10 @@ export function buildResponsesMisbehavior(
     object: "response",
     created_at: created,
     model: overrides?.model ?? request.model,
-    status: incomplete ? "incomplete" : responsesStatus(overrides?.finishReason, "completed"),
-    ...(incomplete
-      ? {
-          incomplete_details: {
-            reason: plan.stop === "content_filter" ? "content_filter" : "max_output_tokens",
-          },
-        }
-      : {}),
+    ...responsesOutcome(overrides?.finishReason, incompleteReason),
     output,
     usage: renderResponsesUsage({ usage }),
   };
-  events.push({ type: incomplete ? "response.incomplete" : "response.completed", response: body });
+  events.push(terminalResponseEvent(body));
   return { response: body, events };
 }

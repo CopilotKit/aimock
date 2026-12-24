@@ -317,10 +317,10 @@ async function processMessage(
   };
   // A completed turn is what this lane continues from next.
   const keep = (events: ResponsesSSEEvent[]) => {
-    const completed = events.find((event) => event.type === "response.completed") as
+    const terminal = events.find(isTerminalResponseEvent) as
       { response?: { id?: unknown; output?: unknown } } | undefined;
-    const id = completed?.response?.id;
-    const output = completed?.response?.output;
+    const id = terminal?.response?.id;
+    const output = terminal?.response?.output;
     const asItems: ResponsesInputItem[] =
       typeof conversation === "string"
         ? [{ role: "user", content: conversation } as ResponsesInputItem]
@@ -748,6 +748,10 @@ async function processMessage(
   );
 }
 
+function isTerminalResponseEvent(event: ResponsesSSEEvent): boolean {
+  return event.type === "response.completed" || event.type === "response.incomplete";
+}
+
 /**
  * WS Responses frames: one JSON text message per event, no head, no trailer;
  * on a named lane, each carries the lane's `stream_id` as its last key.
@@ -759,8 +763,7 @@ function wsEventCodec(streamId?: string): FrameCodec<ResponsesSSEEvent> {
     encode: (event) => JSON.stringify(onLane(numbered(event), streamId)),
     checkGoneBeforeDelay: true,
     // Stream hold only: the terminal response event is the completion frame.
-    completes: (event) =>
-      event.type === "response.completed" || event.type === "response.incomplete",
+    completes: isTerminalResponseEvent,
   };
 }
 
