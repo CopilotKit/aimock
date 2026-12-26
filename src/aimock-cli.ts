@@ -26,8 +26,12 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
+                        ollamaToolCallIds=off|keep,
+                        cohereOutputDimension=off|honor,
+                        rerankTopN=off|limit,
                         authErrors=legacy|native, modelCatalog=legacy|native,
-                        developerMessages=off|match, replayedFunctionCalls=off|keep
+                        developerMessages=off|match, replayedFunctionCalls=off|keep,
+                        truncatedResponses=legacy|native, cohereContentStart=legacy|native
                         Overrides individual llm.policy keys (default: the first value of each)
       --allow-cross-origin  Let any web origin and any Host use the control API (/__aimock/*,
                         /v1/_requests and its provider-prefixed forms, WebSocket upgrades on

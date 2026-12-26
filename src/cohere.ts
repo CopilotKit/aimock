@@ -67,7 +67,7 @@ import {
 import { proxyAndRecord } from "./recorder.js";
 import { mapCohereFinish } from "./response/finish.js";
 import { render as renderCohereUsage } from "./response/usage/codecs/cohere.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -405,9 +405,13 @@ function buildCohereContentWithToolCallsResponse(
 
 // ─── Streaming event builders ───────────────────────────────────────────────
 
+/** The `content` of a content-start event; see `AimockPolicy.cohereContentStart`. */
+type CohereStartContent = { type: "text"; text?: "" };
+
 function buildCohereTextStreamEvents(
   content: string,
   chunkSize: number,
+  startContent: CohereStartContent,
   reasoning?: string,
   overrides?: ResponseOverrides,
 ): CohereSSEEvent[] {
@@ -436,7 +440,7 @@ function buildCohereTextStreamEvents(
     events.push({
       type: "content-start",
       index: contentIndex,
-      delta: { message: { content: { type: "text", text: "" } } },
+      delta: { message: { content: startContent } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -449,13 +453,13 @@ function buildCohereTextStreamEvents(
     contentIndex++;
   }
 
-  // content-start
+  // content-start (no text field unless policy.cohereContentStart is "native")
   events.push({
     type: "content-start",
     index: contentIndex,
     delta: {
       message: {
-        content: { type: "text", text: "" },
+        content: startContent,
       },
     },
   });
@@ -494,6 +498,7 @@ function buildCohereTextStreamEvents(
 function buildCohereToolCallStreamEvents(
   toolCalls: ToolCall[],
   chunkSize: number,
+  startContent: CohereStartContent,
   logger: Logger,
   reasoning?: string,
   overrides?: ResponseOverrides,
@@ -521,7 +526,7 @@ function buildCohereToolCallStreamEvents(
     events.push({
       type: "content-start",
       index: 0,
-      delta: { message: { content: { type: "text", text: "" } } },
+      delta: { message: { content: startContent } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -609,6 +614,7 @@ function buildCohereContentWithToolCallsStreamEvents(
   content: string,
   toolCalls: ToolCall[],
   chunkSize: number,
+  startContent: CohereStartContent,
   logger: Logger,
   reasoning?: string,
   overrides?: ResponseOverrides,
@@ -639,7 +645,7 @@ function buildCohereContentWithToolCallsStreamEvents(
     events.push({
       type: "content-start",
       index: contentIndex,
-      delta: { message: { content: { type: "text", text: "" } } },
+      delta: { message: { content: startContent } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -704,7 +710,7 @@ function buildCohereContentWithToolCallsStreamEvents(
         events.push({
           type: "content-start",
           index: contentIndex,
-          delta: { message: { content: { type: "text", text: "" } } },
+          delta: { message: { content: startContent } },
         });
         for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
@@ -732,13 +738,13 @@ function buildCohereContentWithToolCallsStreamEvents(
     return events;
   }
 
-  // content-start
+  // content-start (no text field unless policy.cohereContentStart is "native")
   events.push({
     type: "content-start",
     index: contentIndex,
     delta: {
       message: {
-        content: { type: "text", text: "" },
+        content: startContent,
       },
     },
   });
@@ -1160,6 +1166,10 @@ export async function handleCohere(
     recordedTimings: fixture.recordedTimings,
     replaySpeed,
   };
+  const startContent: CohereStartContent =
+    resolvePolicy(defaults, req.headers).cohereContentStart === "native"
+      ? { type: "text", text: "" }
+      : { type: "text" };
   const codec = typedSseCodec<CohereSSEEvent>({ terminalSentinel: observedK5Stream });
   // Cohere has no separate misbehavior reply: an applied plan is merged into
   // `response` above and served by the branches below, so every non-streaming
@@ -1245,6 +1255,7 @@ export async function handleCohere(
         response.content ?? "",
         functionToolCalls,
         chunkSize,
+        startContent,
         logger,
         effReasoning,
         overrides,
@@ -1307,6 +1318,7 @@ export async function handleCohere(
       const events = buildCohereTextStreamEvents(
         response.content,
         chunkSize,
+        startContent,
         effReasoning,
         overrides,
       ).filter((event) => !empty || event.type === "message-start" || event.type === "message-end");
@@ -1356,6 +1368,7 @@ export async function handleCohere(
       const events = buildCohereToolCallStreamEvents(
         functionToolCalls,
         chunkSize,
+        startContent,
         logger,
         effReasoning,
         overrides,
@@ -1390,6 +1403,7 @@ interface CohereEmbedRequest {
   texts: string[];
   model: string;
   input_type?: string;
+  output_dimension?: number;
   embedding_types?: string[];
   truncate?: string;
 }
@@ -1814,7 +1828,16 @@ export async function handleCohereEmbed(
   logger.warn(
     `No embedding fixture matched for "${combinedInput.slice(0, 80)}" — returning deterministic fallback`,
   );
-  const dimensions = 1024; // Cohere embed-v4.0 default
+  // With policy.cohereOutputDimension "honor", only allocate documented Embed v4/v5
+  // widths. Keep aimock's existing fallback by default and for omitted or unrecognized
+  // values (https://docs.cohere.com/docs/cohere-embed).
+  const requested = embedReq.output_dimension;
+  const dimensions =
+    requested !== undefined &&
+    [256, 512, 768, 1024, 1536, 2048].includes(requested) &&
+    resolvePolicy(defaults, req.headers).cohereOutputDimension === "honor"
+      ? requested
+      : 1024;
   const vectors = embedReq.texts.map((text) => generateDeterministicEmbedding(text, dimensions));
   const embeddings = encodeCohereEmbeddings(vectors, embeddingTypes);
 

@@ -1031,10 +1031,15 @@ export class AimockFakesReportError extends Error {
 // @public (undocumented)
 export interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cohereContentStart?: "legacy" | "native";
+    cohereOutputDimension?: "off" | "honor";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
+    rerankTopN?: "off" | "limit";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public
@@ -2845,6 +2850,7 @@ interface HandlerDefaults {
 export function handleRerank(req: http$1.IncomingMessage, res: http$1.ServerResponse, raw: string, fixtures: RerankFixture[], journal: Journal, defaults: {
     logger: Logger;
     strict?: boolean;
+    policy?: AimockPolicy;
 }, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
 // @public
@@ -4719,12 +4725,17 @@ interface OllamaMessage {
     // (undocumented)
     role: "system" | "user" | "assistant" | "tool";
     // (undocumented)
+    tool_call_id?: string;
+    // (undocumented)
     tool_calls?: Array<{
+        id?: string;
         function: {
             name: string;
             arguments: unknown;
         };
     }>;
+    // (undocumented)
+    tool_name?: string;
 }
 
 // @public (undocumented)

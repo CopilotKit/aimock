@@ -122,6 +122,17 @@
           empty outer array (<code>[]</code>) produces an empty data list. These forms remain
           accepted with an explicit model, alongside string batches and token arrays.
         </p>
+        <h2 id="cohere-output-dimension">Cohere Output Dimension</h2>
+        <p>
+          Without a matching fixture, Cohere <code>/v2/embed</code> returns generated vectors of
+          1024 values and ignores <code>output_dimension</code>. Set
+          <code>policy.cohereOutputDimension: "honor"</code> (CLI
+          <code>--policy cohereOutputDimension=honor</code>, or request header
+          <code>X-AIMock-Policy: cohereOutputDimension=honor</code>) to generate 256, 512, 768,
+          1024, 1536 or 2048 values as requested. Any other value still gives 1024, and fixture
+          vectors are always served as they are.
+        </p>
+
         <h2 id="cohere-embedding-types">Cohere Embedding Types</h2>
         <p>
           For Cohere embedding output, <code>embedding_types</code> must be an array of strings.
