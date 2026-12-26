@@ -84,6 +84,8 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or extended (namespaced and
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
+                            rerankTopN=off|limit (default: off; limit returns at most top_n results
+                            from /v2/rerank),
                             authErrors=legacy|native (default: legacy),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage

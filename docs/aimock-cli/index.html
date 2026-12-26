@@ -360,6 +360,15 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           routes, the shared model-path caveat, and the rejection body.
         </p>
 
+        <h3 id="rerank-top-n-policy">Rerank top_n Policy</h3>
+        <p>
+          The policy key <code>rerankTopN</code> selects whether <code>/v2/rerank</code> applies the
+          <code>top_n</code> of the request. The default, <code>off</code>, returns every fixture
+          result. Set <code>limit</code> (for example <code>--policy rerankTopN=limit</code>) to
+          return at most <code>top_n</code> results. See <a href="/rerank#top-n">Rerank</a>. The
+          same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3 id="auth-error-policy">Auth Error Body Policy</h3>
         <p>
           The policy key <code>authErrors</code> selects the status and body for rejected inbound
@@ -662,8 +671,8 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>,
-                <code>developerMessages=off</code>, and
+                <code>rerankTopN=off</code>, <code>authErrors=legacy</code>,
+                <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>, and
                 <code>replayedFunctionCalls=off</code>
               </td>
               <td>

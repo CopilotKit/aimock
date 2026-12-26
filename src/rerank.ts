@@ -7,7 +7,8 @@
  */
 
 import type * as http from "node:http";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import type { AimockPolicy } from "./types.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import {
   flattenHeaders,
@@ -41,7 +42,7 @@ export async function handleRerank(
   raw: string,
   fixtures: RerankFixture[],
   journal: Journal,
-  defaults: { logger: Logger; strict?: boolean },
+  defaults: { logger: Logger; strict?: boolean; policy?: AimockPolicy },
   setCorsHeaders: (res: http.ServerResponse) => void,
 ): Promise<void> {
   const { logger } = defaults;
@@ -115,24 +116,13 @@ export async function handleRerank(
   }
   const query = normalizedQuery;
   const topN = body.top_n;
-  if (topN !== undefined && (typeof topN !== "number" || !Number.isInteger(topN) || topN < 1)) {
-    journal.add({
-      method: req.method ?? "POST",
-      path: req.url ?? "/v2/rerank",
-      headers: flattenHeaders(req.headers),
-      body: null,
-      service: "rerank",
-      response: { status: 400, fixture: null },
-    });
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      renderError("openai", "validation", {
-        message: "Invalid parameter: 'top_n' must be a positive integer",
-        type: "invalid_request_error",
-      }).body,
-    );
-    return;
-  }
+  const limit =
+    typeof topN === "number" &&
+    Number.isInteger(topN) &&
+    topN > 0 &&
+    resolvePolicy(defaults, req.headers).rerankTopN === "limit"
+      ? topN
+      : undefined;
 
   // Find first matching fixture
   let matchedResults: RerankResult[] = [];
@@ -182,7 +172,7 @@ export async function handleRerank(
   }
 
   // Build response (Cohere rerank v2 format: index + relevance_score only)
-  const results = matchedResults.slice(0, topN).map((r) => ({
+  const results = matchedResults.slice(0, limit).map((r) => ({
     index: r.index,
     relevance_score: r.relevance_score,
   }));

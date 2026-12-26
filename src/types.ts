@@ -2039,6 +2039,12 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
+   * Whether `/v2/rerank` applies the request's `top_n`. Default "off" returns every fixture
+   * result. "limit" returns at most `top_n` results when it is a positive integer, and ignores
+   * any other value.
+   */
+  rerankTopN?: "off" | "limit";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and

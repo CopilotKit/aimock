@@ -83,8 +83,8 @@
           </li>
           <li>First matching fixture wins, so register specific patterns before catch-alls</li>
           <li>
-            Optional <code>top_n</code> limits the returned results in fixture order. Omit it to
-            return all results; a limit larger than the fixture returns all available results.
+            By default <code>top_n</code> is ignored and every fixture result is returned; see
+            <a href="#top-n">Limit results with top_n</a>
           </li>
           <li>Unmatched queries return an empty <code>results</code> array</li>
           <li>
@@ -94,6 +94,14 @@
           </li>
           <li>An array <code>query</code> is joined with spaces for matching</li>
         </ul>
+
+        <h2 id="top-n">Limit results with top_n</h2>
+        <p>
+          Set <code>policy.rerankTopN: "limit"</code> (CLI <code>--policy rerankTopN=limit</code>,
+          or request header <code>X-AIMock-Policy: rerankTopN=limit</code>) to return at most
+          <code>top_n</code> results, in fixture order. A <code>top_n</code> that is not a positive
+          integer is ignored, and a limit larger than the fixture returns all of its results.
+        </p>
 
         <h2>Unit Test: Rerank Fixture</h2>
 
@@ -140,10 +148,6 @@
         <h2>Validation</h2>
         <ul>
           <li>Malformed JSON bodies are rejected with <code>400</code></li>
-          <li>
-            If provided, <code>top_n</code> must be a positive integer; invalid values return
-            <code>400</code>
-          </li>
           <li>
             A <code>query</code> that is neither a string nor an array is rejected with
             <code>400</code>

@@ -187,6 +187,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      rerankTopN: "off",
       authErrors: "native",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -217,11 +218,30 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(), { "x-aimock-policy": "modelCatalog=native" })).toEqual({
       strict: false,
       requiredHeaders: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
     });
+  });
+
+  it("parses rerankTopN off/limit and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("rerankTopN", "LIMIT")).toEqual({
+      ok: true,
+      key: "rerankTopN",
+      value: "limit",
+    });
+    expect(policy.parsePolicyEntry("rerankTopN", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "limit".',
+    });
+    expect(policy.resolvePolicy(defaults()).rerankTopN).toBe("off");
+    const server = defaults({ rerankTopN: "limit" });
+    expect(policy.resolvePolicy(server).rerankTopN).toBe("limit");
+    expect(policy.resolvePolicy(server, { "x-aimock-policy": "rerankTopN=off" }).rerankTopN).toBe(
+      "off",
+    );
   });
 
   it("parses developerMessages off/match and resolves off by default", () => {
@@ -314,6 +334,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults())).toEqual({
       strict: false,
       requiredHeaders: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -322,6 +343,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
       requiredHeaders: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -334,6 +356,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -346,6 +369,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: true,
       requiredHeaders: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -358,6 +382,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -373,6 +398,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -412,6 +438,7 @@ describe("public policy parser and resolver contract", () => {
     expect(resolved).toEqual({
       strict: true,
       requiredHeaders: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",

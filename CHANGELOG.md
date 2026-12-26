@@ -5,6 +5,7 @@
 ### Added
 
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
+- Opt-in `policy.rerankTopN: "limit"`: `/v2/rerank` returns at most `top_n` results (#787, #788)
 
 ## [1.62.0] - 2026-12-23
 

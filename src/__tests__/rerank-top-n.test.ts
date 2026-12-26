@@ -15,7 +15,11 @@ const fixtures: RerankFixture[] = [{ match: "test", results }];
 
 async function rerank(
   fields: Record<string, unknown> = {},
-  options: { strict?: boolean; headers?: http.IncomingHttpHeaders } = {},
+  options: {
+    strict?: boolean;
+    headers?: http.IncomingHttpHeaders;
+    rerankTopN?: "off" | "limit" | null;
+  } = {},
   registeredFixtures = fixtures,
 ) {
   const req = new Readable({ read() {} }) as http.IncomingMessage;
@@ -49,7 +53,13 @@ async function rerank(
     }),
     registeredFixtures,
     journal,
-    { logger: new Logger("silent"), strict: options.strict },
+    {
+      logger: new Logger("silent"),
+      strict: options.strict,
+      // null leaves the policy unset, the default a caller gets.
+      policy:
+        options.rerankTopN === null ? undefined : { rerankTopN: options.rerankTopN ?? "limit" },
+    },
     () => {},
   );
   return { status, body: JSON.parse(response), entries: journal.getAll() };
@@ -84,23 +94,30 @@ describe("rerank top_n", () => {
   }
 
   for (const topN of [0, -1, 1.5, "1", null, true, [], {}]) {
-    it(`rejects invalid top_n ${JSON.stringify(topN)} and journals the error`, async () => {
+    it(`ignores invalid top_n ${JSON.stringify(topN)}`, async () => {
       const response = await rerank({ top_n: topN });
-      assert.equal(response.status, 400);
-      assert.equal(response.body.error.type, "invalid_request_error");
-      assert.match(response.body.error.message, /top_n.*positive integer/);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.results, results);
       assert.equal(response.entries.length, 1);
-      assert.equal(response.entries[0].method, "POST");
-      assert.equal(response.entries[0].path, "/v2/rerank");
-      assert.equal(response.entries[0].service, "rerank");
-      assert.equal(response.entries[0].response.status, 400);
+      assert.equal(response.entries[0].response.status, 200);
     });
   }
 
-  it("validates top_n before resolving a strict fixture miss", async () => {
-    const response = await rerank({ query: "missing", top_n: 0 }, { strict: true });
-    assert.equal(response.status, 400);
-    assert.match(response.body.error.message, /top_n/);
+  for (const topN of [1, 2, 10, 0, -1, 1.5, "1", null]) {
+    it(`returns every result by default for top_n ${JSON.stringify(topN)}`, async () => {
+      const response = await rerank({ top_n: topN }, { rerankTopN: null });
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.results, results);
+    });
+  }
+
+  it("reads the policy from the request header", async () => {
+    const on = { "x-aimock-policy": "rerankTopN=limit" };
+    const limited = await rerank({ top_n: 1 }, { rerankTopN: null, headers: on });
+    assert.deepEqual(limited.body.results, [results[0]]);
+    const off = { "x-aimock-policy": "rerankTopN=off" };
+    const full = await rerank({ top_n: 1 }, { headers: off });
+    assert.deepEqual(full.body.results, results);
   });
 
   it("retains lenient empty results and strict fixture-miss errors", async () => {
