@@ -317,8 +317,7 @@ async function processMessage(
       continuedFrom.latest = undefined;
   };
   const nativeTruncation =
-    resolvePolicy({ ...defaults, replaySpeed: defaults.replaySpeed ?? 1 }, defaults.upgradeHeaders)
-      .truncatedResponses === "native";
+    resolvePolicy(defaults, defaults.upgradeHeaders).truncatedResponses === "native";
   const servedEvents = (events: ResponsesSSEEvent[]) =>
     nativeTruncation ? nativeTruncatedEvents(events) : events;
   // A completed turn is what this lane continues from next. With truncatedResponses
