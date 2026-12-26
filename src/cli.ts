@@ -84,6 +84,8 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or extended (namespaced and
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
+                            cohereOutputDimension=off|honor (default: off; honor gives generated Cohere
+                            embeddings the requested output_dimension),
                             authErrors=legacy|native (default: legacy),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage

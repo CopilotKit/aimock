@@ -93,15 +93,21 @@ describe("Cohere /v2/embed", () => {
     ["embed-v4.0", 1536],
     ["embed-v5.0-fast", 768],
     ["embed-v5.0-pro", 2048],
-  ] as const)("uses output_dimension for each %s fallback vector (%i)", async (model, width) => {
-    instance = await createServer([]);
-    const res = await post(`${instance.url}/v2/embed`, {
+  ] as const)("honor: %s fallback vectors use output_dimension (%i)", async (model, width) => {
+    const request = {
       model,
       texts: ["one", "two"],
       input_type: "search_document",
       output_dimension: width,
       embedding_types: ["float", "int8", "binary", "base64"],
-    });
+    };
+    instance = await createServer([]);
+    const byDefault = await post(`${instance.url}/v2/embed`, request);
+    expect(JSON.parse(byDefault.body).embeddings.float[0]).toHaveLength(1024);
+    await new Promise<void>((resolve) => instance!.server.close(() => resolve()));
+
+    instance = await createServer([], { policy: { cohereOutputDimension: "honor" } });
+    const res = await post(`${instance.url}/v2/embed`, request);
 
     expect(res.status).toBe(200);
     const { embeddings } = JSON.parse(res.body);
@@ -115,9 +121,10 @@ describe("Cohere /v2/embed", () => {
   });
 
   it("keeps fixture vectors intact when output_dimension is set", async () => {
-    instance = await createServer([
-      { match: { inputText: "hello" }, response: { embedding: [0.1, 0.2] } },
-    ]);
+    instance = await createServer(
+      [{ match: { inputText: "hello" }, response: { embedding: [0.1, 0.2] } }],
+      { policy: { cohereOutputDimension: "honor" } },
+    );
     const res = await post(`${instance.url}/v2/embed`, {
       model: "embed-v4.0",
       texts: ["hello"],

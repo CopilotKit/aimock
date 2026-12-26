@@ -187,6 +187,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      cohereOutputDimension: "off",
       authErrors: "native",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -217,11 +218,31 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(), { "x-aimock-policy": "modelCatalog=native" })).toEqual({
       strict: false,
       requiredHeaders: "off",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
     });
+  });
+
+  it("parses cohereOutputDimension off/honor and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("cohereOutputDimension", "HONOR")).toEqual({
+      ok: true,
+      key: "cohereOutputDimension",
+      value: "honor",
+    });
+    expect(policy.parsePolicyEntry("cohereOutputDimension", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "honor".',
+    });
+    expect(policy.resolvePolicy(defaults()).cohereOutputDimension).toBe("off");
+    const server = defaults({ cohereOutputDimension: "honor" });
+    expect(policy.resolvePolicy(server).cohereOutputDimension).toBe("honor");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cohereOutputDimension=off" })
+        .cohereOutputDimension,
+    ).toBe("off");
   });
 
   it("parses developerMessages off/match and resolves off by default", () => {
@@ -314,6 +335,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults())).toEqual({
       strict: false,
       requiredHeaders: "off",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -322,6 +344,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
       requiredHeaders: "off",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -334,6 +357,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -346,6 +370,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: true,
       requiredHeaders: "off",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -358,6 +383,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -373,6 +399,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
@@ -412,6 +439,7 @@ describe("public policy parser and resolver contract", () => {
     expect(resolved).toEqual({
       strict: true,
       requiredHeaders: "off",
+      cohereOutputDimension: "off",
       authErrors: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",

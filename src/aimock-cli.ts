@@ -26,6 +26,7 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
+                        cohereOutputDimension=off|honor,
                         authErrors=legacy|native, modelCatalog=legacy|native,
                         developerMessages=off|match, replayedFunctionCalls=off|keep
                         Overrides individual llm.policy keys (default: the first value of each)

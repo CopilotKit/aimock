@@ -5,6 +5,7 @@
 ### Added
 
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
+- Opt-in `policy.cohereOutputDimension: "honor"`: embeddings use `output_dimension` (#806)
 
 ## [1.62.0] - 2026-12-23
 

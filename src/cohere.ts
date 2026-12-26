@@ -67,7 +67,7 @@ import {
 import { proxyAndRecord } from "./recorder.js";
 import { mapCohereFinish } from "./response/finish.js";
 import { render as renderCohereUsage } from "./response/usage/codecs/cohere.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -1815,11 +1815,14 @@ export async function handleCohereEmbed(
   logger.warn(
     `No embedding fixture matched for "${combinedInput.slice(0, 80)}" — returning deterministic fallback`,
   );
-  // Only allocate documented Embed v4/v5 widths. Keep aimock's existing
-  // fallback for omitted or unrecognized values (https://docs.cohere.com/docs/cohere-embed).
+  // With policy.cohereOutputDimension "honor", only allocate documented Embed v4/v5
+  // widths. Keep aimock's existing fallback by default and for omitted or unrecognized
+  // values (https://docs.cohere.com/docs/cohere-embed).
   const requested = embedReq.output_dimension;
   const dimensions =
-    requested !== undefined && [256, 512, 768, 1024, 1536, 2048].includes(requested)
+    requested !== undefined &&
+    [256, 512, 768, 1024, 1536, 2048].includes(requested) &&
+    resolvePolicy(defaults, req.headers).cohereOutputDimension === "honor"
       ? requested
       : 1024;
   const vectors = embedReq.texts.map((text) => generateDeterministicEmbedding(text, dimensions));
