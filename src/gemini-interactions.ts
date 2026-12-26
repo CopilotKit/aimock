@@ -7,6 +7,7 @@
  * an SSE stream with event_type-based framing.
  */
 import {
+  resolvePolicy,
   resolveRequestDecisions,
   strictOverrideField,
   upstreamForMiss,
@@ -305,6 +306,14 @@ function pushTurnMessages(messages: ChatMessage[], turn: InteractionsTurn): void
 export function geminiInteractionsToCompletionRequest(
   req: InteractionsRequest,
 ): ChatCompletionRequest {
+  return interactionsToCompletionRequest(req, "off");
+}
+
+// The same conversion with policy.replayedFunctionCalls applied.
+export function interactionsToCompletionRequest(
+  req: InteractionsRequest,
+  replayedFunctionCalls: "off" | "keep",
+): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
   const model = req.model ?? "gemini-2.5-flash";
 
@@ -349,6 +358,7 @@ export function geminiInteractionsToCompletionRequest(
             const hasText = textParts.length > 0 || parts.length === 0;
             messages.push({ role: "user", content: hasText ? text : null });
           } else if (step.type === "function_call") {
+            if (replayedFunctionCalls === "off") continue;
             // Stateless clients replay interaction.steps verbatim. Parallel calls
             // and any preceding model text belong to one assistant turn.
             const last = messages.at(-1);
@@ -1014,7 +1024,10 @@ export async function handleGeminiInteractions(
   }
 
   // Convert to ChatCompletionRequest for fixture matching
-  const completionReq = geminiInteractionsToCompletionRequest(interactionsReq);
+  const completionReq = interactionsToCompletionRequest(
+    interactionsReq,
+    resolvePolicy(defaults, req.headers).replayedFunctionCalls,
+  );
   // Keep "chat" rather than "gemini-interactions" — the router's endpoint
   // compatibility filter (router.ts) treats "chat" as a pass-through that
   // matches any unendpointed fixture.  Switching to "gemini-interactions"

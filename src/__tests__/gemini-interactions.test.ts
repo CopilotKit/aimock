@@ -4,6 +4,7 @@ import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import {
   geminiInteractionsToCompletionRequest,
+  interactionsToCompletionRequest,
   resetInteractionCounter,
   resetEventIdCounter,
   buildInteractionsTextResponse,
@@ -842,7 +843,13 @@ describe("geminiInteractionsToCompletionRequest", () => {
       { type: "function_result", call_id: "c1", name: "weather", result: "22 C" },
       { type: "function_result", call_id: "c2", name: "weather", result: "24 C" },
     ];
-    const { messages } = geminiInteractionsToCompletionRequest({ store: false, input });
+    // By default the steps are ignored, as in 1.62.0.
+    expect(geminiInteractionsToCompletionRequest({ store: false, input }).messages).toEqual([
+      { role: "user", content: "Weather?" },
+      { role: "tool", tool_call_id: "c1", content: "22 C" },
+      { role: "tool", tool_call_id: "c2", content: "24 C" },
+    ]);
+    const { messages } = interactionsToCompletionRequest({ store: false, input }, "keep");
     expect(messages).toEqual([
       { role: "user", content: "Weather?" },
       {
@@ -1371,7 +1378,7 @@ describe("Gemini Interactions — non-streaming", () => {
     ]);
   });
 
-  it("selects the next turn when a client replays the returned function_call step", async () => {
+  it("policy.replayedFunctionCalls selects the turn of a replayed function_call step", async () => {
     instance = await createServer([
       { match: { turnIndex: 0 }, response: { toolCalls: [{ name: "lookup", arguments: "{}" }] } },
       { match: { turnIndex: 1 }, response: { content: "Done" } },
@@ -1382,8 +1389,18 @@ describe("Gemini Interactions — non-streaming", () => {
     const [call] = JSON.parse(first.body).steps;
     expect(call.type).toBe("function_call");
     const result = { type: "function_result", call_id: call.id, name: call.name, result: "42" };
-    const next = await post(url, { store: false, stream: false, input: [...input, call, result] });
-    expect(JSON.parse(next.body).output_text).toBe("Done");
+    const replay = { store: false, stream: false, input: [...input, call, result] };
+    const byDefault = await post(url, replay);
+    expect(JSON.parse(byDefault.body).steps[0].type).toBe("function_call");
+    const kept = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-aimock-policy": "replayedFunctionCalls=keep",
+      },
+      body: JSON.stringify(replay),
+    });
+    expect((await kept.json()).output_text).toBe("Done");
   });
 
   it("handles sequenceIndex for multi-turn", async () => {
