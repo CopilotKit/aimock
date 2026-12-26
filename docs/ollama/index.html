@@ -261,6 +261,19 @@
 {"model":"llama3","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":0,"load_duration":0,"prompt_eval_count":0,"prompt_eval_duration":0,"eval_count":0,"eval_duration":0}</code></pre>
         </div>
 
+        <h3 id="tool-call-ids">Tool Call Ids</h3>
+        <p>
+          By default <code>/api/chat</code> numbers the tool calls of each assistant message
+          <code>call_0</code>, <code>call_1</code>, and so on, and gives tool results no id. Set
+          <code>policy.ollamaToolCallIds: "keep"</code> (CLI
+          <code>--policy ollamaToolCallIds=keep</code>, or request header
+          <code>X-AIMock-Policy: ollamaToolCallIds=keep</code>) to use the ids that the client sent.
+          Each tool result is then paired with its call by <code>tool_call_id</code>, or else by
+          <code>tool_name</code>, so <code>toolCallId</code> fixtures match. The option can change
+          which fixture is served, and it changes the whole-request hash of requests with tool
+          calls, so record again the fixtures that match on it.
+        </p>
+
         <h2>/api/generate Endpoint</h2>
         <p>
           The <code>/api/generate</code> endpoint takes a <code>prompt</code> string instead of a

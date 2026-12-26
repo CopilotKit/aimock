@@ -5,10 +5,7 @@
 ### Added
 
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
-
-### Fixed
-
-- Ollama `/api/chat` keeps tool call ids, and pairs tool results by `tool_call_id` or `tool_name`
+- Opt-in `policy.ollamaToolCallIds: "keep"`: Ollama `/api/chat` keeps and pairs tool ids (#803)
 
 ## [1.62.0] - 2026-12-23
 

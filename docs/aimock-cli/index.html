@@ -360,6 +360,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           routes, the shared model-path caveat, and the rejection body.
         </p>
 
+        <h3 id="ollama-tool-call-ids-policy">Ollama Tool Call Ids Policy</h3>
+        <p>
+          The policy key <code>ollamaToolCallIds</code> selects how Ollama
+          <code>/api/chat</code> requests read tool call ids. The default, <code>off</code>, numbers
+          the calls and gives tool results no id. Set <code>keep</code> (for example
+          <code>--policy ollamaToolCallIds=keep</code>) to use the ids that the client sent. See
+          <a href="/ollama#tool-call-ids">Ollama</a>. The same input sources, precedence, and
+          invalid-entry rules apply.
+        </p>
+
         <h3 id="auth-error-policy">Auth Error Body Policy</h3>
         <p>
           The policy key <code>authErrors</code> selects the status and body for rejected inbound
@@ -662,8 +672,8 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>,
-                <code>developerMessages=off</code>, and
+                <code>ollamaToolCallIds=off</code>, <code>authErrors=legacy</code>,
+                <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>, and
                 <code>replayedFunctionCalls=off</code>
               </td>
               <td>

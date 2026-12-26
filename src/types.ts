@@ -2039,6 +2039,12 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
+   * How Ollama `/api/chat` requests read tool call ids. Default "off" numbers the calls
+   * `call_0`, `call_1`, ... and gives tool results no id. "keep" uses the ids the client sent
+   * and pairs each result with its call by `tool_call_id` or `tool_name`, so `match.toolCallId` works.
+   */
+  ollamaToolCallIds?: "off" | "keep";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and

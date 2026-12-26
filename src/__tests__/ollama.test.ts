@@ -3,7 +3,12 @@ import * as http from "node:http";
 import * as net from "node:net";
 import type { Fixture, HandlerDefaults } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
-import { ollamaToCompletionRequest, handleOllama, handleOllamaGenerate } from "../ollama.js";
+import {
+  ollamaToCompletionRequest,
+  ollamaChatToCompletionRequest,
+  handleOllama,
+  handleOllamaGenerate,
+} from "../ollama.js";
 import { writeNDJSONStream } from "../ndjson-writer.js";
 import { Journal } from "../journal.js";
 import { Logger } from "../logger.js";
@@ -2096,7 +2101,7 @@ describe("ollamaToCompletionRequest (tool result ids)", () => {
     function: { name, arguments: { city } },
   });
   const toolIds = (messages: Parameters<typeof ollamaToCompletionRequest>[0]["messages"]) =>
-    ollamaToCompletionRequest({ model: "llama3", messages })
+    ollamaChatToCompletionRequest({ model: "llama3", messages }, "keep")
       .messages.filter((m) => m.role === "tool")
       .map((m) => m.tool_call_id);
 
@@ -2118,9 +2123,16 @@ describe("ollamaToCompletionRequest (tool result ids)", () => {
         tool_call_id: "call_tokyo",
       },
     ];
-    const result = ollamaToCompletionRequest({ model: "llama3", messages });
+    const result = ollamaChatToCompletionRequest({ model: "llama3", messages }, "keep");
     expect(result.messages[0].tool_calls!.map((tc) => tc.id)).toEqual(["call_tokyo", "call_nyc"]);
     expect(toolIds(messages)).toEqual(["call_nyc", "call_tokyo"]);
+    // By default the ids are ignored, as in 1.62.0.
+    const byDefault = ollamaToCompletionRequest({ model: "llama3", messages }).messages;
+    expect(byDefault[0].tool_calls!.map((tc) => tc.id)).toEqual(["call_0", "call_1"]);
+    expect(byDefault.slice(1)).toEqual([
+      { role: "tool", content: "70" },
+      { role: "tool", content: "85" },
+    ]);
   });
 
   it("pairs results by tool_name when they carry no id", () => {
@@ -2177,12 +2189,13 @@ describe("ollamaToCompletionRequest (tool result ids)", () => {
     ).toEqual([undefined, undefined]);
   });
 
-  it("serves a toolCallId fixture on /api/chat", async () => {
+  it("policy.ollamaToolCallIds serves a toolCallId fixture on /api/chat", async () => {
     instance = await createServer([
       { match: { toolCallId: "call_nyc" }, response: { content: "70 in NYC" } },
       { match: { userMessage: "weather" }, response: { content: "first turn" } },
     ]);
-    const res = await post(`${instance.url}/api/chat`, {
+    const url = `${instance.url}/api/chat`;
+    const request = {
       model: "llama3",
       stream: false,
       messages: [
@@ -2190,8 +2203,18 @@ describe("ollamaToCompletionRequest (tool result ids)", () => {
         { role: "assistant", content: "", tool_calls: [call("get_weather", "NYC", "call_nyc")] },
         { role: "tool", content: "70", tool_name: "get_weather" },
       ],
+    };
+    const byDefault = await post(url, request);
+    expect(JSON.parse(byDefault.body).message.content).toBe("first turn");
+    const kept = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-aimock-policy": "ollamaToolCallIds=keep",
+      },
+      body: JSON.stringify(request),
     });
-    expect(JSON.parse(res.body).message.content).toBe("70 in NYC");
+    expect((await kept.json()).message.content).toBe("70 in NYC");
   });
 });
 

@@ -8,6 +8,7 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
+  | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
   | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
@@ -18,6 +19,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
+  }
+  if (key === "ollamaToolCallIds") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
   }
   if (key === "authErrors" || key === "modelCatalog") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -49,6 +57,7 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
@@ -106,6 +115,7 @@ export function resolvePolicy(
   return Object.freeze({
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
+    ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",

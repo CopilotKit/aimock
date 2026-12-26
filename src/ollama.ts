@@ -71,7 +71,7 @@ import { applyChaosAsync } from "./chaos.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { proxyAndRecord } from "./recorder.js";
 import { render as renderUsage } from "./response/usage/codecs/ollama.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -199,8 +199,17 @@ function ollamaToolCallId(tc: { id?: string }, index: number): string {
 }
 
 export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionRequest {
+  return ollamaChatToCompletionRequest(req, "off");
+}
+
+// The same conversion with policy.ollamaToolCallIds applied.
+export function ollamaChatToCompletionRequest(
+  req: OllamaRequest,
+  toolCallIds: "off" | "keep",
+): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
-  const toolResultIds = resolveToolResultIds(req.messages);
+  const keepIds = toolCallIds === "keep";
+  const toolResultIds = keepIds ? resolveToolResultIds(req.messages) : undefined;
 
   for (const msg of req.messages) {
     // A user message with empty content and images is an image only turn, the
@@ -220,7 +229,7 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
     // Map inbound tool_calls on assistant messages to the internal format
     if (msg.tool_calls && msg.tool_calls.length > 0) {
       chatMsg.tool_calls = msg.tool_calls.map((tc, i) => ({
-        id: ollamaToolCallId(tc, i),
+        id: keepIds ? ollamaToolCallId(tc, i) : `call_${i}`,
         type: "function" as const,
         function: {
           name: tc.function.name,
@@ -232,7 +241,7 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
       }));
     }
 
-    const toolCallId = toolResultIds.get(msg);
+    const toolCallId = toolResultIds?.get(msg);
     if (toolCallId !== undefined) chatMsg.tool_call_id = toolCallId;
 
     messages.push(chatMsg);
@@ -899,7 +908,10 @@ export async function handleOllama(
   }
 
   // Convert to ChatCompletionRequest for fixture matching
-  const completionReq = ollamaToCompletionRequest(ollamaReq);
+  const completionReq = ollamaChatToCompletionRequest(
+    ollamaReq,
+    resolvePolicy(defaults, req.headers).ollamaToolCallIds,
+  );
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
 

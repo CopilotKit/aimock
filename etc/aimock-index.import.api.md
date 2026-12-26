@@ -1033,6 +1033,7 @@ export interface AimockPolicy {
     authErrors?: "legacy" | "native";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
 }
