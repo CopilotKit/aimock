@@ -8,7 +8,11 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
-  | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
+  | {
+      ok: true;
+      key: "authErrors" | "modelCatalog" | "cohereContentStart";
+      value: "legacy" | "native";
+    }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
@@ -19,7 +23,7 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
   }
-  if (key === "authErrors" || key === "modelCatalog") {
+  if (key === "authErrors" || key === "modelCatalog" || key === "cohereContentStart") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "legacy" || normalized === "native") {
       return { ok: true, key, value: normalized };
@@ -110,6 +114,7 @@ export function resolvePolicy(
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
     replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
+    cohereContentStart: request.cohereContentStart ?? server.cohereContentStart ?? "legacy",
   });
 }
 
