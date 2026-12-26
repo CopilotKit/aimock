@@ -38,6 +38,7 @@ import {
   OPENAI_K9_SUMMARY_SHAPES,
   OPENAI_K9_PROBE_MODEL,
   OPENAI_K9_REPLAY_MODEL,
+  OPENAI_PROBE_MODEL,
   matchOpenAIK9SummaryShape,
   isOpenAIModelSnapshot,
 } from "./helpers.js";
@@ -65,7 +66,7 @@ afterAll(async () => {
 /**
  * Resolve a live, non-deprecated chat model for the Responses WS probe via
  * `GET /v1/models` (the same discovery `resolveLiveModel` generalizes from the
- * Cohere #325 pattern), preferring `gpt-4o-mini` but falling back to whatever
+ * Cohere #325 pattern), preferring `OPENAI_PROBE_MODEL` but falling back to whatever
  * the account's listing exposes. Memoized per-key so both tests below make a
  * single listing call.
  */
@@ -76,7 +77,7 @@ function getResponsesWSModel() {
       const ids = await listOpenAIModels(OPENAI_API_KEY!);
       return { status: 200, models: ids.map((id) => ({ id })) };
     },
-    ["gpt-4o-mini"],
+    [OPENAI_PROBE_MODEL],
   );
 }
 
@@ -264,7 +265,7 @@ const exhaustionCases: {
 }[] = [
   {
     kind: "K5",
-    model: "gpt-4.1-mini",
+    model: OPENAI_PROBE_MODEL,
     input: [
       {
         role: "user",

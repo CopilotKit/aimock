@@ -52,6 +52,7 @@ import {
   OPENAI_K9_SUMMARY_SHAPES,
   OPENAI_K9_PROBE_MODEL,
   OPENAI_K9_REPLAY_MODEL,
+  OPENAI_PROBE_MODEL,
   matchOpenAIK9SummaryShape,
   isOpenAIModelSnapshot,
 } from "./helpers.js";
@@ -82,7 +83,7 @@ afterAll(async () => {
 // resolveLiveModel/isInfraSkip/isModelNotFound.
 //
 // providers.ts's own `openaiResponsesNonStreaming`/`openaiResponsesStreaming`
-// hardcode "gpt-4o-mini" and take no model parameter, so the live probe below
+// pin OPENAI_PROBE_MODEL and take no model parameter, so the live probe below
 // is a local, model-parameterized fetch (mirrors cohere.drift.ts's pattern of
 // a leg-local raw-fetch helper) rather than a providers.ts edit.
 
@@ -108,7 +109,7 @@ const exhaustionCases: {
     sha256: "8095336aeb8908dd4647bbecd49a5a06959f1e5dac06b7a9a17416a30c3e7152",
     capturedModel: "gpt-4.1-mini",
     request: {
-      model: "gpt-4.1-mini",
+      model: OPENAI_PROBE_MODEL,
       input:
         "Call record_text with a detailed 1000-word description of the water cycle in its text argument.",
       tools: [
@@ -631,7 +632,7 @@ export async function fetchOpenAIModelsListing(): Promise<{
 
 /** Memoized (per providers.ts `resolveLiveModel`) so each resolver key makes one listing call. */
 export function getOpenAIResponsesModel(): Promise<ResolvedModel> {
-  return resolveLiveModel("openai-responses", fetchOpenAIModelsListing, ["gpt-4o-mini", "gpt-4o"]);
+  return resolveLiveModel("openai-responses", fetchOpenAIModelsListing, [OPENAI_PROBE_MODEL]);
 }
 
 /**

@@ -219,7 +219,7 @@ answers the Beta shape — with that same sunset rejection, not a handshake — 
 [deprecation policy](https://aimock.copilotkit.dev/deprecation-policy/); it is pinned by
 `ws-realtime.test.ts` and `ws-api-conformance.test.ts`, not by drift.
 
-**Models**: `gpt-4o-mini` for Responses WS, `gpt-realtime-mini` for Realtime GA, `gpt-live-1` for OpenAI Live.
+**Models**: `gpt-5.4-mini` for Responses WS, `gpt-realtime-2.1-mini` for Realtime GA, `gpt-live-1` for OpenAI Live.
 
 **GA Realtime Drift Tests**:
 
@@ -322,6 +322,6 @@ family does not, by itself, fail the drift tests):
 
 ## Cost
 
-A live collector run exercises the enabled `liveCoverage: "live"` surfaces in `src/__tests__/drift/surface-registry.ts` (19 of the 29 registered surfaces at the time of writing; the other 10 are mock-only conformance checks that make no vendor call), using low-cost models for the text legs (`gpt-4o-mini`, `gpt-realtime-mini`, `claude-haiku-4-5-20251001`, `gemini-2.5-flash`) with 10-100 max tokens each. Per day that is two scheduled live runs (`test-drift.yml`'s `drift` job and `fix-drift.yml`'s re-collect gate) plus one or two per push on a drift-code PR. The Realtime probe opens two GA WS connections per run (one text turn, one tool call) and no Beta connection (the Beta shape is retired upstream). The 2 Gemini Live legs each open a real WS session and generate a short audio turn.
+A live collector run exercises the enabled `liveCoverage: "live"` surfaces in `src/__tests__/drift/surface-registry.ts` (19 of the 29 registered surfaces at the time of writing; the other 10 are mock-only conformance checks that make no vendor call), using low-cost models for the text legs (`gpt-5.4-mini`, `gpt-realtime-2.1-mini`, `claude-haiku-4-5-20251001`, `gemini-2.5-flash`) with 10-100 max tokens each, except the OpenAI Chat tool legs, which get 64 or 256 to make room for `gpt-5.4-mini`'s tool-call output. Per day that is two scheduled live runs (`test-drift.yml`'s `drift` job and `fix-drift.yml`'s re-collect gate) plus one or two per push on a drift-code PR. The Realtime probe opens two GA WS connections per run (one text turn, one tool call) and no Beta connection (the Beta shape is retired upstream). The 2 Gemini Live legs each open a real WS session and generate a short audio turn.
 
 The OpenAI Live canary adds up to two `gpt-live-1` sessions per run, with owned audio and backend delegation. Its finite limits and usage reporting are described above; the text-token estimates do not apply to these sessions.

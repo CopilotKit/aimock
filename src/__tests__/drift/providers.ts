@@ -6,6 +6,7 @@
  */
 
 import { extractShape, type SSEEventShape } from "./schema.js";
+import { OPENAI_PROBE_MODEL } from "./probe-models.js";
 import {
   PROVIDER_QUOTA_EXHAUSTED,
   isProviderQuotaCode,
@@ -523,10 +524,10 @@ export async function openaiChatNonStreaming(
 ): Promise<FetchResult> {
   return withInfraErrorTag("OpenAI Chat", async () => {
     const body: Record<string, unknown> = {
-      model: "gpt-4o-mini",
+      model: OPENAI_PROBE_MODEL,
       messages,
       stream: false,
-      max_tokens: 10,
+      max_completion_tokens: 10,
     };
     if (tools) body.tools = tools;
 
@@ -551,10 +552,10 @@ export async function openaiChatStreaming(
 ): Promise<StreamResult> {
   return withInfraErrorTag("OpenAI Chat", async () => {
     const body: Record<string, unknown> = {
-      model: "gpt-4o-mini",
+      model: OPENAI_PROBE_MODEL,
       messages,
       stream: true,
-      max_tokens: 10,
+      max_completion_tokens: 10,
     };
     if (tools) body.tools = tools;
 
@@ -589,7 +590,7 @@ export async function openaiResponsesNonStreaming(
 ): Promise<FetchResult> {
   return withInfraErrorTag("OpenAI Responses", async () => {
     const body: Record<string, unknown> = {
-      model: "gpt-4o-mini",
+      model: OPENAI_PROBE_MODEL,
       input,
       stream: false,
       max_output_tokens: 50,
@@ -621,7 +622,7 @@ export async function openaiResponsesStreaming(
 ): Promise<StreamResult> {
   return withInfraErrorTag("OpenAI Responses", async () => {
     const body: Record<string, unknown> = {
-      model: "gpt-4o-mini",
+      model: OPENAI_PROBE_MODEL,
       input,
       stream: true,
       max_output_tokens: 50,
