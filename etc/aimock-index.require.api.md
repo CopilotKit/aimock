@@ -1038,8 +1038,8 @@ export interface AimockPolicy {
     ollamaToolCallIds?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
-    truncatedResponses?: "legacy" | "native";
     rerankTopN?: "off" | "limit";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public
