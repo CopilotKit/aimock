@@ -172,30 +172,33 @@ export async function handleModeration(
   const requestedModel =
     typeof body.model === "string" && body.model.length > 0 ? body.model : DEFAULT_MODERATION_MODEL;
 
-  // Find first matching fixture
-  let matchedResult: ModerationResult = DEFAULT_RESULT;
-  let matchedFixture: ModerationFixture | null = null;
+  // The real API moderates each string of an array input on its own and
+  // returns one result per string, in order. An array of multimodal parts
+  // (text and images) is a single input with a single result.
+  const texts =
+    Array.isArray(rawInput) && rawInput.length > 0 && rawInput.every((el) => typeof el === "string")
+      ? (rawInput as string[])
+      : [inputText];
 
-  for (const fixture of fixtures) {
-    if (matchesPattern(inputText, fixture.match)) {
-      matchedFixture = fixture;
-      matchedResult = fixture.result;
-      break;
+  // First matching fixture for each input
+  let anyMissed = false;
+  const results = texts.map((text): ModerationResult => {
+    const matchedFixture = fixtures.find((fixture) => matchesPattern(text, fixture.match));
+    if (matchedFixture) {
+      logger.debug(`Moderation fixture matched for input "${text.slice(0, 80)}"`);
+      return matchedFixture.result;
     }
-  }
-
-  if (matchedFixture) {
-    logger.debug(`Moderation fixture matched for input "${inputText.slice(0, 80)}"`);
-  } else {
     logger.debug(
-      `No moderation fixture matched for input "${inputText.slice(0, 80)}" — returning unflagged`,
+      `No moderation fixture matched for input "${text.slice(0, 80)}" — returning unflagged`,
     );
-  }
+    anyMissed = true;
+    return DEFAULT_RESULT;
+  });
 
   // Strict mode turns the lenient default (unflagged) into a no-match error,
   // like every other fixture-matching handler. These fixtures carry no
   // sequence/turn state, so the skipped count is always 0.
-  if (!matchedFixture && resolveRequestDecisions(defaults.strict, req.headers).fixtureMiss) {
+  if (anyMissed && resolveRequestDecisions(defaults.strict, req.headers).fixtureMiss) {
     const strictMessage = strictNoMatchMessage(0);
     logger.error(strictNoMatchLogLine(req.method ?? "POST", req.url ?? "/v1/moderations", 0));
     journal.add({
@@ -239,7 +242,7 @@ export async function handleModeration(
     JSON.stringify({
       id: generateId("modr"),
       model: requestedModel,
-      results: [matchedResult],
+      results,
     }),
   );
 }

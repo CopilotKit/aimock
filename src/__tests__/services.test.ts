@@ -230,6 +230,61 @@ describe("POST /v1/moderations", () => {
   });
 });
 
+describe("POST /v1/moderations — array input", () => {
+  it("returns one result per string, in order", async () => {
+    mock = new LLMock();
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, {
+      input: ["A nice sunny day", "This is violent content", "Tea time"],
+    });
+
+    expect(status).toBe(200);
+    const data = json as { results: Array<{ flagged: boolean }> };
+    expect(data.results.map((r) => r.flagged)).toEqual([false, true, false]);
+  });
+
+  it("keeps a single result for an array of multimodal parts", async () => {
+    mock = new LLMock();
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, {
+      input: [
+        { type: "text", text: "This is violent content" },
+        { type: "image_url", image_url: { url: "https://example.com/a.png" } },
+      ],
+    });
+
+    expect(status).toBe(200);
+    const data = json as { results: Array<{ flagged: boolean }> };
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0].flagged).toBe(true);
+  });
+
+  it("fails in strict mode when any string has no fixture", async () => {
+    mock = new LLMock({ strict: true });
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status } = await post(`${url}/v1/moderations`, {
+      input: ["This is violent content", "A nice sunny day"],
+    });
+
+    expect(status).toBe(503);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // POST /search — additional coverage
 // ---------------------------------------------------------------------------
@@ -407,7 +462,7 @@ describe("POST /v1/moderations — edge cases", () => {
     expect(data.error.code).toBe("invalid_json");
   });
 
-  it("handles array input by joining elements", async () => {
+  it("matches each string of an array input on its own", async () => {
     mock = new LLMock();
     mock.onModerate("violent hate", {
       flagged: true,
@@ -421,7 +476,7 @@ describe("POST /v1/moderations — edge cases", () => {
 
     expect(status).toBe(200);
     const data = json as { results: Array<{ flagged: boolean }> };
-    expect(data.results[0].flagged).toBe(true);
+    expect(data.results.map((r) => r.flagged)).toEqual([false, false]);
   });
 
   it("handles missing input field gracefully", async () => {
