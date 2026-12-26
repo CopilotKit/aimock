@@ -249,6 +249,7 @@ describe.each(binaries)("built %s policy", (binary) => {
     "requiredHeaders=enforce=off",
     "authErrors=strict",
     "AuthErrors=native",
+    "truncatedResponses=on",
     "modelCatalog=anthropic",
     "developerMessages=on",
     "replayedFunctionCalls=on",

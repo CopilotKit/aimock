@@ -28,6 +28,7 @@ interface AimockPolicy {
     modelCatalog?: "legacy" | "native";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public (undocumented)

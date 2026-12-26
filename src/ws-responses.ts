@@ -33,6 +33,7 @@ import {
   contentWithToolCallsStreamEvents,
   prepareResponsesMisbehavior,
   buildResponsesMisbehavior,
+  nativeTruncatedEvents,
   sequenceNumbers,
   type ResponsesRequest,
   validateResponsesRequestShape,
@@ -65,7 +66,7 @@ import {
 } from "./helpers.js";
 import { DEFAULT_TEST_ID, type Journal } from "./journal.js";
 import type { WebSocketConnection } from "./ws-framing.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { buildOpenAIError } from "./response/errors.js";
 import { markWsTurnStopped, watchWsClose, wsLifecycle } from "./response/lifecycle.js";
 import { runFrameLoop, wsSink, type FrameCodec } from "./response/frame-loop.js";
@@ -315,12 +316,19 @@ async function processMessage(
     if (continuedFrom && previousId !== undefined && continuedFrom.latest?.id === previousId)
       continuedFrom.latest = undefined;
   };
-  // A completed turn is what this lane continues from next.
+  const nativeTruncation =
+    resolvePolicy({ ...defaults, replaySpeed: defaults.replaySpeed ?? 1 }, defaults.upgradeHeaders)
+      .truncatedResponses === "native";
+  const servedEvents = (events: ResponsesSSEEvent[]) =>
+    nativeTruncation ? nativeTruncatedEvents(events) : events;
+  // A completed turn is what this lane continues from next. With truncatedResponses
+  // "native", so is one that ended on response.incomplete.
   const keep = (events: ResponsesSSEEvent[]) => {
-    const completed = events.find((event) => event.type === "response.completed") as
-      { response?: { id?: unknown; output?: unknown } } | undefined;
-    const id = completed?.response?.id;
-    const output = completed?.response?.output;
+    const terminal = events.find((event) =>
+      nativeTruncation ? isTerminalResponseEvent(event) : event.type === "response.completed",
+    ) as { response?: { id?: unknown; output?: unknown } } | undefined;
+    const id = terminal?.response?.id;
+    const output = terminal?.response?.output;
     const asItems: ResponsesInputItem[] =
       typeof conversation === "string"
         ? [{ role: "user", content: conversation } as ResponsesInputItem]
@@ -521,7 +529,7 @@ async function processMessage(
       ws,
       entry,
       fixture,
-      output.events,
+      servedEvents(output.events),
       {
         latency,
         recordedTimings: appliedTimings,
@@ -618,7 +626,7 @@ async function processMessage(
       ws,
       journalEntry,
       fixture,
-      events,
+      servedEvents(events),
       {
         latency,
         recordedTimings: fixture.recordedTimings,
@@ -664,7 +672,7 @@ async function processMessage(
       ws,
       journalEntry,
       fixture,
-      events,
+      servedEvents(events),
       {
         latency,
         recordedTimings: fixture.recordedTimings,
@@ -716,7 +724,7 @@ async function processMessage(
       ws,
       journalEntry,
       fixture,
-      events,
+      servedEvents(events),
       {
         latency,
         recordedTimings: fixture.recordedTimings,
@@ -748,6 +756,10 @@ async function processMessage(
   );
 }
 
+function isTerminalResponseEvent(event: ResponsesSSEEvent): boolean {
+  return event.type === "response.completed" || event.type === "response.incomplete";
+}
+
 /**
  * WS Responses frames: one JSON text message per event, no head, no trailer;
  * on a named lane, each carries the lane's `stream_id` as its last key.
@@ -759,8 +771,7 @@ function wsEventCodec(streamId?: string): FrameCodec<ResponsesSSEEvent> {
     encode: (event) => JSON.stringify(onLane(numbered(event), streamId)),
     checkGoneBeforeDelay: true,
     // Stream hold only: the terminal response event is the completion frame.
-    completes: (event) =>
-      event.type === "response.completed" || event.type === "response.incomplete",
+    completes: isTerminalResponseEvent,
   };
 }
 
