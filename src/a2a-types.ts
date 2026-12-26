@@ -29,9 +29,7 @@ export interface A2AAgentDefinition {
 }
 
 export type A2APart =
-  | { text: string }
-  | { data: unknown; mediaType?: string }
-  | { url: string; mediaType?: string };
+  { text: string } | { data: unknown; mediaType?: string } | { url: string; mediaType?: string };
 
 export interface A2AArtifact {
   artifactId?: string;

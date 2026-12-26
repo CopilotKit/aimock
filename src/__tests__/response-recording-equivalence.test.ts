@@ -377,8 +377,7 @@ async function record(c: Case, inspectFile?: (path: string) => void) {
     };
     for (const fixture of file.fixtures) {
       const timings = fixture.recordedTimings as
-        | { ttftMs: number; interChunkDelaysMs: number[]; totalDurationMs: number }
-        | undefined;
+        { ttftMs: number; interChunkDelaysMs: number[]; totalDurationMs: number } | undefined;
       if (timings) {
         for (const value of [
           timings.ttftMs,

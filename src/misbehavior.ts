@@ -64,8 +64,7 @@ export interface MisbehaviorCandidate {
 }
 
 export type MisbehaviorCandidateResult =
-  | { kind: "ready"; candidate: MisbehaviorCandidate }
-  | { kind: "not-applicable"; detail: string };
+  { kind: "ready"; candidate: MisbehaviorCandidate } | { kind: "not-applicable"; detail: string };
 
 /** Direct constraints only; refs and applicators are deliberately not evaluated. */
 export interface DirectToolSchema {
@@ -147,13 +146,7 @@ function targetToolSchema(
 }
 
 export type DirectJSONType =
-  | "string"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "array"
-  | "object"
-  | "null";
+  "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
 
 function normalizeDirectType(value: unknown): DirectJSONType | undefined {
   if (typeof value !== "string") return undefined;
@@ -637,8 +630,7 @@ export interface MisbehaviorIssue {
   message: string;
 }
 export type MisbehaviorParseResult =
-  | { ok: true; config: MisbehaviorConfig }
-  | { ok: false; issue: MisbehaviorIssue };
+  { ok: true; config: MisbehaviorConfig } | { ok: false; issue: MisbehaviorIssue };
 
 type ValueCheck = (value: unknown) => boolean;
 const string: ValueCheck = (value) => typeof value === "string";
@@ -1593,13 +1585,11 @@ function servesFixture(wire: WireId, stream: boolean, response: FixtureResponse)
  */
 function assertServableFixtureOutput(wire: WireId, response: FixtureResponse): void {
   if (!OUTPUT_WIRES.has(wire)) return;
-  if (
-    !(
-      isCombinedFixtureResponse(response) ||
-      isTextResponse(response) ||
-      isToolCallResponse(response)
-    )
-  )
+  if (!(
+    isCombinedFixtureResponse(response) ||
+    isTextResponse(response) ||
+    isToolCallResponse(response)
+  ))
     return;
   // The same checks the handlers run before any byte is written.
   if (wire === "openai-chat" || wire === "anthropic") rejectGeneratedFiles(response, wire);
@@ -1673,13 +1663,11 @@ function citationsForServedText(
   candidate: MisbehaviorCandidate,
 ): FixtureResponse {
   const response = candidate.response;
-  if (
-    !(
-      isCombinedFixtureResponse(response) ||
-      isTextResponse(response) ||
-      isToolCallResponse(response)
-    )
-  )
+  if (!(
+    isCombinedFixtureResponse(response) ||
+    isTextResponse(response) ||
+    isToolCallResponse(response)
+  ))
     return response;
   if (response.citations === undefined) return response;
   const keepsText =

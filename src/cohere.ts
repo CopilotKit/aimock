@@ -436,7 +436,7 @@ function buildCohereTextStreamEvents(
     events.push({
       type: "content-start",
       index: contentIndex,
-      delta: { message: { content: { type: "text" } } },
+      delta: { message: { content: { type: "text", text: "" } } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -449,13 +449,13 @@ function buildCohereTextStreamEvents(
     contentIndex++;
   }
 
-  // content-start (type: "text" only, no text field)
+  // content-start
   events.push({
     type: "content-start",
     index: contentIndex,
     delta: {
       message: {
-        content: { type: "text" },
+        content: { type: "text", text: "" },
       },
     },
   });
@@ -521,7 +521,7 @@ function buildCohereToolCallStreamEvents(
     events.push({
       type: "content-start",
       index: 0,
-      delta: { message: { content: { type: "text" } } },
+      delta: { message: { content: { type: "text", text: "" } } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -639,7 +639,7 @@ function buildCohereContentWithToolCallsStreamEvents(
     events.push({
       type: "content-start",
       index: contentIndex,
-      delta: { message: { content: { type: "text" } } },
+      delta: { message: { content: { type: "text", text: "" } } },
     });
     for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
       events.push({
@@ -704,7 +704,7 @@ function buildCohereContentWithToolCallsStreamEvents(
         events.push({
           type: "content-start",
           index: contentIndex,
-          delta: { message: { content: { type: "text" } } },
+          delta: { message: { content: { type: "text", text: "" } } },
         });
         for (const slice of surrogateSafeChunks(block.text, chunkSize)) {
           events.push({
@@ -732,13 +732,13 @@ function buildCohereContentWithToolCallsStreamEvents(
     return events;
   }
 
-  // content-start (type: "text" only, no text field)
+  // content-start
   events.push({
     type: "content-start",
     index: contentIndex,
     delta: {
       message: {
-        content: { type: "text" },
+        content: { type: "text", text: "" },
       },
     },
   });

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync, type Stats } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { createServer } from "./server.js";
-import { parsePolicyFlags } from "./config-loader.js";
+import { accessLogOption, parsePolicyFlags, trustProxyOption } from "./config-loader.js";
 import type { ResponsesToolsMode } from "./types.js";
 import {
   FixtureLoadError,
@@ -85,7 +85,9 @@ Options:
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
                             authErrors=legacy|native (default: legacy),
-                            modelCatalog=legacy|native (default: legacy)
+                            modelCatalog=legacy|native (default: legacy),
+                            developerMessages=off|match (default: off; match lets systemMessage
+                            fixtures read Chat Completions developer messages)
       --journal-max <n>     Max request entries retained in memory (default: 1000, 0 = unbounded)
       --journal-body-cap <bytes>  Max size of each request body a journal entry keeps; bigger ones
                             are kept as a truncation marker (default: 65536, 0 = keep whole)
@@ -119,7 +121,17 @@ Options:
       --chaos-latency <ms> Delay (0-${CHAOS_FIELDS.latencyMs.max}ms) injected before handling
       --chaos-seed <seed>   Seed that makes chaos verdicts and jitter reproducible
       --chaos-keys-max <n>  Max seeded-chaos occurrence counters kept (default: ${DEFAULT_CHAOS_KEYS_MAX}, LRU)
+      --trust-proxy <n>     Reverse proxies in front of aimock whose X-Forwarded-For entries
+                            are trusted for the access-log client IP (default: 0;
+                            env AIMOCK_TRUST_PROXY when the flag is absent)
+      --access-log          Print one JSON line per upstream or denied request and sampled
+                            auth-failure lines ("[aimock] access"), and one "[aimock] fixture"
+                            line per request answered from fixtures (default: off, or on
+                            when AIMOCK_KEYS_JSON names keys; env AIMOCK_ACCESS_LOG=1|true|0|false
+                            when the flag is absent, and 0|false turns it off even with named keys)
       AIMOCK_API_KEYS  Comma-separated inbound test API keys (environment only)
+      AIMOCK_KEYS_JSON  JSON array of named inbound keys: [{"id","secret"|"secretEnv",
+                            "upstream","providers","models","rpm","concurrency"}] (environment only)
       --help                Show this help message
 `.trim();
 
@@ -177,6 +189,8 @@ const { values } = parseArgs({
     "journal-max": { type: "string", default: "1000" },
     "journal-body-cap": { type: "string", default: "65536" },
     "fixture-counts-max": { type: "string", default: "500" },
+    "trust-proxy": { type: "string" },
+    "access-log": { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
   strict: true,
@@ -198,6 +212,7 @@ for (const name of [
   "journal-max",
   "journal-body-cap",
   "fixture-counts-max",
+  "trust-proxy",
 ] as const) {
   const value = values[name];
   if (value !== undefined && value.trim() === "") {
@@ -236,6 +251,39 @@ if (Number.isNaN(chunkSize) || chunkSize < 1) {
   console.error(`Invalid chunk-size: ${values["chunk-size"]}`);
   process.exit(1);
 }
+
+/** A flag that must be an integer >= min; absent stays undefined. */
+function integerOption(label: string, text: string | undefined, min: number): number | undefined {
+  if (text === undefined) return undefined;
+  const n = parseStrictIntegerText(text.trim());
+  if (n === null || n < min) {
+    console.error(`Error: ${label} must be an integer >= ${min}, got ${JSON.stringify(text)}`);
+    process.exit(1);
+  }
+  return n;
+}
+/** An env fallback parsed by the config loader's shared parser; a bad value exits 1. */
+function envOption<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
+// A flag wins; the env var is read only when the flag is absent.
+const trustProxy =
+  values["trust-proxy"] !== undefined
+    ? integerOption("--trust-proxy", values["trust-proxy"], 0)
+    : envOption(() => trustProxyOption(undefined));
+// --access-log turns the log on; without it AIMOCK_ACCESS_LOG decides, and its
+// explicit 0/false is passed on so it turns the log off even with named keys.
+const accessLog = values["access-log"] ? true : envOption(() => accessLogOption(undefined));
+// Inbound auth from AIMOCK_API_KEYS / AIMOCK_KEYS_JSON, resolved before startup
+// so a bad value prints one error line (never the value) and exits 1.
+const inboundAuth = envOption(
+  () => resolveInboundAuth(selectInboundAuthSource(undefined)).publicConfig,
+);
 
 // Absent: recorded timings replay at once (set it to replay them, 1 = as recorded).
 const replaySpeed =
@@ -865,7 +913,9 @@ async function main() {
       journalBodyCapBytes: journalBodyCap,
       fixtureCountsMaxTestIds: fixtureCountsMax,
       ...(chaosKeysMax !== undefined ? { chaosKeysMax } : {}),
-      auth: resolveInboundAuth(selectInboundAuthSource(undefined)).publicConfig,
+      auth: inboundAuth,
+      ...(trustProxy !== undefined ? { trustProxy } : {}),
+      ...(accessLog !== undefined ? { accessLog } : {}),
     },
     mounts,
     { search: [], rerank: [], moderation: [], mcpFakes },

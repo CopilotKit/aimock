@@ -16,6 +16,7 @@ import { build, fixed, msg, quote, type MessageValue } from "./message-text.js";
 import type { Logger } from "./logger.js";
 import { isReasoningModel } from "./model-utils.js";
 import { isRecognizedApiKeyHeader } from "./api-key-auth.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import {
   resolveStrictMode as resolvePolicyStrictMode,
   strictOverrideField as policyStrictOverrideField,
@@ -432,7 +433,7 @@ function splitsSurrogatePair(text: string, at: number): boolean {
  */
 export function surrogateSafeChunks(text: string, chunkSize: number): string[] {
   const chunks: string[] = [];
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     let end = Math.min(i + chunkSize, text.length);
     const high = text.charCodeAt(end - 1);
     const low = text.charCodeAt(end);
@@ -986,10 +987,11 @@ export function strictNoMatchLogLine(
   url: string,
   skippedBySequenceOrTurn: number,
 ): string {
+  const shown = redactCredentialQuery(url);
   if (skippedBySequenceOrTurn > 0) {
-    return `STRICT: ${skippedBySequenceOrTurn} candidate fixture(s) skipped by sequence/turn state for ${method} ${url}`;
+    return `STRICT: ${skippedBySequenceOrTurn} candidate fixture(s) skipped by sequence/turn state for ${method} ${shown}`;
   }
-  return `STRICT: No fixture matched for ${method} ${url}`;
+  return `STRICT: No fixture matched for ${method} ${shown}`;
 }
 
 /**
@@ -1096,46 +1098,13 @@ function isJournalRedactedHeader(name: string): boolean {
   return isRecognizedApiKeyHeader(name) || JOURNAL_REDACTED_HEADERS.has(name.toLowerCase());
 }
 
-/** Query parameter names (case-insensitive) whose values the journal redacts. */
-const JOURNAL_REDACTED_QUERY_PARAMS = new Set([
-  "key",
-  "api_key",
-  "apikey",
-  "token",
-  "access_token",
-  "auth",
-  "signature",
-]);
-
 /**
  * Replace the values of credential-like query parameters in a journaled
- * request path with `[REDACTED]`. Other parameters, their order and their
- * encoding are kept byte for byte. Only the journal copy is redacted; request
- * handling and fixture matching read the original URL.
+ * request path with `[REDACTED]`. Only the journal copy is redacted; request
+ * handling and fixture matching read the original URL. Same redactor as every
+ * log line ({@link redactCredentialQuery}).
  */
-export function redactJournalPath(path: string): string {
-  const q = path.indexOf("?");
-  if (q === -1) return path;
-  let changed = false;
-  const parts = path
-    .slice(q + 1)
-    .split("&")
-    .map((part) => {
-      const eq = part.indexOf("=");
-      if (eq === -1) return part;
-      const rawName = part.slice(0, eq);
-      let name = rawName;
-      try {
-        name = decodeURIComponent(rawName.replace(/\+/g, " "));
-      } catch {
-        // Malformed percent-encoding: compare the raw name.
-      }
-      if (!JOURNAL_REDACTED_QUERY_PARAMS.has(name.toLowerCase())) return part;
-      changed = true;
-      return `${rawName}=[REDACTED]`;
-    });
-  return changed ? `${path.slice(0, q + 1)}${parts.join("&")}` : path;
-}
+export const redactJournalPath = redactCredentialQuery;
 
 export function flattenHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
   const flat: Record<string, string> = {};

@@ -109,7 +109,8 @@ export function currentTurnHasToolResult(messages: ChatMessage[]): boolean {
 }
 
 /**
- * Concatenate the text content of every `system` role message in order.
+ * Concatenate the text content of every `system` role message in order, plus
+ * every `developer` message when `includeDeveloper` is set.
  * Hosts that build a system context from multiple sources (persona, agent
  * context entries, tool guidance) often emit several system messages in one
  * request; this joins SEPARATE system messages with newlines so a substring
@@ -122,10 +123,12 @@ export function currentTurnHasToolResult(messages: ChatMessage[]): boolean {
  * stray newline; this matches getTextContent treating "no text" and "empty
  * text" consistently.
  */
-export function getSystemText(messages: ChatMessage[]): string {
+export function getSystemText(messages: ChatMessage[], includeDeveloper = false): string {
   const parts: string[] = [];
   for (const m of messages) {
-    if (m.role !== "system") continue;
+    // OpenAI Chat Completions also sends system instructions with the developer role.
+    const role = m.role as string;
+    if (role !== "system" && !(includeDeveloper && role === "developer")) continue;
     const text = getTextContent(m.content);
     if (text === null) continue;
     parts.push(text);
@@ -256,6 +259,8 @@ export interface MatchOptions {
    * only when its `raw.wire` equals this; with no wire, raw never matches.
    */
   wire?: WireId | RawWireId;
+  /** See {@link AimockPolicy.developerMessages}. Default "off". */
+  developerMessages?: "off" | "match";
 }
 
 /**
@@ -520,7 +525,8 @@ export function matchFixtureDiagnostic(
     }
 
     // systemMessage — case-sensitive substring, regexp, or array-of-substrings
-    // match against the joined text of every system message in the request.
+    // match against the joined text of every system message in the request
+    // (and every developer message with policy.developerMessages "match").
     // Use to gate a fixture on host-supplied context (e.g. agent-context
     // entries) so that when the calling app changes that context the fixture
     // stops matching and the request falls through to the next fixture or
@@ -542,7 +548,7 @@ export function matchFixtureDiagnostic(
       if (Array.isArray(sm) && sm.length === 0) {
         // no constraint — fall through to the next predicate
       } else {
-        const text = getSystemText(effective.messages);
+        const text = getSystemText(effective.messages, options?.developerMessages === "match");
         // Deliberately `!text` (not `text === null`): unlike userMessage/inputText,
         // getSystemText returns `""` for BOTH "a present but empty system message"
         // AND "no system message at all", so it exposes no absent-vs-empty

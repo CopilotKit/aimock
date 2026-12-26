@@ -137,13 +137,7 @@ const PLACEHOLDER_SIGNATURE = "aimock-placeholder-signature";
 
 interface ClaudeContentBlock {
   type:
-    | "text"
-    | "tool_use"
-    | "tool_result"
-    | "image"
-    | "document"
-    | "thinking"
-    | "redacted_thinking";
+    "text" | "tool_use" | "tool_result" | "image" | "document" | "thinking" | "redacted_thinking";
   text?: string;
   id?: string;
   name?: string;
@@ -1368,13 +1362,11 @@ export function prepareClaudeMisbehavior(
   },
 ): PreparedClaudeMisbehavior {
   const response = plan.response;
-  if (
-    !(
-      isTextResponse(response) ||
-      isToolCallResponse(response) ||
-      isCombinedFixtureResponse(response)
-    )
-  ) {
+  if (!(
+    isTextResponse(response) ||
+    isToolCallResponse(response) ||
+    isCombinedFixtureResponse(response)
+  )) {
     throw new TypeError("Claude misbehavior requires a chat response");
   }
   const outcome =

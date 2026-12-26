@@ -24,6 +24,7 @@ import type * as http from "node:http";
 import { encodeEventStreamMessage, eventStreamCodec } from "../aws-event-stream.js";
 import { rawFixtureContext } from "../fixture-loader.js";
 import { flattenHeaders } from "../helpers.js";
+import { redactCredentialQuery } from "../credential-query.js";
 import type { Journal } from "../journal.js";
 import { recordMisbehaviorOutcome, type MisbehaviorSummary } from "../misbehavior.js";
 import { serializeOpenRouterError } from "../openrouter-chat.js";
@@ -282,7 +283,9 @@ export async function serveRawResponse(ctx: RawServeContext): Promise<void> {
     };
   }
   if (failure) {
-    defaults.logger.error(`${journalBase.method} ${journalBase.path}: ${failure.message}`);
+    defaults.logger.error(
+      `${journalBase.method} ${redactCredentialQuery(journalBase.path)}: ${failure.message}`,
+    );
     const entry = journal.add({ ...journalBase, response: { status: 500, fixture } });
     entry.response.error = failure.message;
     record(entry);

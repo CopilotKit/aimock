@@ -489,15 +489,13 @@ describe("response overrides: Claude format", () => {
     });
     const events = parseClaudeSSE(res.body);
     const msgStart = events.find((e: Record<string, unknown>) => e.type === "message_start") as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const msg = msgStart?.message as Record<string, unknown>;
     expect(msg.id).toBe("msg_stream_test");
     expect(msg.model).toBe("claude-override");
 
     const msgDelta = events.find((e: Record<string, unknown>) => e.type === "message_delta") as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const delta = msgDelta?.delta as Record<string, unknown>;
     expect(delta.stop_reason).toBe("tool_use");
   });
@@ -1236,8 +1234,7 @@ describe("response overrides: streaming CWTC overrides", () => {
     });
     const events = parseClaudeSSE(res.body);
     const msgStart = events.find((e: Record<string, unknown>) => e.type === "message_start") as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const msg = msgStart?.message as Record<string, unknown>;
     expect(msg.id).toBe("msg_cwtc_test");
     expect(msg.model).toBe("claude-override");
@@ -1311,8 +1308,7 @@ describe("response overrides: streaming CWTC overrides", () => {
     });
     const events = parseClaudeSSE(res.body);
     const msgDelta = events.find((e: Record<string, unknown>) => e.type === "message_delta") as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const delta = msgDelta?.delta as Record<string, unknown>;
     expect(delta.stop_reason).toBe("max_tokens");
   });

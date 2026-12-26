@@ -407,8 +407,7 @@ export interface DeprecationCandidate {
 }
 
 export type DeprecationCheckResult =
-  | { status: "skipped"; reason: string }
-  | { status: "checked"; candidates: DeprecationCandidate[] };
+  { status: "skipped"; reason: string } | { status: "checked"; candidates: DeprecationCandidate[] };
 
 /** Mirror of `models.drift.ts`'s `detectDeprecatedFamilies` — see module doc. */
 export function detectDeprecatedFamiliesForSync(

@@ -222,8 +222,7 @@ export function checkGeminiContents(
     const content = contents[i];
     if (!isObject(content) || content.role !== "model" || !Array.isArray(content.parts)) continue;
     const first = content.parts.find((part) => callOf(part) !== undefined) as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     if (!first) continue;
     const name = String(callOf(first)?.name ?? "");
     const refusal = checkCall(partSignature(first), name, i, known, service);

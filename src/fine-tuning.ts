@@ -117,12 +117,7 @@ export interface FineTuningJobEvent {
 }
 
 export type FineTuningJobStatus =
-  | "validating_files"
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "cancelled"
-  | "failed";
+  "validating_files" | "queued" | "running" | "succeeded" | "cancelled" | "failed";
 
 /**
  * The statuses a job never leaves. Single source of truth: both `advance()`

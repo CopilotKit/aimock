@@ -2096,12 +2096,10 @@ describe("a cited recording is the uncited recording plus its citations", () => 
       { type: "text", text: "fact", continuesMessage: "true" },
     ];
     for (const field of ["blocks", "responsesBlocks"] as const) {
-      const entries = malformed.map(
-        (block, index): FixtureFileEntry => ({
-          match: { userMessage: `case-${index}` },
-          response: { [field]: [block] } as FixtureResponse,
-        }),
-      );
+      const entries = malformed.map((block, index): FixtureFileEntry => ({
+        match: { userMessage: `case-${index}` },
+        response: { [field]: [block] } as FixtureResponse,
+      }));
       // addFixturesFromJSON registers them.
       const server = new LLMock({ port: 0, logLevel: "silent", responsesTools: "extended" });
       expect(() => server.addFixturesFromJSON(entries)).not.toThrow();

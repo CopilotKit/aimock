@@ -109,13 +109,7 @@ export interface AGUIStepFinishedEvent extends AGUIBaseEvent {
 export type AGUITextMessageRole = "developer" | "system" | "assistant" | "user";
 
 export type AGUIMessageRole =
-  | "developer"
-  | "system"
-  | "assistant"
-  | "user"
-  | "tool"
-  | "activity"
-  | "reasoning";
+  "developer" | "system" | "assistant" | "user" | "tool" | "activity" | "reasoning";
 
 export interface AGUITextMessageStartEvent extends AGUIBaseEvent {
   type: "TEXT_MESSAGE_START";
@@ -412,8 +406,7 @@ export interface AGUIResumeEntry {
 }
 
 export type AGUIRunFinishedOutcome =
-  | { type: "success" }
-  | { type: "interrupt"; interrupts: AGUIInterrupt[] };
+  { type: "success" } | { type: "interrupt"; interrupts: AGUIInterrupt[] };
 
 /**
  * Mirrors `AGUIRunFinishedOutcome` one level down: a subagent's terminal closes
@@ -425,8 +418,7 @@ export type AGUIRunFinishedOutcome =
  * descendant interrupted owns no interrupt itself.
  */
 export type AGUISubagentFinishedOutcome =
-  | { type: "success" }
-  | { type: "suspended"; interruptIds?: string[] };
+  { type: "success" } | { type: "suspended"; interruptIds?: string[] };
 
 /**
  * Numeric-only token usage summary, mirroring `TokenUsageSchema` in
@@ -467,8 +459,7 @@ export interface AGUIToolCall {
 }
 
 export type AGUIMessageContentPart =
-  | { type: "text"; text: string }
-  | { type: string; [key: string]: unknown };
+  { type: "text"; text: string } | { type: string; [key: string]: unknown };
 
 export interface AGUIMessage {
   id: string;

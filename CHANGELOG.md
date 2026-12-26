@@ -1,5 +1,37 @@
 # @copilotkit/aimock
 
+## [1.62.0] - 2026-12-23
+
+### Added
+
+- Opt-in `policy.developerMessages: "match"`: `systemMessage` reads `developer` text (#785, #799)
+- Serve Gemini `:batchEmbedContents` on `/v1beta` and `/v1`, one fixture match per request (#797)
+
+### Changed
+
+- `aimock-pytest` 0.7.42 defaults to `@copilotkit/aimock` 1.62.0
+
+### Fixed
+
+- Gemini generate, stream, countTokens and embed routes under `/v1/` no longer 404 (#797)
+- Bad Responses/Interactions content returns 400, not 500; Converse ignores primitive entries (#793)
+
+## [1.61.0] - 2026-12-21
+
+### Added
+
+- Named inbound keys (`auth.keys`, `AIMOCK_KEYS_JSON`), opt-in; see new Securing aimock page (#786)
+- Per-key upstream policy: `upstream: false`, provider/model allowlists, `rpm`, `concurrency` (#786)
+- `--access-log`: JSON lines for upstream and denied requests, plus `[aimock] fixture` lines (#786)
+
+### Changed
+
+- `aimock-pytest` 0.7.41 defaults to `@copilotkit/aimock` 1.61.0
+
+### Fixed
+
+- With inbound auth on, proxying drops `?key=` and the matched secret; logs mask credentials (#786)
+
 ## [1.60.0] - 2026-12-19
 
 ### Added

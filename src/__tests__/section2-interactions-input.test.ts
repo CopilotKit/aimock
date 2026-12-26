@@ -45,6 +45,11 @@ for (const stream of [false, true]) {
 const malformed = [
   { id: "C08-input-null-item", input: [null] },
   { id: "C08-input-turn-string", input: [{ role: "user", content: "bad" }] },
+  { id: "input-number-alone", input: [5] },
+  { id: "input-string-alone", input: ["x"] },
+  { id: "input-true-alone", input: [true] },
+  { id: "input-number-before-content", input: [5, { type: "text", text: "hello" }] },
+  { id: "input-string-before-turn", input: ["x", { role: "user", content: [] }] },
 ];
 async function expectRejectedInput(
   id: string,
@@ -131,6 +136,16 @@ const controls: { name: string; request: object; messages: ChatMessage[] }[] = [
     request: { input: [{ type: "text", text: "hello" }] },
     messages: [{ role: "user", content: "hello" }],
   },
+  ...[5, "x", true, []].map((entry) => ({
+    name: `Content before ignored ${JSON.stringify(entry)}`,
+    request: { input: [{ type: "text", text: "hello" }, entry] },
+    messages: [{ role: "user" as const, content: "hello" }],
+  })),
+  ...[0, "", false, []].map((entry) => ({
+    name: `Content after ignored ${JSON.stringify(entry)}`,
+    request: { input: [entry, { type: "text", text: "hello" }] },
+    messages: [{ role: "user" as const, content: "hello" }],
+  })),
   {
     name: "structured Step function_result output",
     request: {

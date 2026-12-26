@@ -18,6 +18,7 @@ import type {
   JournalEntry,
   MockServerOptions,
   Mountable,
+  RecordConfig,
   RecordProviderKey,
   ResponsesToolsMode,
 } from "./types.js";
@@ -128,6 +129,7 @@ import {
   describeMatch,
   attachSentRequest,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { collect, idsFor } from "./response/catalog/collect.js";
 import { anthropicPage } from "./response/catalog/anthropic-page.js";
@@ -173,7 +175,7 @@ import {
   googleChatChunks,
   stampChatCompletion,
 } from "./gemini-thought-signatures.js";
-import { handleGeminiEmbedContent } from "./gemini-embeddings.js";
+import { handleGeminiBatchEmbedContents, handleGeminiEmbedContent } from "./gemini-embeddings.js";
 import { handleBedrock, handleBedrockStream } from "./bedrock.js";
 import { handleConverse, handleConverseStream } from "./bedrock-converse.js";
 import {
@@ -344,6 +346,8 @@ import {
   GEMINI_PATH_RE,
   GEMINI_COUNT_RE,
   GEMINI_EMBED_RE,
+  GEMINI_BATCH_EMBED_RE,
+  GEMINI_V1_ACTION_RE,
   AZURE_DEPLOYMENT_RE,
   BEDROCK_INVOKE_RE,
   BEDROCK_STREAM_RE,
@@ -395,6 +399,7 @@ import { createMetricsRegistry, normalizePathLabel, DESTROYED_STATUS_LABEL } fro
 import { assertRecordMatchOn, proxyAndRecord } from "./recorder.js";
 import {
   resolveInboundAuth,
+  inboundSecrets,
   markAuthenticatedRequest,
   googleApiKeyRejectionReason,
   validateRequestApiKey,
@@ -402,6 +407,14 @@ import {
   writeApiKeyUpgradeRejection,
   type ResolvedInboundAuth,
 } from "./api-key-auth.js";
+import {
+  attachSecurityContext,
+  createUpstreamGate,
+  noteFixtureAnswer,
+  type FixtureAnswerInfo,
+} from "./upstream-gate.js";
+import { noteMatchedInboundSecret } from "./matched-secret-redaction.js";
+import { resolveClientIp } from "./client-ip.js";
 import type { McpFakeSource } from "./types.js";
 import {
   ensureFakeMount,
@@ -484,7 +497,20 @@ const COMPAT_SUFFIXES = [
  * Strips /openai/ prefix and rewrites paths ending in known suffixes to /v1/<suffix>.
  * Skips /v1/ (already standard) and /v2/ (Cohere convention).
  */
-function normalizeCompatPath(pathname: string, logger?: Logger): string {
+function normalizeCompatPath(
+  pathname: string,
+  method: string | undefined,
+  logger?: Logger,
+): string {
+  // Gemini Developer API actions under /v1/ (@google/genai with apiVersion
+  // "v1") are served by the /v1beta/ handlers. They are POST only: a GET is an
+  // OpenAI /v1/models/{id} lookup, whose id may itself end in `:action`.
+  if (method === "POST" && GEMINI_V1_ACTION_RE.test(pathname)) {
+    const rewritten = "/v1beta" + pathname.slice("/v1".length);
+    if (logger) logger.debug(`Path normalized: ${pathname} → ${rewritten}`);
+    return rewritten;
+  }
+
   // Strip /openai/ prefix (Groq/OpenAI-compat alias)
   if (pathname.startsWith("/openai/")) {
     pathname = pathname.slice("/openai".length);
@@ -530,7 +556,10 @@ function normalizeCompatPath(pathname: string, logger?: Logger): string {
  * provider-prefix aliases such as /openai/v1/_requests.
  */
 function isControlSurface(pathname: string): boolean {
-  return pathname.startsWith(CONTROL_PREFIX) || normalizeCompatPath(pathname) === REQUESTS_PATH;
+  return (
+    pathname.startsWith(CONTROL_PREFIX) ||
+    normalizeCompatPath(pathname, undefined) === REQUESTS_PATH
+  );
 }
 
 /**
@@ -1704,6 +1733,67 @@ function clientAbortedMidBody(
   return res.destroyed && !req.complete;
 }
 
+/** A request target without its query and fragment. */
+function targetPathname(target: string): string {
+  const end = target.search(/[?#]/);
+  return end === -1 ? target : target.slice(0, end);
+}
+
+/**
+ * The provider a fixture line shows: the provider key an access line uses
+ * for the same route, so a key's traffic joins across both line types.
+ * The path-prefix attributions follow the dispatcher (Azure deployment,
+ * OpenRouter `/api/v1/`, BytePlus `/api/v3/` and Gemini `/v1beta/openai/`
+ * when that upstream is configured); then the route registry, under the
+ * access line's name where it differs (Vertex `vertexai`, Gemini
+ * Interactions `gemini-interactions`). A route that is not a provider's keeps
+ * its registry service name (`images`, `video`, ...); an unknown route is null.
+ */
+function fixtureLineProvider(
+  method: string,
+  rawPathname: string,
+  journalPathname: string,
+  recordProviders: RecordConfig["providers"] | undefined,
+): string | null {
+  if (AZURE_DEPLOYMENT_RE.test(rawPathname)) return "azure";
+  if (isOpenRouterPath(rawPathname)) return "openrouter";
+  if (recordProviders?.byteplus !== undefined && rawPathname.startsWith("/api/v3/")) {
+    return "byteplus";
+  }
+  if (recordProviders?.gemini !== undefined && rawPathname.startsWith(GEMINI_OPENAI_PREFIX)) {
+    return "gemini";
+  }
+  const def =
+    matchRouteDefinition(method, rawPathname) ?? matchRouteDefinition(method, journalPathname);
+  if (!def) return null;
+  if (def.path === GEMINI_INTERACTIONS_PATH) return "gemini-interactions";
+  return def.service === "vertex" ? "vertexai" : def.service;
+}
+
+/**
+ * The provider and model a fixture line shows for a journaled fixture answer
+ * of `req`: see fixtureLineProvider, and the request's `model`. Each is null
+ * when not known.
+ */
+function fixtureAnswerInfo(
+  req: http.IncomingMessage,
+  entry: JournalEntry,
+  recordProviders: RecordConfig["providers"] | undefined,
+): FixtureAnswerInfo {
+  const body: unknown = entry.body;
+  const model =
+    body !== null && typeof body === "object" && "model" in body ? body.model : undefined;
+  return {
+    provider: fixtureLineProvider(
+      entry.method,
+      targetPathname(req.url ?? entry.path),
+      targetPathname(entry.path),
+      recordProviders,
+    ),
+    model: typeof model === "string" ? model : null,
+  };
+}
+
 async function handleCompletions(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -1745,7 +1835,7 @@ async function handleCompletions(
     // own — and it logs either way, because a read failure answered in
     // silence is a request that vanishes from the logs.
     const clientFault = err instanceof RequestBodyTooLargeError;
-    const route = `${req.method ?? "POST"} ${req.url ?? COMPLETIONS_PATH}`;
+    const route = `${req.method ?? "POST"} ${redactCredentialQuery(req.url ?? COMPLETIONS_PATH)}`;
     const clientAbort = clientAbortedMidBody(req, res, err);
     const bodyLimitDisconnect = clientFault && (req.destroyed || res.destroyed);
     if (clientAbort || bodyLimitDisconnect) {
@@ -1999,6 +2089,7 @@ async function handleCompletions(
       defaults.logger,
     ),
     wire: "openai-chat",
+    developerMessages: resolvePolicy(defaults, req.headers).developerMessages,
   };
 
   // OpenRouter `models[]` fallback simulation. When the request arrived on the
@@ -2214,7 +2305,7 @@ async function handleCompletions(
     // so the injection is not burned by a client that walked away.
     releaseOneShotError(fixtures, fixture);
     defaults.logger.debug(
-      `[chaos] ${method} ${path}: ${describeUnwritableReason(goneAfterLatency)} after the ` +
+      `[chaos] ${method} ${redactCredentialQuery(path)}: ${describeUnwritableReason(goneAfterLatency)} after the ` +
         `latency delay — not served, not journalled`,
     );
     return;
@@ -3206,6 +3297,26 @@ async function startServer(
 
   const host = options?.host ?? "127.0.0.1";
   const localAccess: LocalAccessPolicy = resolveLocalAccessPolicy(host, options);
+  // The upstream gate exists only when named keys or the access log ask for
+  // it. Without it no request gets a security context.
+  const upstreamGate = createUpstreamGate(resolvedAuth.policy, options);
+  // Every configured inbound secret is masked in logs and the journal from
+  // the first request on, before (or without) its own key authenticating.
+  for (const secret of inboundSecrets(resolvedAuth.publicConfig)) noteMatchedInboundSecret(secret);
+  // Only an omitted value defaults to 0: a JavaScript caller's `null` (or any
+  // other non-integer, or one past Number.MAX_SAFE_INTEGER) fails startup, as
+  // the config file and AIMOCK_TRUST_PROXY do.
+  const trustProxyValue: unknown = options?.trustProxy === undefined ? 0 : options.trustProxy;
+  if (
+    typeof trustProxyValue !== "number" ||
+    !Number.isSafeInteger(trustProxyValue) ||
+    trustProxyValue < 0
+  ) {
+    throw new TypeError("trustProxy must be a non-negative integer");
+  }
+  const trustProxyHops: number = trustProxyValue;
+  const clientIpOf = (req: http.IncomingMessage): string =>
+    resolveClientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustProxyHops);
   const port = options?.port ?? 0;
   const registry = options?.metrics ? createMetricsRegistry() : undefined;
   const serverOptions = options ?? {};
@@ -3307,6 +3418,11 @@ async function startServer(
     misbehavior: misbehaviorEnabled ? misbehavior : undefined,
     get misbehaviorCounters(): Journal {
       return journal;
+    },
+    // Set only with an upstream gate: a gate denial inside proxyAndRecord is
+    // journaled there. Without a gate nothing reads it.
+    get journal(): Journal | undefined {
+      return upstreamGate ? journal : undefined;
     },
     // Handlers get a SCOPE, not a flat config: chaos.ts picks the override for
     // the request's X-Test-Id and falls back to the baseline.
@@ -3500,6 +3616,11 @@ async function startServer(
     onAdd: (entry) => {
       const req = requestScope.getStore();
       if (req) ownJournalEntry.set(req, entry);
+      // Every HTTP fixture answer is journaled here, so this one hook gives
+      // it its `[aimock] fixture` line (a no-op without a gate or access log).
+      if (req && upstreamGate && entry.response.fixture) {
+        noteFixtureAnswer(req, fixtureAnswerInfo(req, entry, defaults.record?.providers));
+      }
       const stale = entry.response.staleFixture;
       if (stale && entry.response.fixture) {
         const fixture = entry.response.fixture;
@@ -3943,7 +4064,7 @@ async function startServer(
     try {
       parsedUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     } catch (err: unknown) {
-      const route = `${req.method ?? "?"} ${req.url ?? "?"}`;
+      const route = `${req.method ?? "?"} ${redactCredentialQuery(req.url ?? "?")}`;
       const msg = err instanceof Error ? err.message : "Internal error";
       logger.error(`${route}: ${msg}`);
       if (err instanceof Error && err.stack) logger.debug(err.stack);
@@ -4051,7 +4172,7 @@ async function startServer(
         const authErrors = resolvePolicy(defaults, req.headers, () => {}).authErrors;
         // Native Gemini Developer API bodies follow the headers Google reads as credentials.
         const reason =
-          authErrors === "native" && isGeminiDeveloperApiPath(pathname)
+          authErrors === "native" && isGeminiDeveloperApiPath(pathname, req.method)
             ? googleApiKeyRejectionReason(req, resolvedAuth.policy)
             : authResult.reason;
         writeApiKeyHttpRejection(
@@ -4061,10 +4182,22 @@ async function startServer(
           pathname,
           authErrors,
           reason,
+          req.method,
         );
+        upstreamGate?.logAuthFailure(clientIpOf(req), req.url ?? pathname, res.statusCode, reason);
         return;
       }
-      markAuthenticatedRequest(req, resolvedAuth.policy);
+      markAuthenticatedRequest(req, resolvedAuth.policy, authResult.index);
+      if (upstreamGate) {
+        attachSecurityContext(
+          upstreamGate,
+          resolvedAuth.policy,
+          authResult.index,
+          req,
+          res,
+          clientIpOf(req),
+        );
+      }
     }
 
     // Control API — must be checked before mounts and path rewrites
@@ -4111,7 +4244,7 @@ async function startServer(
       writeErrorResponse(
         res,
         400,
-        invalidMisbehaviorHeaderEnvelope(normalizeCompatPath(pathname), detail),
+        invalidMisbehaviorHeaderEnvelope(normalizeCompatPath(pathname, req.method), detail),
       );
       return;
     }
@@ -4134,7 +4267,7 @@ async function startServer(
           await handleCatalogRecordReplay(
             req,
             res,
-            normalizeCompatPath(pathname),
+            normalizeCompatPath(pathname, req.method),
             fixtures,
             journal,
             defaults,
@@ -4383,7 +4516,7 @@ async function startServer(
 
     // Normalize OpenAI-compatible paths (strip /openai/ prefix + rewrite arbitrary prefixes)
     if (!azureDeploymentId) {
-      pathname = normalizeCompatPath(pathname, logger);
+      pathname = normalizeCompatPath(pathname, req.method, logger);
     }
 
     // Health / readiness probes
@@ -5381,6 +5514,29 @@ async function startServer(
       return;
     }
 
+    // POST /v1beta/models/{model}:batchEmbedContents — Google Gemini batch embedding
+    const geminiBatchEmbedMatch = pathname.match(GEMINI_BATCH_EMBED_RE);
+    if (geminiBatchEmbedMatch && req.method === "POST") {
+      const embedModel = geminiBatchEmbedMatch[1];
+      try {
+        const raw = await readBody(req);
+        ensureRawFixturePositions();
+        await handleGeminiBatchEmbedContents(
+          req,
+          res,
+          raw,
+          embedModel,
+          fixtures,
+          journal,
+          defaults,
+          setCorsHeaders,
+        );
+      } catch (err: unknown) {
+        routeError(req, res, err, pathname);
+      }
+      return;
+    }
+
     // POST /v1beta/models/{model}:(generateContent|streamGenerateContent) — Google Gemini
     const geminiMatch = pathname.match(GEMINI_PATH_RE);
     if (geminiMatch && req.method === "POST") {
@@ -6164,9 +6320,23 @@ async function startServer(
       return;
     }
 
-    if (!validateRequestApiKey(req, resolvedAuth.policy).ok) {
+    const upgradeAuth = validateRequestApiKey(req, resolvedAuth.policy);
+    if (!upgradeAuth.ok) {
+      // Read the IP first: the rejection destroys the socket, and a destroyed
+      // socket has no remote address.
+      upstreamGate?.logAuthFailure(clientIpOf(req), req.url ?? pathname, 401, upgradeAuth.reason);
       writeApiKeyUpgradeRejection(socket);
       return;
+    }
+    if (upstreamGate) {
+      attachSecurityContext(
+        upstreamGate,
+        resolvedAuth.policy,
+        upgradeAuth.index,
+        req,
+        undefined,
+        clientIpOf(req),
+      );
     }
 
     // Dispatch to mounted services before any path rewrites
@@ -6185,7 +6355,7 @@ async function startServer(
     // Read before normalizeCompatPath rewrites the Codex backend path to /v1/responses.
     const codexBackend = CODEX_RESPONSES_RE.test(pathname);
     if (!pathname.match(AZURE_DEPLOYMENT_RE)) {
-      pathname = normalizeCompatPath(pathname, logger);
+      pathname = normalizeCompatPath(pathname, req.method, logger);
     }
 
     if (
@@ -6279,7 +6449,8 @@ async function startServer(
       const dispose = handleLiveSession(ws, fixtures, journal, {
         defaults,
         limits: liveLimits,
-        localApiKeys: resolvedAuth.publicConfig?.apiKeys,
+        localApiKeys: inboundSecrets(resolvedAuth.publicConfig),
+        securityRequest: req,
         testId: wsTestId,
         headers: req.headers,
         onDispose: () => {
@@ -6330,6 +6501,8 @@ async function startServer(
   // Close active WS connections when server shuts down
   const originalClose = server.close.bind(server);
   server.close = function (this: http.Server, callback?: (err?: Error) => void) {
+    // Sampled auth-failure counts still pending are written before shutdown.
+    upstreamGate?.flushAuthFailures();
     closeLiveSessions();
     streamHolds.close();
     for (const ws of activeConnections) {

@@ -105,7 +105,7 @@ function cohereChatStreamEventShapes(): SSEEventShape[] {
       data: {
         type: "content-start",
         index: 0,
-        delta: { message: { content: { type: "text" } } },
+        delta: { message: { content: { type: "text", text: "" } } },
       },
     },
     {

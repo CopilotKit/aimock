@@ -1,6 +1,6 @@
 {
   "name": "@copilotkit/aimock",
-  "version": "1.60.0",
+  "version": "1.62.0",
   "description": "Mock infrastructure for AI application testing — point your SDK at one local port and every provider, protocol, and service answers deterministically.",
   "license": "MIT",
   "keywords": [
@@ -229,6 +229,7 @@
   "pnpm": {
     "overrides": {
       "cross-spawn": "^7.1.0",
+      "rolldown": "1.0.0-rc.6",
       "semver@7": "^7.8.6",
       "vite": "^7.3.8"
     }

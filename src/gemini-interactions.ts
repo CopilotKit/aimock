@@ -6,7 +6,11 @@
  * into the Gemini Interactions format — either a single JSON response or
  * an SSE stream with event_type-based framing.
  */
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -45,6 +49,7 @@ import {
   resolveOpenAIChatMisbehaviorUsage,
   surrogateSafeChunks,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { interactionsResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
@@ -174,6 +179,7 @@ function validateInteractionsInput(input: unknown): string | null {
       if (error) return error;
     }
   } else {
+    if (first && typeof first !== "object") return "input[0] must be an object";
     const nullIndex = input.findIndex((part) => part === null);
     if (nullIndex !== -1) return `input[${nullIndex}] must be an object`;
   }
@@ -310,10 +316,7 @@ export function geminiInteractionsToCompletionRequest(
     } else if (Array.isArray(req.input)) {
       // Could be Turn[], a role-less result list (a user turn), Step[], or Content[]
       const firstItem = req.input[0] as
-        | InteractionsTurn
-        | InteractionsStep
-        | InteractionsContentBlock
-        | undefined;
+        InteractionsTurn | InteractionsStep | InteractionsContentBlock | undefined;
       const isStepArray =
         !!firstItem &&
         !("role" in firstItem) &&
@@ -1078,7 +1081,8 @@ export async function handleGeminiInteractions(
       );
       return;
     }
-    if (decisions.upstream && defaults.record) {
+    // Interactions proxies to the Gemini upstream (proxyAndRecord's lookup).
+    if (upstreamForMiss(req, decisions, defaults.record?.providers?.gemini) && defaults.record) {
       const { outcome, clientHungUp } = await withHangUpDetection(req, res, () =>
         proxyAndRecord(
           req,
@@ -1152,7 +1156,9 @@ export async function handleGeminiInteractions(
     });
     recordMisbehaviorOutcome({ entry, summary: misbehavior.summary, defaults, testId });
     if (!misbehavior.summary?.evaluations.some((evaluation) => evaluation.outcome === "error")) {
-      logger.error(`${req.method ?? "POST"} ${urlPath}: ${misbehavior.message}`);
+      logger.error(
+        `${req.method ?? "POST"} ${redactCredentialQuery(urlPath)}: ${misbehavior.message}`,
+      );
     }
     writeErrorResponse(
       res,

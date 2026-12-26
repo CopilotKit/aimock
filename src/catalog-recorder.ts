@@ -26,13 +26,22 @@ import type { Journal } from "./journal.js";
 import { catalogProviderFor, catalogRequestKey, findCatalogFixture } from "./catalog-fixture.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { flattenHeaders, getContext, getTestId } from "./helpers.js";
-import { clampMaxBufferBytes, persistFixture, prepareEgressHeaders } from "./recorder.js";
+import {
+  clampMaxBufferBytes,
+  egressRefusedMessage,
+  persistFixture,
+  prepareEgressHeaders,
+} from "./recorder.js";
 import { sequenceRecordedError } from "./recorded-errors.js";
 import { resolveUpstreamUrl, UnsafeUpstreamPathError } from "./url.js";
 import { isAuthenticatedRequest, isRecognizedApiKeyHeader } from "./api-key-auth.js";
 import { getDummyKeyMarker } from "./provider-auth.js";
 import { readBodyIdle, upstreamTimeoutSignal } from "./video-proxy-shared.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { writeErrorResponse } from "./sse-writer.js";
 
@@ -102,7 +111,8 @@ export async function handleCatalogRecordReplay(
   const upstreamBase = record?.providers[provider];
   if (!record || !upstreamBase) return false;
   // Strict refuses to reach a provider; the catalog then answers as before.
-  if (!resolveRequestDecisions(defaults.strict, req.headers).upstream) return false;
+  if (!upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), upstreamBase))
+    return false;
 
   setCorsHeaders(res);
   const status = await forwardAndRecord(req, res, {
@@ -222,7 +232,7 @@ async function forwardAndRecord(
   }
 
   const headers = prepareEgressHeaders(req, target, provider, configuredKey, upstreamBase);
-  if (!headers) return proxyError(res, 502, "No configured provider credential");
+  if (!headers) return proxyError(res, 502, egressRefusedMessage(req, provider));
   if (keepQueryKey && req.headers["x-goog-api-key"] === undefined) {
     // The caller's own key travels in the query; never add a second one.
     for (const name of Object.keys(headers)) {

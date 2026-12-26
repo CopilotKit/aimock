@@ -81,13 +81,7 @@ export interface BatchObject {
 
 /** `Batch.status` minus `finalizing`, which this mock never lingers in. */
 export type BatchStatus =
-  | "validating"
-  | "in_progress"
-  | "completed"
-  | "failed"
-  | "expired"
-  | "cancelling"
-  | "cancelled";
+  "validating" | "in_progress" | "completed" | "failed" | "expired" | "cancelling" | "cancelled";
 
 /** `BatchError` from the SDK (`openai@4.104.0` `resources/batches.d.ts`). */
 export interface BatchError {

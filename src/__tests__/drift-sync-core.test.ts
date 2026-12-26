@@ -196,9 +196,11 @@ function makeFakeDeps(overrides: Partial<SyncCoreDeps> = {}): {
   const writeProposalNote = vi.fn((path: string, text: string) => {
     notes.set(path, text);
   });
-  const runSyncCheck = vi.fn(
-    (): SyncCheckResultLike => ({ ok: true, reason: "ok", detail: "gate passed" }),
-  );
+  const runSyncCheck = vi.fn((): SyncCheckResultLike => ({
+    ok: true,
+    reason: "ok",
+    detail: "gate passed",
+  }));
   const revertFiles = vi.fn();
 
   const deps: SyncCoreDeps = {
@@ -1135,13 +1137,11 @@ describe("runDriftSyncCore", () => {
 
   it("a FAILING drift-sync-check gate reverts every touched file and reports GATE_FAILED", () => {
     const { deps, notes, revertFiles } = makeFakeDeps({
-      runSyncCheck: vi.fn(
-        (): SyncCheckResultLike => ({
-          ok: false,
-          reason: "pin-check-failed",
-          detail: "a pinned rule moved",
-        }),
-      ),
+      runSyncCheck: vi.fn((): SyncCheckResultLike => ({
+        ok: false,
+        reason: "pin-check-failed",
+        detail: "a pinned rule moved",
+      })),
     });
     // The one remaining path that mutates the registry: an addition a human
     // already approved on a prior run by setting the note's `Decision: include`.
@@ -1238,15 +1238,14 @@ describe("runDriftSyncCore", () => {
 
 /** A faithful drift-sync-check: passes with recollect skipped, FAILS with it on. */
 function faithfulRecollectGate(): ReturnType<typeof vi.fn> {
-  return vi.fn(
-    (opts?: { skipRecollect?: boolean }): SyncCheckResultLike =>
-      opts?.skipRecollect
-        ? { ok: true, reason: "ok", detail: "allowlist + pin ok; live re-collect skipped" }
-        : {
-            ok: false,
-            reason: "residual-critical-drift",
-            detail: "1 critical diff — un-actioned family the collector still sees",
-          },
+  return vi.fn((opts?: { skipRecollect?: boolean }): SyncCheckResultLike =>
+    opts?.skipRecollect
+      ? { ok: true, reason: "ok", detail: "allowlist + pin ok; live re-collect skipped" }
+      : {
+          ok: false,
+          reason: "residual-critical-drift",
+          detail: "1 critical diff — un-actioned family the collector still sees",
+        },
   );
 }
 
