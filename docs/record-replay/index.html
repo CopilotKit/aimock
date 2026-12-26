@@ -1218,6 +1218,17 @@ try {
           instead.
         </p>
 
+        <h2 id="recording-cut-off-replies">Recording Cut-off Replies</h2>
+        <p>
+          When the provider says its token limit cut a reply off (<code
+            >finish_reason: "length"</code
+          >, <code>stop_reason: "max_tokens"</code> and so on), the fixture gets
+          <code>"finishReason": "length"</code> and replay ends the reply the same way. On the
+          Responses API, set <code>policy.truncatedResponses: "native"</code> to also get OpenAI's
+          <code>response.incomplete</code> event and its reason. Other finish reasons are not
+          recorded, and neither is the reason of an Ollama or Gemini Interactions reply.
+        </p>
+
         <h2>Header Forwarding</h2>
         <p>
           Live forwards only the selected Authorization header, as described in

@@ -63,6 +63,7 @@ import {
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { holdRecordedError, nextErrorSequenceIndex } from "./recorded-errors.js";
+import { captureFinishReason } from "./response/finish.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { recordedToolSearches } from "./claude-tool-search.js";
 import { renderError } from "./response/errors.js";
@@ -1169,6 +1170,7 @@ export async function proxyAndRecord(
     ) {
       fixtureResponse = { ...fixtureResponse, files: collapsed.files };
     }
+    fixtureResponse = withFinishReason(fixtureResponse, collapsed.finishReason);
     // A cited turn is the shape above plus its citations, which ride on the
     // ordered `blocks` (or on `responsesBlocks`, which the custom-tool branch
     // above already took). Uncited turns never enter here.
@@ -1236,6 +1238,7 @@ export async function proxyAndRecord(
         { provider: providerKey, contentType: ctString, operation: request._endpointType },
         defaults.responsesTools,
       );
+      fixtureResponse = withFinishReason(fixtureResponse, captureFinishReason(parsedResponse));
     }
     // A provider's JSON error on an LLM wire is recorded as the provider sent
     // it: a raw fixture replays its status and its own error body as is
@@ -1985,6 +1988,14 @@ function toToolCallArguments(raw: unknown): string {
  */
 export function sanitizeRecordedUsage(raw: unknown): ResponseOverrides["usage"] | undefined {
   return captureUsage({ family: "final", stage: "final", observation: raw });
+}
+
+/** Adds the recorded finish reason to a text or tool-call response, so a cut-off reply replays as one. */
+function withFinishReason(response: FixtureResponse, finishReason?: "length"): FixtureResponse {
+  const isTurn = "content" in response || "toolCalls" in response;
+  // An audio response can carry text and tool calls too, but no finish reason.
+  if (!finishReason || !isTurn || "audio" in response) return response;
+  return { ...response, finishReason };
 }
 
 /**

@@ -1706,6 +1706,7 @@ export interface CollapseResult {
     // (undocumented)
     droppedChunks?: number;
     files?: FixtureGeneratedFile[];
+    finishReason?: "length";
     // (undocumented)
     firstDroppedSample?: string;
     harmonyNote?: string;
