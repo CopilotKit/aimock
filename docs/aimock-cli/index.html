@@ -408,6 +408,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           input sources, precedence, and invalid-entry rules apply.
         </p>
 
+        <h3 id="cohere-content-start-policy">Cohere Content Start Policy</h3>
+        <p>
+          The policy key <code>cohereContentStart</code> selects the
+          <code>content-start</code> event of a streamed Cohere v2 chat. The default,
+          <code>legacy</code>, sends no <code>text</code> field. Set <code>native</code> (for
+          example <code>--policy cohereContentStart=native</code>) to add the empty
+          <code>text</code> field that Cohere sends. See <a href="/cohere#content-start">Cohere</a>.
+          The same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3>Recording Config (<code>llm.record</code>)</h3>
         <p>
           When <code>llm.record</code> is present, aimock proxies unmatched requests to real
@@ -663,8 +673,9 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
                 <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>,
-                <code>developerMessages=off</code>, and
-                <code>replayedFunctionCalls=off</code>
+                <code>developerMessages=off</code>,
+                <code>replayedFunctionCalls=off</code>, and
+                <code>cohereContentStart=legacy</code>
               </td>
               <td>
                 Repeatable policy override. See
