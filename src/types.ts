@@ -2045,6 +2045,12 @@ export interface AimockPolicy {
    */
   ollamaToolCallIds?: "off" | "keep";
   /**
+   * Whether Cohere `/v2/embed` vectors that aimock generates follow `output_dimension`.
+   * Default "off" always generates 1024 values. "honor" generates 256, 512, 768, 1024, 1536
+   * or 2048 values as requested. Fixture vectors never change.
+   */
+  cohereOutputDimension?: "off" | "honor";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and

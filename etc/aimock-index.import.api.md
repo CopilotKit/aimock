@@ -1032,6 +1032,7 @@ export class AimockFakesReportError extends Error {
 export interface AimockPolicy {
     authErrors?: "legacy" | "native";
     cohereContentStart?: "legacy" | "native";
+    cohereOutputDimension?: "off" | "honor";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";

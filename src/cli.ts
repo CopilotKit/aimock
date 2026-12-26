@@ -86,6 +86,8 @@ Options:
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
                             ollamaToolCallIds=off|keep (default: off; keep uses the tool call ids sent
                             to Ollama /api/chat and pairs tool results with their calls),
+                            cohereOutputDimension=off|honor (default: off; honor gives generated Cohere
+                            embeddings the requested output_dimension),
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),

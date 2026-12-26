@@ -1403,6 +1403,7 @@ interface CohereEmbedRequest {
   texts: string[];
   model: string;
   input_type?: string;
+  output_dimension?: number;
   embedding_types?: string[];
   truncate?: string;
 }
@@ -1827,7 +1828,16 @@ export async function handleCohereEmbed(
   logger.warn(
     `No embedding fixture matched for "${combinedInput.slice(0, 80)}" — returning deterministic fallback`,
   );
-  const dimensions = 1024; // Cohere embed-v4.0 default
+  // With policy.cohereOutputDimension "honor", only allocate documented Embed v4/v5
+  // widths. Keep aimock's existing fallback by default and for omitted or unrecognized
+  // values (https://docs.cohere.com/docs/cohere-embed).
+  const requested = embedReq.output_dimension;
+  const dimensions =
+    requested !== undefined &&
+    [256, 512, 768, 1024, 1536, 2048].includes(requested) &&
+    resolvePolicy(defaults, req.headers).cohereOutputDimension === "honor"
+      ? requested
+      : 1024;
   const vectors = embedReq.texts.map((text) => generateDeterministicEmbedding(text, dimensions));
   const embeddings = encodeCohereEmbeddings(vectors, embeddingTypes);
 

@@ -248,6 +248,7 @@ describe.each(binaries)("built %s policy", (binary) => {
     "requiredHeaders",
     "requiredHeaders=enforce=off",
     "ollamaToolCallIds=on",
+    "cohereOutputDimension=on",
     "authErrors=strict",
     "AuthErrors=native",
     "truncatedResponses=on",

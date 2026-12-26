@@ -370,6 +370,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           invalid-entry rules apply.
         </p>
 
+        <h3 id="cohere-output-dimension-policy">Cohere Output Dimension Policy</h3>
+        <p>
+          The policy key <code>cohereOutputDimension</code> selects whether embeddings that aimock
+          generates for Cohere <code>/v2/embed</code> follow <code>output_dimension</code>. The
+          default, <code>off</code>, always generates 1024 values. Set <code>honor</code> (for
+          example <code>--policy cohereOutputDimension=honor</code>) to generate the requested
+          width. See <a href="/embeddings#cohere-output-dimension">Embeddings</a>. The same input
+          sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3 id="auth-error-policy">Auth Error Body Policy</h3>
         <p>
           The policy key <code>authErrors</code> selects the status and body for rejected inbound
@@ -695,8 +705,9 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
                 <code>authErrors=legacy</code>, <code>truncatedResponses=legacy</code>,
                 <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
-                <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>, and
-                <code>ollamaToolCallIds=off</code>
+                <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
+                <code>ollamaToolCallIds=off</code>, and
+                <code>cohereOutputDimension=off</code>
               </td>
               <td>
                 Repeatable policy override. See
