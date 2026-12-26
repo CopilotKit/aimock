@@ -398,6 +398,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           catalog format. The same input sources, precedence, and invalid-entry rules apply.
         </p>
 
+        <h3 id="replayed-function-calls-policy">Replayed Function Calls Policy</h3>
+        <p>
+          The policy key <code>replayedFunctionCalls</code> selects whether Gemini Interactions
+          requests keep the top-level <code>function_call</code> steps that a stateless client sends
+          back. The default, <code>off</code>, ignores them. Set <code>keep</code> (for example
+          <code>--policy replayedFunctionCalls=keep</code>) to read them as assistant tool calls.
+          See <a href="/gemini-interactions#stateless-replay">Gemini Interactions</a>. The same
+          input sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3>Recording Config (<code>llm.record</code>)</h3>
         <p>
           When <code>llm.record</code> is present, aimock proxies unmatched requests to real
@@ -652,8 +662,9 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>, and
-                <code>developerMessages=off</code>
+                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>,
+                <code>developerMessages=off</code>, and
+                <code>replayedFunctionCalls=off</code>
               </td>
               <td>
                 Repeatable policy override. See
