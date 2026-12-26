@@ -231,7 +231,7 @@
 data: {"id":"msg_abc123","type":"message-start","delta":{"message":{"role":"assistant","content":[],"tool_plan":"","tool_calls":[],"citations":[]}}}
 
 event: content-start
-data: {"type":"content-start","index":0,"delta":{"message":{"content":{"type":"text","text":""}}}}
+data: {"type":"content-start","index":0,"delta":{"message":{"content":{"type":"text"}}}}
 
 event: content-delta
 data: {"type":"content-delta","index":0,"delta":{"message":{"content":{"type":"text","text":"Hi "}}}}
@@ -245,6 +245,16 @@ data: {"type":"content-end","index":0}
 event: message-end
 data: {"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed_units":{"input_tokens":0,"output_tokens":0,"search_units":0,"classifications":0},"tokens":{"input_tokens":0,"output_tokens":0}}}}</code></pre>
         </div>
+
+        <h3 id="content-start">Content-start Text Field</h3>
+        <p>
+          Cohere sends an empty <code>text</code> field in <code>content-start</code>, and
+          <code>@ai-sdk/cohere</code> rejects the event without it. By default aimock omits the
+          field. Set <code>policy.cohereContentStart: "native"</code> (CLI
+          <code>--policy cohereContentStart=native</code>, or request header
+          <code>X-AIMock-Policy: cohereContentStart=native</code>) to send
+          <code>{"type":"text","text":""}</code>.
+        </p>
 
         <h2 id="length-stop">Length-stop fault fidelity</h2>
         <p>

@@ -24,10 +24,15 @@ export interface AimockHandle {
 // @public (undocumented)
 interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cohereContentStart?: "legacy" | "native";
+    cohereOutputDimension?: "off" | "honor";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
+    rerankTopN?: "off" | "limit";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public (undocumented)

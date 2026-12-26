@@ -199,6 +199,20 @@
           <a href="/websocket#stream-hold">WebSocket APIs: Stream hold</a>.
         </p>
 
+        <h2 id="truncated-turns">Truncated Turns</h2>
+        <p>
+          A fixture with <code>finishReason: "length"</code> gets <code>status: "incomplete"</code>.
+          By default its stream still ends on <code>response.completed</code>. Set
+          <code>policy.truncatedResponses: "native"</code> (CLI
+          <code>--policy truncatedResponses=native</code>, or request header
+          <code>X-AIMock-Policy: truncatedResponses=native</code>) to end it on
+          <code>response.incomplete</code> and add
+          <code>incomplete_details: { reason: "max_output_tokens" }</code>, as OpenAI does. The
+          option also applies to JSON replies and to WebSocket, where a later request can then
+          continue any truncated turn with <code>previous_response_id</code>. On WebSocket, send the
+          header with the upgrade request.
+        </p>
+
         <h2 id="reasoning-items">Reasoning Items</h2>
         <p>
           A fixture's <code>reasoning</code> text is served as a <code>reasoning</code> output item

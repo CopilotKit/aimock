@@ -187,11 +187,31 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "native",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
+  });
+
+  it("parses truncatedResponses legacy/native and resolves legacy by default", () => {
+    expect(policy.parsePolicyEntry("truncatedResponses", "NATIVE")).toEqual({
+      ok: true,
+      key: "truncatedResponses",
+      value: "native",
+    });
+    expect(policy.parsePolicyEntry("truncatedResponses", "off").ok).toBe(false);
+    const server = defaults({ truncatedResponses: "native" });
+    expect(policy.resolvePolicy(server).truncatedResponses).toBe("native");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "truncatedResponses=legacy" })
+        .truncatedResponses,
+    ).toBe("legacy");
   });
 
   it("parses modelCatalog legacy/native and resolves legacy by default", () => {
@@ -217,11 +237,72 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(), { "x-aimock-policy": "modelCatalog=native" })).toEqual({
       strict: false,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
+  });
+
+  it("parses ollamaToolCallIds off/keep and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("ollamaToolCallIds", "KEEP")).toEqual({
+      ok: true,
+      key: "ollamaToolCallIds",
+      value: "keep",
+    });
+    expect(policy.parsePolicyEntry("ollamaToolCallIds", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "keep".',
+    });
+    expect(policy.resolvePolicy(defaults()).ollamaToolCallIds).toBe("off");
+    const server = defaults({ ollamaToolCallIds: "keep" });
+    expect(policy.resolvePolicy(server).ollamaToolCallIds).toBe("keep");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "ollamaToolCallIds=off" })
+        .ollamaToolCallIds,
+    ).toBe("off");
+  });
+
+  it("parses cohereOutputDimension off/honor and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("cohereOutputDimension", "HONOR")).toEqual({
+      ok: true,
+      key: "cohereOutputDimension",
+      value: "honor",
+    });
+    expect(policy.parsePolicyEntry("cohereOutputDimension", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "honor".',
+    });
+    expect(policy.resolvePolicy(defaults()).cohereOutputDimension).toBe("off");
+    const server = defaults({ cohereOutputDimension: "honor" });
+    expect(policy.resolvePolicy(server).cohereOutputDimension).toBe("honor");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cohereOutputDimension=off" })
+        .cohereOutputDimension,
+    ).toBe("off");
+  });
+
+  it("parses rerankTopN off/limit and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("rerankTopN", "LIMIT")).toEqual({
+      ok: true,
+      key: "rerankTopN",
+      value: "limit",
+    });
+    expect(policy.parsePolicyEntry("rerankTopN", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "limit".',
+    });
+    expect(policy.resolvePolicy(defaults()).rerankTopN).toBe("off");
+    const server = defaults({ rerankTopN: "limit" });
+    expect(policy.resolvePolicy(server).rerankTopN).toBe("limit");
+    expect(policy.resolvePolicy(server, { "x-aimock-policy": "rerankTopN=off" }).rerankTopN).toBe(
+      "off",
+    );
   });
 
   it("parses developerMessages off/match and resolves off by default", () => {
@@ -261,6 +342,21 @@ describe("public policy parser and resolver contract", () => {
       policy.resolvePolicy(server, { "x-aimock-policy": "replayedFunctionCalls=off" })
         .replayedFunctionCalls,
     ).toBe("off");
+  });
+
+  it("parses cohereContentStart legacy/native and resolves legacy by default", () => {
+    expect(policy.parsePolicyEntry("cohereContentStart", "NATIVE")).toEqual({
+      ok: true,
+      key: "cohereContentStart",
+      value: "native",
+    });
+    expect(policy.parsePolicyEntry("cohereContentStart", "off").ok).toBe(false);
+    const server = defaults({ cohereContentStart: "native" });
+    expect(policy.resolvePolicy(server).cohereContentStart).toBe("native");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cohereContentStart=legacy" })
+        .cohereContentStart,
+    ).toBe("legacy");
   });
 
   it("ignores invalid object entries independently and warns for malformed containers", () => {
@@ -314,18 +410,28 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults())).toEqual({
       strict: false,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -334,10 +440,15 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -346,10 +457,15 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "off" }), {
@@ -358,10 +474,15 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     const warnings: string[] = [];
     expect(
@@ -373,10 +494,15 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(warnings).toEqual(['Ignoring policy.requiredHeaders: expected "off" or "enforce".']);
   });
@@ -412,10 +538,15 @@ describe("public policy parser and resolver contract", () => {
     expect(resolved).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
+      cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect([strictReads, policyReads, headerReads]).toEqual([1, 1, 1]);
     expect(Object.isFrozen(resolved)).toBe(true);
