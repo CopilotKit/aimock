@@ -196,6 +196,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
   });
 
@@ -246,6 +247,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
   });
 
@@ -359,6 +361,23 @@ describe("public policy parser and resolver contract", () => {
     ).toBe("legacy");
   });
 
+  it("parses cohereReasoning text/thinking and resolves text by default", () => {
+    expect(policy.parsePolicyEntry("cohereReasoning", "THINKING")).toEqual({
+      ok: true,
+      key: "cohereReasoning",
+      value: "thinking",
+    });
+    expect(policy.parsePolicyEntry("cohereReasoning", "native")).toEqual({
+      ok: false,
+      reason: 'expected "text" or "thinking".',
+    });
+    const server = defaults({ cohereReasoning: "thinking" });
+    expect(policy.resolvePolicy(server).cohereReasoning).toBe("thinking");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cohereReasoning=text" }).cohereReasoning,
+    ).toBe("text");
+  });
+
   it("ignores invalid object entries independently and warns for malformed containers", () => {
     expect(typeof policy.parsePolicy).toBe("function");
     const warnings: string[] = [];
@@ -419,6 +438,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
@@ -432,6 +452,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -449,6 +470,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -466,6 +488,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "off" }), {
@@ -483,6 +506,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     const warnings: string[] = [];
     expect(
@@ -503,6 +527,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect(warnings).toEqual(['Ignoring policy.requiredHeaders: expected "off" or "enforce".']);
   });
@@ -547,6 +572,7 @@ describe("public policy parser and resolver contract", () => {
       developerMessages: "off",
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
+      cohereReasoning: "text",
     });
     expect([strictReads, policyReads, headerReads]).toEqual([1, 1, 1]);
     expect(Object.isFrozen(resolved)).toBe(true);

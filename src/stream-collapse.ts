@@ -10,6 +10,7 @@
 import { crc32 } from "node:zlib";
 import { captureUsage } from "./response/usage/recording.js";
 import type {
+  AimockPolicy,
   CustomToolCall,
   FixtureBlock,
   FixtureGeneratedFile,
@@ -1818,7 +1819,10 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
  * Format:
  *   event: content-delta\ndata: {"type":"content-delta","delta":{"message":{"content":{"text":"Hello"}}}}\n\n
  */
-export function collapseCohereSSE(rawBody: string): CollapseResult {
+export function collapseCohereSSE(
+  rawBody: string,
+  cohereReasoning: AimockPolicy["cohereReasoning"] = "text",
+): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const blocks = splitSSEEvents(body);
@@ -1883,9 +1887,10 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
       const delta = parsed.delta as Record<string, unknown> | undefined;
       const message = delta?.message as Record<string, unknown> | undefined;
       const contentObj = message?.content as Record<string, unknown> | undefined;
-      if (contentObj && contentObj.type === "thinking" && typeof contentObj.thinking === "string") {
-        reasoning += contentObj.thinking;
-      } else if (contentObj && typeof contentObj.text === "string") {
+      const thinking = typeof contentObj?.thinking === "string" ? contentObj.thinking : undefined;
+      const typedThinking = contentObj?.type === "thinking" && thinking !== undefined;
+      if (typedThinking || cohereReasoning === "thinking") reasoning += thinking ?? "";
+      if (!typedThinking && typeof contentObj?.text === "string") {
         content += contentObj.text;
         // Reasoning (`thinking`) is intentionally NOT pushed as an order atom —
         // it is not a block channel (mirrors the other collapsers).
@@ -2691,6 +2696,7 @@ export function collapseStreamingResponseWithResponsesTools(
   providerKey: RecordProviderKey,
   body: string | Buffer,
   logger?: Logger,
+  cohereReasoning?: AimockPolicy["cohereReasoning"],
 ): CollapseResult | null {
   const ct = contentType.toLowerCase();
   const complete = (result: CollapseResult): CollapseResult => {
@@ -2742,7 +2748,7 @@ export function collapseStreamingResponseWithResponsesTools(
       case "gemini-interactions":
         return complete(collapseGeminiInteractionsSSE(str));
       case "cohere":
-        return complete(collapseCohereSSE(str));
+        return complete(collapseCohereSSE(str, cohereReasoning));
       case "bedrock":
         return complete(collapseAnthropicSSE(str));
       default:

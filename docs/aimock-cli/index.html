@@ -458,6 +458,17 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           The same input sources, precedence, and invalid-entry rules apply.
         </p>
 
+        <h3 id="cohere-reasoning-policy">Cohere Reasoning Policy</h3>
+        <p>
+          The policy key <code>cohereReasoning</code> selects how a Cohere v2 chat carries a
+          fixture's <code>reasoning</code>. The default, <code>text</code>, sends it as a
+          <code>text</code> block before the answer. Set <code>thinking</code> (for example
+          <code>--policy cohereReasoning=thinking</code>) to send it as a
+          <code>thinking</code> block, and to record Cohere's <code>thinking</code> into the
+          fixture's <code>reasoning</code>. See <a href="/cohere#reasoning">Cohere</a>. The same
+          input sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3>Recording Config (<code>llm.record</code>)</h3>
         <p>
           When <code>llm.record</code> is present, aimock proxies unmatched requests to real
@@ -715,7 +726,8 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
                 <code>authErrors=legacy</code>, <code>truncatedResponses=legacy</code>,
                 <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
                 <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
-                <code>ollamaToolCallIds=off</code>, <code>cohereOutputDimension=off</code>, and
+                <code>cohereReasoning=text</code>, <code>ollamaToolCallIds=off</code>,
+                <code>cohereOutputDimension=off</code>, and
                 <code>rerankTopN=off</code>
               </td>
               <td>

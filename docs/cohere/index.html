@@ -256,6 +256,31 @@ data: {"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed
           <code>{"type":"text","text":""}</code>.
         </p>
 
+        <h3 id="reasoning">Reasoning</h3>
+        <p>
+          By default aimock sends a fixture's <code>reasoning</code> as a <code>text</code> block
+          before the answer. Set <code>policy.cohereReasoning: "thinking"</code> (CLI
+          <code>--policy cohereReasoning=thinking</code>, or request header
+          <code>X-AIMock-Policy: cohereReasoning=thinking</code>) to send it the way Cohere does:
+        </p>
+        <ul>
+          <li>JSON replies carry a <code>{"type":"thinking","thinking":"..."}</code> block.</li>
+          <li>
+            Streams open the block with <code>{"type":"thinking","thinking":""}</code>, then send
+            <code>{"thinking":"..."}</code> deltas.
+          </li>
+          <li>
+            Record mode saves Cohere's <code>thinking</code>, from JSON replies and streams, as the
+            fixture's <code>reasoning</code>.
+          </li>
+        </ul>
+        <p>
+          The <code>thinking</code> block looks the same with either
+          <code>cohereContentStart</code> value; that key only changes <code>text</code> blocks.
+          Clients such as <code>@ai-sdk/cohere</code> need both keys to read a reasoning stream
+          without errors.
+        </p>
+
         <h2 id="length-stop">Length-stop fault fidelity</h2>
         <p>
           From aimock 1.45.0, streaming <code>stop-length-mid-tool</code> follows the captured

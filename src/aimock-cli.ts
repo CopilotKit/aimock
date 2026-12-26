@@ -31,7 +31,8 @@ Options:
                         rerankTopN=off|limit,
                         authErrors=legacy|native, modelCatalog=legacy|native,
                         developerMessages=off|match, replayedFunctionCalls=off|keep,
-                        truncatedResponses=legacy|native, cohereContentStart=legacy|native
+                        truncatedResponses=legacy|native, cohereContentStart=legacy|native,
+                        cohereReasoning=text|thinking
                         Overrides individual llm.policy keys (default: the first value of each)
       --allow-cross-origin  Let any web origin and any Host use the control API (/__aimock/*,
                         /v1/_requests and its provider-prefixed forms, WebSocket upgrades on

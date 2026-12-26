@@ -10,6 +10,7 @@ export function parsePolicyEntry(
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
   | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
   | { ok: true; key: "cohereOutputDimension"; value: "off" | "honor" }
+  | { ok: true; key: "cohereReasoning"; value: "text" | "thinking" }
   | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
   | {
       ok: true;
@@ -39,6 +40,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "honor".' };
+  }
+  if (key === "cohereReasoning") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "text" || normalized === "thinking") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "text" or "thinking".' };
   }
   if (key === "ollamaToolCallIds") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -84,6 +92,7 @@ export function assignPolicyEntry(
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
   else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
+  else if (entry.key === "cohereReasoning") target.cohereReasoning = entry.value;
   else if (entry.key === "rerankTopN") target.rerankTopN = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
@@ -151,6 +160,7 @@ export function resolvePolicy(
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
     replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
     cohereContentStart: request.cohereContentStart ?? server.cohereContentStart ?? "legacy",
+    cohereReasoning: request.cohereReasoning ?? server.cohereReasoning ?? "text",
   });
 }
 

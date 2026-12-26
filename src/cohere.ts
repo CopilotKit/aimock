@@ -11,6 +11,7 @@
 
 import type * as http from "node:http";
 import type {
+  AimockPolicy,
   ChatCompletionRequest,
   ChatMessage,
   EmbeddingResponse,
@@ -258,15 +259,29 @@ export function cohereToCompletionRequest(req: CohereRequest): ChatCompletionReq
 
 // ─── Response building: fixture → Cohere v2 Chat format ─────────────────────
 
+type CohereReasoning = NonNullable<AimockPolicy["cohereReasoning"]>;
+
+type CohereContentBlock = { type: "text"; text: string } | { type: "thinking"; thinking: string };
+
+function cohereReasoningBlock(
+  reasoning: string,
+  cohereReasoning: CohereReasoning,
+): CohereContentBlock {
+  return cohereReasoning === "thinking"
+    ? { type: "thinking", thinking: reasoning }
+    : { type: "text", text: reasoning };
+}
+
 // Non-streaming text response
 function buildCohereTextResponse(
   content: string,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
 ): object {
-  const contentBlocks: { type: string; text: string }[] = [];
+  const contentBlocks: CohereContentBlock[] = [];
   if (reasoning) {
-    contentBlocks.push({ type: "text", text: reasoning });
+    contentBlocks.push(cohereReasoningBlock(reasoning, cohereReasoning));
   }
   contentBlocks.push({ type: "text", text: content });
 
@@ -288,6 +303,7 @@ function buildCohereTextResponse(
 function buildCohereToolCallResponse(
   toolCalls: ToolCall[],
   logger: Logger,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
 ): object {
@@ -305,10 +321,9 @@ function buildCohereToolCallResponse(
     };
   });
 
-  // Reasoning as a leading text block (Cohere has no native reasoning type)
-  const contentBlocks: { type: string; text: string }[] = [];
+  const contentBlocks: CohereContentBlock[] = [];
   if (reasoning) {
-    contentBlocks.push({ type: "text", text: reasoning });
+    contentBlocks.push(cohereReasoningBlock(reasoning, cohereReasoning));
   }
 
   return {
@@ -330,6 +345,7 @@ function buildCohereContentWithToolCallsResponse(
   content: string,
   toolCalls: ToolCall[],
   logger: Logger,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
   blocks?: FixtureBlock[],
@@ -378,9 +394,9 @@ function buildCohereContentWithToolCallsResponse(
     ? (textBlocks ?? []).map((b) => b.text).join("")
     : content;
 
-  const contentBlocks: { type: string; text: string }[] = [];
+  const contentBlocks: CohereContentBlock[] = [];
   if (reasoning) {
-    contentBlocks.push({ type: "text", text: reasoning });
+    contentBlocks.push(cohereReasoningBlock(reasoning, cohereReasoning));
   }
   if (hasTextEntry) {
     contentBlocks.push({ type: "text", text: effectiveContent });
@@ -408,10 +424,34 @@ function buildCohereContentWithToolCallsResponse(
 /** The `content` of a content-start event; see `AimockPolicy.cohereContentStart`. */
 type CohereStartContent = { type: "text"; text?: "" };
 
+function pushCohereReasoningEvents(
+  events: CohereSSEEvent[],
+  reasoning: string,
+  chunkSize: number,
+  startContent: CohereStartContent,
+  cohereReasoning: CohereReasoning,
+): void {
+  const native = cohereReasoning === "thinking";
+  events.push({
+    type: "content-start",
+    index: 0,
+    delta: { message: { content: native ? { type: "thinking", thinking: "" } : startContent } },
+  });
+  for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
+    events.push({
+      type: "content-delta",
+      index: 0,
+      delta: { message: { content: native ? { thinking: slice } : { type: "text", text: slice } } },
+    });
+  }
+  events.push({ type: "content-end", index: 0 });
+}
+
 function buildCohereTextStreamEvents(
   content: string,
   chunkSize: number,
   startContent: CohereStartContent,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
 ): CohereSSEEvent[] {
@@ -435,21 +475,8 @@ function buildCohereTextStreamEvents(
 
   let contentIndex = 0;
 
-  // Reasoning as a text block before main content (Cohere has no native reasoning type)
   if (reasoning) {
-    events.push({
-      type: "content-start",
-      index: contentIndex,
-      delta: { message: { content: startContent } },
-    });
-    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
-      events.push({
-        type: "content-delta",
-        index: contentIndex,
-        delta: { message: { content: { type: "text", text: slice } } },
-      });
-    }
-    events.push({ type: "content-end", index: contentIndex });
+    pushCohereReasoningEvents(events, reasoning, chunkSize, startContent, cohereReasoning);
     contentIndex++;
   }
 
@@ -500,6 +527,7 @@ function buildCohereToolCallStreamEvents(
   chunkSize: number,
   startContent: CohereStartContent,
   logger: Logger,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
 ): CohereSSEEvent[] {
@@ -521,21 +549,8 @@ function buildCohereToolCallStreamEvents(
     },
   });
 
-  // Reasoning as a text block before the tool plan (Cohere has no native reasoning type)
   if (reasoning) {
-    events.push({
-      type: "content-start",
-      index: 0,
-      delta: { message: { content: startContent } },
-    });
-    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
-      events.push({
-        type: "content-delta",
-        index: 0,
-        delta: { message: { content: { type: "text", text: slice } } },
-      });
-    }
-    events.push({ type: "content-end", index: 0 });
+    pushCohereReasoningEvents(events, reasoning, chunkSize, startContent, cohereReasoning);
   }
 
   // tool-plan-delta
@@ -616,6 +631,7 @@ function buildCohereContentWithToolCallsStreamEvents(
   chunkSize: number,
   startContent: CohereStartContent,
   logger: Logger,
+  cohereReasoning: CohereReasoning,
   reasoning?: string,
   overrides?: ResponseOverrides,
   blocks?: FixtureBlock[],
@@ -640,21 +656,8 @@ function buildCohereContentWithToolCallsStreamEvents(
 
   let contentIndex = 0;
 
-  // Reasoning as a text block before main content
   if (reasoning) {
-    events.push({
-      type: "content-start",
-      index: contentIndex,
-      delta: { message: { content: startContent } },
-    });
-    for (const slice of surrogateSafeChunks(reasoning, chunkSize)) {
-      events.push({
-        type: "content-delta",
-        index: contentIndex,
-        delta: { message: { content: { type: "text", text: slice } } },
-      });
-    }
-    events.push({ type: "content-end", index: contentIndex });
+    pushCohereReasoningEvents(events, reasoning, chunkSize, startContent, cohereReasoning);
     contentIndex++;
   }
 
@@ -1034,6 +1037,7 @@ export async function handleCohere(
           fixtures,
           defaults,
           raw,
+          { cohereReasoning: resolvePolicy(defaults, req.headers).cohereReasoning },
         ),
       );
       if (outcome === "handled_by_hook") return;
@@ -1166,10 +1170,9 @@ export async function handleCohere(
     recordedTimings: fixture.recordedTimings,
     replaySpeed,
   };
+  const { cohereContentStart, cohereReasoning } = resolvePolicy(defaults, req.headers);
   const startContent: CohereStartContent =
-    resolvePolicy(defaults, req.headers).cohereContentStart === "native"
-      ? { type: "text", text: "" }
-      : { type: "text" };
+    cohereContentStart === "native" ? { type: "text", text: "" } : { type: "text" };
   const codec = typedSseCodec<CohereSSEEvent>({ terminalSentinel: observedK5Stream });
   // Cohere has no separate misbehavior reply: an applied plan is merged into
   // `response` above and served by the branches below, so every non-streaming
@@ -1244,6 +1247,7 @@ export async function handleCohere(
             response.content ?? "",
             functionToolCalls,
             logger,
+            cohereReasoning,
             effReasoning,
             overrides,
             response.blocks,
@@ -1257,6 +1261,7 @@ export async function handleCohere(
         chunkSize,
         startContent,
         logger,
+        cohereReasoning,
         effReasoning,
         overrides,
         response.blocks,
@@ -1302,7 +1307,7 @@ export async function handleCohere(
         () =>
           empty
             ? {
-                ...buildCohereTextResponse("", undefined, overrides),
+                ...buildCohereTextResponse("", cohereReasoning, undefined, overrides),
                 message: {
                   role: "assistant",
                   content: [],
@@ -1311,7 +1316,7 @@ export async function handleCohere(
                   citations: [],
                 },
               }
-            : buildCohereTextResponse(response.content, effReasoning, overrides),
+            : buildCohereTextResponse(response.content, cohereReasoning, effReasoning, overrides),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
@@ -1319,6 +1324,7 @@ export async function handleCohere(
         response.content,
         chunkSize,
         startContent,
+        cohereReasoning,
         effReasoning,
         overrides,
       ).filter((event) => !empty || event.type === "message-start" || event.type === "message-end");
@@ -1361,7 +1367,14 @@ export async function handleCohere(
         res,
         journalEntry,
         fixture,
-        () => buildCohereToolCallResponse(functionToolCalls, logger, effReasoning, overrides),
+        () =>
+          buildCohereToolCallResponse(
+            functionToolCalls,
+            logger,
+            cohereReasoning,
+            effReasoning,
+            overrides,
+          ),
         jsonOpts(servedPayloadLength(response, effReasoning)),
       );
     } else {
@@ -1370,6 +1383,7 @@ export async function handleCohere(
         chunkSize,
         startContent,
         logger,
+        cohereReasoning,
         effReasoning,
         overrides,
       );

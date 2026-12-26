@@ -2093,6 +2093,7 @@ export interface AimockPolicy {
    * `{"type":"text"}`. "native" adds the empty `text` field that Cohere sends.
    */
   cohereContentStart?: "legacy" | "native";
+  cohereReasoning?: "text" | "thinking";
 }
 
 export interface MockServerOptions {
