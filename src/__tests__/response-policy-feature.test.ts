@@ -188,9 +188,25 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       authErrors: "native",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
+  });
+
+  it("parses truncatedResponses legacy/native and resolves legacy by default", () => {
+    expect(policy.parsePolicyEntry("truncatedResponses", "NATIVE")).toEqual({
+      ok: true,
+      key: "truncatedResponses",
+      value: "native",
+    });
+    expect(policy.parsePolicyEntry("truncatedResponses", "off").ok).toBe(false);
+    const server = defaults({ truncatedResponses: "native" });
+    expect(policy.resolvePolicy(server).truncatedResponses).toBe("native");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "truncatedResponses=legacy" })
+        .truncatedResponses,
+    ).toBe("legacy");
   });
 
   it("parses modelCatalog legacy/native and resolves legacy by default", () => {
@@ -217,6 +233,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "native",
       developerMessages: "off",
     });
@@ -295,6 +312,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -302,6 +320,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -313,6 +332,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -324,6 +344,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -335,6 +356,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -349,6 +371,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });
@@ -387,6 +410,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       authErrors: "legacy",
+      truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
     });

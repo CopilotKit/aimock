@@ -249,6 +249,7 @@ describe.each(binaries)("built %s policy", (binary) => {
     "requiredHeaders=enforce=off",
     "authErrors=strict",
     "AuthErrors=native",
+    "truncatedResponses=on",
     "modelCatalog=anthropic",
     "developerMessages=on",
   ])("rejects invalid CLI entry %s with usage exit 1", async (entry) => {

@@ -1,5 +1,11 @@
 # @copilotkit/aimock
 
+## [Unreleased]
+
+### Added
+
+- Opt-in `policy.truncatedResponses: "native"`: cut turns end in `response.incomplete` (#810)
+
 ## [1.62.0] - 2026-12-23
 
 ### Added

@@ -85,6 +85,8 @@ Options:
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
                             authErrors=legacy|native (default: legacy),
+                            truncatedResponses=legacy|native (default: legacy; native ends Responses
+                            finishReason "length" fixtures with response.incomplete),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage
                             fixtures read Chat Completions developer messages)

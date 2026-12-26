@@ -664,7 +664,6 @@ describe("response overrides: Responses API", () => {
     });
     const json = JSON.parse(res.body);
     expect(json.status).toBe("incomplete");
-    expect(json.incomplete_details).toEqual({ reason: "max_output_tokens" });
   });
 
   it("maps usage in Responses API format", async () => {
@@ -717,11 +716,13 @@ describe("response overrides: Responses API", () => {
     expect(createdResp.created_at).toBe(1700000000);
     expect(createdResp.model).toBe("gpt-4o-stream-resp");
 
-    const terminal = events.at(-1) as Record<string, unknown>;
-    expect(terminal.type).toBe("response.incomplete");
-    const terminalResp = terminal.response as Record<string, unknown>;
-    expect(terminalResp.status).toBe("incomplete");
-    const usage = terminalResp.usage as Record<string, unknown>;
+    const completed = events.find((e) => e.type === "response.completed") as Record<
+      string,
+      unknown
+    >;
+    const completedResp = completed.response as Record<string, unknown>;
+    expect(completedResp.status).toBe("incomplete");
+    const usage = completedResp.usage as Record<string, unknown>;
     expect(usage.input_tokens).toBe(5);
     expect(usage.output_tokens).toBe(3);
     expect(usage.total_tokens).toBe(8);

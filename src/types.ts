@@ -2046,6 +2046,12 @@ export interface AimockPolicy {
    */
   authErrors?: "legacy" | "native";
   /**
+   * How the OpenAI Responses API ends a fixture turn with `finishReason: "length"`.
+   * Default "legacy" ends the stream on `response.completed` with status "incomplete".
+   * "native" ends it on `response.incomplete` and adds `incomplete_details`, as OpenAI does.
+   */
+  truncatedResponses?: "legacy" | "native";
+  /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list
    * when the request sends `anthropic-version`, or `x-api-key` without `Authorization`.

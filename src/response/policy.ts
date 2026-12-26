@@ -8,7 +8,11 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
-  | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
+  | {
+      ok: true;
+      key: "authErrors" | "modelCatalog" | "truncatedResponses";
+      value: "legacy" | "native";
+    }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: false; reason: string } {
   if (key === "requiredHeaders") {
@@ -18,7 +22,7 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
   }
-  if (key === "authErrors" || key === "modelCatalog") {
+  if (key === "authErrors" || key === "modelCatalog" || key === "truncatedResponses") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "legacy" || normalized === "native") {
       return { ok: true, key, value: normalized };
@@ -98,6 +102,7 @@ export function resolvePolicy(
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
+    truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
   });

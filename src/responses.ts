@@ -80,7 +80,7 @@ import { proxyAndRecord } from "./recorder.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import { render as renderResponsesUsage } from "./response/usage/codecs/responses.js";
 import { mapResponsesFinish } from "./response/finish.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { recordedReasoning } from "./response/recorded-reasoning.js";
@@ -635,16 +635,34 @@ function responsesOutcome(
   finishReason: string | undefined,
   incompleteReason?: "max_output_tokens" | "content_filter",
 ): { status: string; incomplete_details?: { reason: string } } {
-  const status = incompleteReason ? "incomplete" : responsesStatus(finishReason, "completed");
-  if (status !== "incomplete") return { status };
-  return { status, incomplete_details: { reason: incompleteReason ?? "max_output_tokens" } };
+  if (!incompleteReason) return { status: responsesStatus(finishReason, "completed") };
+  return { status: "incomplete", incomplete_details: { reason: incompleteReason } };
 }
 
 function terminalResponseEvent(
   response: ReturnType<typeof responsesOutcome> & Record<string, unknown>,
 ): ResponsesSSEEvent {
-  const type = response.status === "incomplete" ? "response.incomplete" : "response.completed";
+  const type = response.incomplete_details ? "response.incomplete" : "response.completed";
   return { type, response };
+}
+
+/** A body cut short by `finishReason: "length"`, with OpenAI's `incomplete_details`. */
+function nativeTruncatedBody<T extends object>(body: T): T {
+  if (!("status" in body) || body.status !== "incomplete" || "incomplete_details" in body) {
+    return body;
+  }
+  return { ...body, incomplete_details: { reason: "max_output_tokens" } };
+}
+
+/** Stream events under {@link AimockPolicy.truncatedResponses} "native". */
+export function nativeTruncatedEvents(events: ResponsesSSEEvent[]): ResponsesSSEEvent[] {
+  return events.map((event) =>
+    event.type === "response.completed"
+      ? terminalResponseEvent(
+          nativeTruncatedBody(event.response as Parameters<typeof terminalResponseEvent>[0]),
+        )
+      : event,
+  );
 }
 
 function responseId(): string {
@@ -2425,6 +2443,10 @@ export async function handleResponses(
     return;
   }
 
+  const nativeTruncation = resolvePolicy(defaults, req.headers).truncatedResponses === "native";
+  const servedBody = (body: object) => (nativeTruncation ? nativeTruncatedBody(body) : body);
+  const servedEvents = (events: ResponsesSSEEvent[]) =>
+    nativeTruncation ? nativeTruncatedEvents(events) : events;
   const latency = fixture.latency ?? defaults.latency;
   const chunkSize = Math.max(1, fixture.chunkSize ?? defaults.chunkSize);
   const fixtureTimings = fixture.recordedTimings;
@@ -2484,10 +2506,10 @@ export async function handleResponses(
         entry,
         fixture,
         () => {
-          if (output) return output.response;
+          if (output) return servedBody(output.response);
           const built = build();
           record();
-          return built.response;
+          return servedBody(built.response);
         },
         jsonOpts(
           () => misbehaviorPayloadLength(prepared, servedReasoning, jsonPayloadLength),
@@ -2497,7 +2519,7 @@ export async function handleResponses(
     } else {
       // Always built above for a stream.
       const { events } = output ?? build();
-      await deliverStream(res, entry, fixture, responsesSseCodec(), events, {
+      await deliverStream(res, entry, fixture, responsesSseCodec(), servedEvents(events), {
         ...streamTiming,
         recordedTimings: extendRecordedTimings(
           fixtureTimings,
@@ -2588,16 +2610,18 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildContentWithToolCallsResponse(
-            response.content ?? "",
-            toolCalls,
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            ordered,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildContentWithToolCallsResponse(
+              response.content ?? "",
+              toolCalls,
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              ordered,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2614,7 +2638,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2652,14 +2683,16 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildTextResponse(
-            response.content,
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildTextResponse(
+              response.content,
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2674,7 +2707,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2713,14 +2753,16 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildToolCallResponse(
-            servedToolCalls(response),
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildToolCallResponse(
+              servedToolCalls(response),
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2735,7 +2777,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }

@@ -63,51 +63,81 @@ const transports: Record<string, () => Promise<Turn>> = {
   WebSocket: () => wsTurn({ input: "hello" }),
 };
 
-async function serve(response: Fixture["response"], finishReason?: string) {
-  instance = await createServer([
-    { match: { userMessage: "hello" }, response: { ...response, finishReason } as typeof response },
-    { match: { userMessage: "go on" }, response: { content: "the rest" } },
-  ]);
+async function serve(
+  response: Fixture["response"],
+  finishReason?: string,
+  truncatedResponses?: "legacy" | "native",
+) {
+  instance = await createServer(
+    [
+      {
+        match: { userMessage: "hello" },
+        response: { ...response, finishReason } as typeof response,
+      },
+      { match: { userMessage: "go on" }, response: { content: "the rest" } },
+    ],
+    { policy: { truncatedResponses } },
+  );
 }
 
 describe.each(Object.entries(shapes))("Responses finishReason: %s", (_name, response) => {
-  it("length gives an incomplete JSON body with its reason", async () => {
+  it("length keeps the 1.62.0 JSON body by default", async () => {
     await serve(response, "length");
+    const body = (await (await post(false)).json()) as Json;
+    expect(body.status).toBe("incomplete");
+    expect(body).not.toHaveProperty("incomplete_details");
+  });
+
+  it.each(Object.entries(transports))("length completes %s by default", async (_, turn) => {
+    await serve(response, "length");
+    const { type, response: body } = await turn();
+    expect([type, body.status]).toEqual(["response.completed", "incomplete"]);
+    expect(body).not.toHaveProperty("incomplete_details");
+  });
+
+  it("native: length gives an incomplete JSON body with its reason", async () => {
+    await serve(response, "length", "native");
     expect(await (await post(false)).json()).toMatchObject({
       status: "incomplete",
       incomplete_details: { reason: "max_output_tokens" },
     });
   });
 
-  it.each(Object.entries(transports))("length ends %s on response.incomplete", async (_, turn) => {
-    await serve(response, "length");
-    expect(await turn()).toMatchObject({
-      type: "response.incomplete",
-      response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } },
-    });
-  });
+  it.each(Object.entries(transports))(
+    "native: length ends %s on response.incomplete",
+    async (_, turn) => {
+      await serve(response, "length", "native");
+      expect(await turn()).toMatchObject({
+        type: "response.incomplete",
+        response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } },
+      });
+    },
+  );
 
-  it.each(Object.entries(transports))("other reasons still complete %s", async (_, turn) => {
-    for (const [finishReason, status] of [
-      [undefined, "completed"],
-      ["stop", "completed"],
-      ["tool_calls", "completed"],
-      ["content_filter", "failed"],
-    ] as const) {
-      await serve(response, finishReason);
-      const { type, response: body } = await turn();
-      expect([type, body.status]).toEqual(["response.completed", status]);
-      expect(body).not.toHaveProperty("incomplete_details");
-      ws?.close();
-      ws = null;
-      await new Promise<void>((resolve) => instance!.server.close(() => resolve()));
-      instance = null;
-    }
-  });
+  it.each(Object.entries(transports))(
+    "native: other reasons still complete %s",
+    async (_, turn) => {
+      for (const [finishReason, status] of [
+        [undefined, "completed"],
+        ["stop", "completed"],
+        ["tool_calls", "completed"],
+        ["content_filter", "failed"],
+      ] as const) {
+        await serve(response, finishReason, "native");
+        const { type, response: body } = await turn();
+        expect([type, body.status]).toEqual(["response.completed", status]);
+        expect(body).not.toHaveProperty("incomplete_details");
+        ws?.close();
+        ws = null;
+        await new Promise<void>((resolve) => instance!.server.close(() => resolve()));
+        instance = null;
+      }
+    },
+  );
 });
 
-it("a truncated WebSocket turn can be continued with previous_response_id", async () => {
-  await serve({ content: "cut" }, "length");
+it.each(["legacy", "native"] as const)("%s: a truncated WebSocket turn continues", async (mode) => {
+  await serve({ content: "cut" }, "length", mode);
   const { response: truncated } = await wsTurn({ input: "hello" });
   const next = await wsTurn({ previous_response_id: truncated.id, input: "go on" });
   expect(next.type).toBe("response.completed");

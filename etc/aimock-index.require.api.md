@@ -1034,6 +1034,7 @@ export interface AimockPolicy {
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     requiredHeaders?: "off" | "enforce";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public

@@ -385,6 +385,17 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           and invalid-entry rules apply.
         </p>
 
+        <h3 id="truncated-responses-policy">Truncated Responses Policy</h3>
+        <p>
+          The policy key <code>truncatedResponses</code> selects how the OpenAI Responses API ends a
+          fixture turn with <code>finishReason: "length"</code>. The default, <code>legacy</code>,
+          ends the stream on <code>response.completed</code>. Set <code>native</code> (for example
+          <code>--policy truncatedResponses=native</code>) to end it on
+          <code>response.incomplete</code>, as OpenAI does. See
+          <a href="/responses-api#truncated-turns">OpenAI Responses API</a>. The same input sources,
+          precedence, and invalid-entry rules apply.
+        </p>
+
         <h3 id="model-catalog-policy">Model Catalog Policy</h3>
         <p>
           The policy key <code>modelCatalog</code> selects the body format of the shared
@@ -652,7 +663,8 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>, and
+                <code>authErrors=legacy</code>, <code>truncatedResponses=legacy</code>,
+                <code>modelCatalog=legacy</code>, and
                 <code>developerMessages=off</code>
               </td>
               <td>

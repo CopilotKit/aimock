@@ -27,8 +27,8 @@ Options:
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
                         authErrors=legacy|native, modelCatalog=legacy|native,
-                        developerMessages=off|match
-                        Overrides individual llm.policy keys (defaults: off, legacy, legacy, off)
+                        developerMessages=off|match, truncatedResponses=legacy|native
+                        Overrides individual llm.policy keys (default: the first value of each)
       --allow-cross-origin  Let any web origin and any Host use the control API (/__aimock/*,
                         /v1/_requests and its provider-prefixed forms, WebSocket upgrades on
                         those paths). Precedence: this flag, then config allowCrossOrigin,
