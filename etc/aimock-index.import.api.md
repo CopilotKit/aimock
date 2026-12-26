@@ -1034,6 +1034,7 @@ export interface AimockPolicy {
     cohereContentStart?: "legacy" | "native";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     truncatedResponses?: "legacy" | "native";
@@ -4721,12 +4722,17 @@ interface OllamaMessage {
     // (undocumented)
     role: "system" | "user" | "assistant" | "tool";
     // (undocumented)
+    tool_call_id?: string;
+    // (undocumented)
     tool_calls?: Array<{
+        id?: string;
         function: {
             name: string;
             arguments: unknown;
         };
     }>;
+    // (undocumented)
+    tool_name?: string;
 }
 
 // @public (undocumented)

@@ -187,6 +187,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
       authErrors: "native",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -234,6 +235,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(), { "x-aimock-policy": "modelCatalog=native" })).toEqual({
       strict: false,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "native",
@@ -241,6 +243,25 @@ describe("public policy parser and resolver contract", () => {
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
     });
+  });
+
+  it("parses ollamaToolCallIds off/keep and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("ollamaToolCallIds", "KEEP")).toEqual({
+      ok: true,
+      key: "ollamaToolCallIds",
+      value: "keep",
+    });
+    expect(policy.parsePolicyEntry("ollamaToolCallIds", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "keep".',
+    });
+    expect(policy.resolvePolicy(defaults()).ollamaToolCallIds).toBe("off");
+    const server = defaults({ ollamaToolCallIds: "keep" });
+    expect(policy.resolvePolicy(server).ollamaToolCallIds).toBe("keep");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "ollamaToolCallIds=off" })
+        .ollamaToolCallIds,
+    ).toBe("off");
   });
 
   it("parses developerMessages off/match and resolves off by default", () => {
@@ -348,6 +369,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults())).toEqual({
       strict: false,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -358,6 +380,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -372,6 +395,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -386,6 +410,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -400,6 +425,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -417,6 +443,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -458,6 +485,7 @@ describe("public policy parser and resolver contract", () => {
     expect(resolved).toEqual({
       strict: true,
       requiredHeaders: "off",
+      ollamaToolCallIds: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",

@@ -8,6 +8,7 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
+  | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
   | {
       ok: true;
       key: "authErrors" | "modelCatalog" | "truncatedResponses" | "cohereContentStart";
@@ -22,6 +23,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
+  }
+  if (key === "ollamaToolCallIds") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
   }
   if (
     key === "authErrors" ||
@@ -58,6 +66,7 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
@@ -115,6 +124,7 @@ export function resolvePolicy(
   return Object.freeze({
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
+    ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",

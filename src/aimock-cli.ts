@@ -26,6 +26,7 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
+                        ollamaToolCallIds=off|keep,
                         authErrors=legacy|native, modelCatalog=legacy|native,
                         developerMessages=off|match, replayedFunctionCalls=off|keep,
                         truncatedResponses=legacy|native, cohereContentStart=legacy|native

@@ -71,7 +71,7 @@ import { applyChaosAsync } from "./chaos.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import { proxyAndRecord } from "./recorder.js";
 import { render as renderUsage } from "./response/usage/codecs/ollama.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -80,8 +80,10 @@ import { serveRawResponse } from "./response/raw.js";
 interface OllamaMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
-  tool_calls?: Array<{ function: { name: string; arguments: unknown } }>;
+  tool_calls?: Array<{ id?: string; function: { name: string; arguments: unknown } }>;
   images?: string[];
+  tool_name?: string;
+  tool_call_id?: string;
 }
 
 interface OllamaToolDef {
@@ -145,8 +147,69 @@ function withFixtureUsageChunks(chunks: object[], response: FixtureWithUsage): o
 
 // ─── Input conversion: Ollama → ChatCompletionRequest ────────────────────────
 
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * The call each tool result answers: its own `tool_call_id`, or else the first
+ * call named `tool_name` in the assistant message before it that no other
+ * result answers. A result with neither field gets no id.
+ */
+function resolveToolResultIds(messages: OllamaMessage[]): Map<OllamaMessage, string> {
+  const ids = new Map<OllamaMessage, string>();
+  let openCalls: { id: string; name: string }[] = [];
+  let results: OllamaMessage[] = [];
+
+  const settle = () => {
+    // Explicit ids first, so a name match can't take a call they answer.
+    for (const result of results) {
+      const id = nonEmptyString(result.tool_call_id);
+      if (id === undefined) continue;
+      ids.set(result, id);
+      openCalls = openCalls.filter((call) => call.id !== id);
+    }
+    for (const result of results) {
+      if (ids.has(result)) continue;
+      const index = openCalls.findIndex((call) => call.name === result.tool_name);
+      if (index === -1) continue;
+      ids.set(result, openCalls[index].id);
+      openCalls.splice(index, 1);
+    }
+    results = [];
+  };
+
+  for (const msg of messages) {
+    if (msg.role === "tool") {
+      results.push(msg);
+    } else if (msg.role === "assistant" && msg.tool_calls && msg.tool_calls.length > 0) {
+      settle();
+      openCalls = msg.tool_calls.map((tc, i) => ({
+        id: ollamaToolCallId(tc, i),
+        name: tc.function.name,
+      }));
+    }
+  }
+  settle();
+  return ids;
+}
+
+function ollamaToolCallId(tc: { id?: string }, index: number): string {
+  return nonEmptyString(tc.id) ?? `call_${index}`;
+}
+
 export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionRequest {
+  return ollamaChatToCompletionRequest(req, "off");
+}
+
+// The same conversion with policy.ollamaToolCallIds applied.
+export function ollamaChatToCompletionRequest(
+  req: OllamaRequest,
+  toolCallIds: "off" | "keep",
+): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
+  const keepIds = toolCallIds === "keep";
+  const toolResultIds = keepIds ? resolveToolResultIds(req.messages) : undefined;
 
   for (const msg of req.messages) {
     // A user message with empty content and images is an image only turn, the
@@ -166,7 +229,7 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
     // Map inbound tool_calls on assistant messages to the internal format
     if (msg.tool_calls && msg.tool_calls.length > 0) {
       chatMsg.tool_calls = msg.tool_calls.map((tc, i) => ({
-        id: `call_${i}`,
+        id: keepIds ? ollamaToolCallId(tc, i) : `call_${i}`,
         type: "function" as const,
         function: {
           name: tc.function.name,
@@ -177,6 +240,9 @@ export function ollamaToCompletionRequest(req: OllamaRequest): ChatCompletionReq
         },
       }));
     }
+
+    const toolCallId = toolResultIds?.get(msg);
+    if (toolCallId !== undefined) chatMsg.tool_call_id = toolCallId;
 
     messages.push(chatMsg);
   }
@@ -842,7 +908,10 @@ export async function handleOllama(
   }
 
   // Convert to ChatCompletionRequest for fixture matching
-  const completionReq = ollamaToCompletionRequest(ollamaReq);
+  const completionReq = ollamaChatToCompletionRequest(
+    ollamaReq,
+    resolvePolicy(defaults, req.headers).ollamaToolCallIds,
+  );
   completionReq._endpointType = "chat";
   completionReq._context = getContext(req);
 
