@@ -333,16 +333,6 @@ function serializeSession(session: SessionConfig, sessionId?: string): Record<st
     type:
       session.type === "conversation" || session.type === "realtime" ? "realtime" : session.type,
     reasoning: session.reasoning,
-    // GA session fields the live API returns on session.created and
-    // session.updated (drift-live-pr run 50535948620; declared by the official
-    // SDK's RealtimeSessionCreateRequest). The pre-GA names above
-    // (modalities, max_response_output_tokens) stay for existing consumers.
-    output_modalities: session.modalities,
-    max_output_tokens: "inf",
-    tracing: null,
-    truncation: "auto",
-    prompt: null,
-    include: null,
   };
 }
 
@@ -724,7 +714,6 @@ export function handleWebSocketRealtime(
           session,
           conversationItems,
           isBeta,
-          sessionId,
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Internal error";
@@ -768,7 +757,6 @@ async function processMessage(
   session: SessionConfig,
   conversationItems: RealtimeItem[],
   isBeta: boolean,
-  sessionId?: string,
 ): Promise<void> {
   let parsed: RealtimeMessage;
   try {
@@ -958,10 +946,7 @@ async function processMessage(
       ws,
       {
         type: isTranscriptionSessionUpdate ? "transcription_session.updated" : "session.updated",
-        // The live GA session.updated carries the session id (drift-live-pr run
-        // 50535948620). No capture covers transcription_session.updated, so it
-        // keeps its current shape.
-        session: serializeSession(session, isTranscriptionSessionUpdate ? undefined : sessionId),
+        session: serializeSession(session),
       },
       isBeta,
     );
@@ -2039,7 +2024,6 @@ async function handleResponseCreate(
           item_id: itemId,
           output_index: outputIndex,
           call_id: callId,
-          name: tc.name,
           arguments: args,
         },
         isBeta,
@@ -2515,7 +2499,6 @@ async function handleResponseCreate(
           item_id: itemId,
           output_index: tcIdx,
           call_id: callId,
-          name: tc.name,
           arguments: args,
         },
         isBeta,
@@ -2936,7 +2919,6 @@ async function streamRealtimeBlocks(
           item_id: itemId,
           output_index: outputIndex,
           call_id: callId,
-          name: block.name,
           arguments: args,
         },
         isBeta,

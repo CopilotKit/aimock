@@ -9,16 +9,10 @@
  * mock side with the same prompt, so the mock's fixture must describe the same
  * turn: text AND a tool call. aimock already serves that turn shape for a
  * `{ content, toolCalls }` fixture.
- *
- * The same capture shows GA fields that aimock did not send on every model:
- * session.created / session.updated `output_modalities`, `max_output_tokens`,
- * `tracing`, `truncation`, `prompt`, `include`, an `id` on session.updated, and
- * `name` on response.function_call_arguments.done. The official SDK
- * (openai-current-sdk resources/realtime) declares each of these.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { createServer, type ServerInstance } from "../../server.js";
+import type { ServerInstance } from "../../server.js";
 import { connectWebSocket } from "../ws-test-client.js";
 import { collectMockWSMessages, startOpenAIRealtimeDriftServer } from "./helpers.js";
 
@@ -104,51 +98,5 @@ describe("OpenAI Realtime GA tool-call drift leg (mock side)", () => {
       content: [{ type: "output_text", text: expect.any(String) }],
     });
     expect(output.some((item) => item.type === "function_call")).toBe(true);
-  });
-
-  it("session.created and session.updated carry the GA session fields", async () => {
-    instance = await createServer([], { port: 0 });
-    const events = await runProbeSequence(instance, "no fixture matches this");
-    const created = (events[0].session ?? {}) as Event;
-    const updated = (events[1].session ?? {}) as Event;
-    expect(events[0].type).toBe("session.created");
-    expect(events[1].type).toBe("session.updated");
-    for (const session of [created, updated]) {
-      expect(session).toMatchObject({
-        output_modalities: ["text"],
-        max_output_tokens: "inf",
-        tracing: null,
-        truncation: "auto",
-        prompt: null,
-        include: null,
-      });
-    }
-    expect(typeof updated.id).toBe("string");
-    expect(updated.id).toBe(created.id);
-  });
-
-  it("response.function_call_arguments.done names the function", async () => {
-    instance = await createServer(
-      [
-        {
-          match: { userMessage: "tool only" },
-          response: { toolCalls: [{ name: "get_weather", arguments: '{"city":"Paris"}' }] },
-        },
-        {
-          match: { userMessage: "text and tool" },
-          response: {
-            content: "Checking.",
-            toolCalls: [{ name: "get_weather", arguments: '{"city":"Paris"}' }],
-          },
-        },
-      ],
-      { port: 0 },
-    );
-    for (const prompt of ["tool only", "text and tool"]) {
-      const events = await runProbeSequence(instance, prompt);
-      const argsDone = events.filter((e) => e.type === "response.function_call_arguments.done");
-      expect(argsDone, prompt).toHaveLength(1);
-      expect(argsDone[0].name, prompt).toBe("get_weather");
-    }
   });
 });
