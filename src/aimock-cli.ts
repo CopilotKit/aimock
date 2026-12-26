@@ -28,6 +28,7 @@ Options:
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
                         ollamaToolCallIds=off|keep,
                         cohereOutputDimension=off|honor,
+                        rerankTopN=off|limit,
                         authErrors=legacy|native, modelCatalog=legacy|native,
                         developerMessages=off|match, replayedFunctionCalls=off|keep,
                         truncatedResponses=legacy|native, cohereContentStart=legacy|native

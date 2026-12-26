@@ -8,6 +8,7 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
+  | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
   | { ok: true; key: "cohereOutputDimension"; value: "off" | "honor" }
   | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
   | {
@@ -24,6 +25,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
+  }
+  if (key === "rerankTopN") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "limit") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "limit".' };
   }
   if (key === "cohereOutputDimension") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -76,6 +84,7 @@ export function assignPolicyEntry(
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
   else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
+  else if (entry.key === "rerankTopN") target.rerankTopN = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
@@ -123,7 +132,7 @@ export function parsePolicyHeader(
 
 /** Resolve from the direct-handler input, preserving the independent legacy strict bit. */
 export function resolvePolicy(
-  defaults: HandlerDefaults,
+  defaults: Pick<HandlerDefaults, "logger" | "strict" | "policy">,
   rawHeaders?: IncomingHttpHeaders,
   warn: (message: string) => void = (message) => defaults.logger.warn(message),
 ) {
@@ -135,6 +144,7 @@ export function resolvePolicy(
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
     ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     cohereOutputDimension: request.cohereOutputDimension ?? server.cohereOutputDimension ?? "off",
+    rerankTopN: request.rerankTopN ?? server.rerankTopN ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",

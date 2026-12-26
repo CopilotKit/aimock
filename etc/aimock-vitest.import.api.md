@@ -32,6 +32,7 @@ interface AimockPolicy {
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     truncatedResponses?: "legacy" | "native";
+    rerankTopN?: "off" | "limit";
 }
 
 // @public (undocumented)

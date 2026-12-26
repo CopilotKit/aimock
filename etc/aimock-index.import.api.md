@@ -1039,6 +1039,7 @@ export interface AimockPolicy {
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     truncatedResponses?: "legacy" | "native";
+    rerankTopN?: "off" | "limit";
 }
 
 // @public
@@ -2849,6 +2850,7 @@ interface HandlerDefaults {
 export function handleRerank(req: http$1.IncomingMessage, res: http$1.ServerResponse, raw: string, fixtures: RerankFixture[], journal: Journal, defaults: {
     logger: Logger;
     strict?: boolean;
+    policy?: AimockPolicy;
 }, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
 // @public

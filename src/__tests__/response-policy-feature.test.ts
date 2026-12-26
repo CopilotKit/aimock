@@ -189,6 +189,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "enforce",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "native",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -238,6 +239,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "off",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "native",
@@ -283,6 +285,24 @@ describe("public policy parser and resolver contract", () => {
       policy.resolvePolicy(server, { "x-aimock-policy": "cohereOutputDimension=off" })
         .cohereOutputDimension,
     ).toBe("off");
+  });
+
+  it("parses rerankTopN off/limit and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("rerankTopN", "LIMIT")).toEqual({
+      ok: true,
+      key: "rerankTopN",
+      value: "limit",
+    });
+    expect(policy.parsePolicyEntry("rerankTopN", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "limit".',
+    });
+    expect(policy.resolvePolicy(defaults()).rerankTopN).toBe("off");
+    const server = defaults({ rerankTopN: "limit" });
+    expect(policy.resolvePolicy(server).rerankTopN).toBe("limit");
+    expect(policy.resolvePolicy(server, { "x-aimock-policy": "rerankTopN=off" }).rerankTopN).toBe(
+      "off",
+    );
   });
 
   it("parses developerMessages off/match and resolves off by default", () => {
@@ -392,6 +412,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "off",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -404,6 +425,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "off",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -420,6 +442,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "enforce",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -436,6 +459,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "off",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -452,6 +476,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "enforce",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -471,6 +496,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "enforce",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
@@ -514,6 +540,7 @@ describe("public policy parser and resolver contract", () => {
       requiredHeaders: "off",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
+      rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       modelCatalog: "legacy",

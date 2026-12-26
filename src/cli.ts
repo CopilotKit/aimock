@@ -88,6 +88,8 @@ Options:
                             to Ollama /api/chat and pairs tool results with their calls),
                             cohereOutputDimension=off|honor (default: off; honor gives generated Cohere
                             embeddings the requested output_dimension),
+                            rerankTopN=off|limit (default: off; limit returns at most top_n results
+                            from /v2/rerank),
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),
