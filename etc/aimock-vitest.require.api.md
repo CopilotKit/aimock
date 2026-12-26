@@ -26,6 +26,7 @@ interface AimockPolicy {
     authErrors?: "legacy" | "native";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     truncatedResponses?: "legacy" | "native";
 }

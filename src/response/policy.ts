@@ -14,6 +14,7 @@ export function parsePolicyEntry(
       value: "legacy" | "native";
     }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
+  | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
   if (key === "requiredHeaders") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -36,6 +37,13 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "off" or "match".' };
   }
+  if (key === "replayedFunctionCalls") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
+  }
   return { ok: false, reason: "unknown policy key." };
 }
 
@@ -46,6 +54,7 @@ export function assignPolicyEntry(
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
+  else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
 }
 
@@ -105,6 +114,7 @@ export function resolvePolicy(
     truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
+    replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
   });
 }
 

@@ -2064,6 +2064,12 @@ export interface AimockPolicy {
    * joins `system` and `developer` text in request order.
    */
   developerMessages?: "off" | "match";
+  /**
+   * Whether Gemini Interactions requests keep the top-level `function_call` steps a
+   * stateless client sends back. Default "off" ignores them. "keep" reads them as
+   * assistant tool calls, so they count as a turn and are part of the request hash.
+   */
+  replayedFunctionCalls?: "off" | "keep";
 }
 
 export interface MockServerOptions {

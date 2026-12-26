@@ -191,6 +191,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
   });
 
@@ -236,6 +237,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "native",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
   });
 
@@ -257,6 +259,24 @@ describe("public policy parser and resolver contract", () => {
     expect(
       policy.resolvePolicy(server, { "x-aimock-policy": "developerMessages=off" })
         .developerMessages,
+    ).toBe("off");
+  });
+
+  it("parses replayedFunctionCalls off/keep and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("replayedFunctionCalls", "KEEP")).toEqual({
+      ok: true,
+      key: "replayedFunctionCalls",
+      value: "keep",
+    });
+    expect(policy.parsePolicyEntry("replayedFunctionCalls", "match")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "keep".',
+    });
+    const server = defaults({ replayedFunctionCalls: "keep" });
+    expect(policy.resolvePolicy(server).replayedFunctionCalls).toBe("keep");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "replayedFunctionCalls=off" })
+        .replayedFunctionCalls,
     ).toBe("off");
   });
 
@@ -315,6 +335,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
@@ -323,6 +344,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -335,6 +357,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -347,6 +370,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "off" }), {
@@ -359,6 +383,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     const warnings: string[] = [];
     expect(
@@ -374,6 +399,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect(warnings).toEqual(['Ignoring policy.requiredHeaders: expected "off" or "enforce".']);
   });
@@ -413,6 +439,7 @@ describe("public policy parser and resolver contract", () => {
       truncatedResponses: "legacy",
       modelCatalog: "legacy",
       developerMessages: "off",
+      replayedFunctionCalls: "off",
     });
     expect([strictReads, policyReads, headerReads]).toEqual([1, 1, 1]);
     expect(Object.isFrozen(resolved)).toBe(true);
