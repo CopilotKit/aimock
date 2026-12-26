@@ -1031,6 +1031,7 @@ export class AimockFakesReportError extends Error {
 // @public (undocumented)
 export interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cohereContentStart?: "legacy" | "native";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     replayedFunctionCalls?: "off" | "keep";

@@ -10,7 +10,7 @@ export function parsePolicyEntry(
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
   | {
       ok: true;
-      key: "authErrors" | "modelCatalog" | "truncatedResponses";
+      key: "authErrors" | "modelCatalog" | "truncatedResponses" | "cohereContentStart";
       value: "legacy" | "native";
     }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
@@ -23,7 +23,12 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
   }
-  if (key === "authErrors" || key === "modelCatalog" || key === "truncatedResponses") {
+  if (
+    key === "authErrors" ||
+    key === "modelCatalog" ||
+    key === "truncatedResponses" ||
+    key === "cohereContentStart"
+  ) {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "legacy" || normalized === "native") {
       return { ok: true, key, value: normalized };
@@ -115,6 +120,7 @@ export function resolvePolicy(
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
     replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
+    cohereContentStart: request.cohereContentStart ?? server.cohereContentStart ?? "legacy",
   });
 }
 

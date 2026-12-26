@@ -192,6 +192,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
   });
 
@@ -238,6 +239,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
   });
 
@@ -278,6 +280,21 @@ describe("public policy parser and resolver contract", () => {
       policy.resolvePolicy(server, { "x-aimock-policy": "replayedFunctionCalls=off" })
         .replayedFunctionCalls,
     ).toBe("off");
+  });
+
+  it("parses cohereContentStart legacy/native and resolves legacy by default", () => {
+    expect(policy.parsePolicyEntry("cohereContentStart", "NATIVE")).toEqual({
+      ok: true,
+      key: "cohereContentStart",
+      value: "native",
+    });
+    expect(policy.parsePolicyEntry("cohereContentStart", "off").ok).toBe(false);
+    const server = defaults({ cohereContentStart: "native" });
+    expect(policy.resolvePolicy(server).cohereContentStart).toBe("native");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cohereContentStart=legacy" })
+        .cohereContentStart,
+    ).toBe("legacy");
   });
 
   it("ignores invalid object entries independently and warns for malformed containers", () => {
@@ -336,6 +353,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
@@ -345,6 +363,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -358,6 +377,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "enforce" }, true), {
@@ -371,6 +391,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(
       policy.resolvePolicy(defaults({ requiredHeaders: "off" }), {
@@ -384,6 +405,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     const warnings: string[] = [];
     expect(
@@ -400,6 +422,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect(warnings).toEqual(['Ignoring policy.requiredHeaders: expected "off" or "enforce".']);
   });
@@ -440,6 +463,7 @@ describe("public policy parser and resolver contract", () => {
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
+      cohereContentStart: "legacy",
     });
     expect([strictReads, policyReads, headerReads]).toEqual([1, 1, 1]);
     expect(Object.isFrozen(resolved)).toBe(true);

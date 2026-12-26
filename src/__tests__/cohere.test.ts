@@ -373,14 +373,15 @@ describe("POST /v2/chat (streaming text)", () => {
     expect(startMsg.tool_calls).toEqual([]);
     expect(startMsg.citations).toEqual([]);
 
-    // content-start
+    // content-start (type: "text" only, no text field)
     expect(events[1].event).toBe("content-start");
     expect(events[1].data.type).toBe("content-start");
     expect(events[1].data.index).toBe(0);
     const csDelta = events[1].data.delta as Record<string, unknown>;
     const csMsg = csDelta.message as Record<string, unknown>;
     const csContent = csMsg.content as Record<string, unknown>;
-    expect(csContent).toEqual({ type: "text", text: "" });
+    expect(csContent.type).toBe("text");
+    expect(csContent).not.toHaveProperty("text");
 
     // content-delta(s)
     const contentDeltas = events.filter((e) => e.event === "content-delta");
@@ -428,6 +429,24 @@ describe("POST /v2/chat (streaming text)", () => {
     expect(usage.tokens).toEqual({ input_tokens: 0, output_tokens: 0 });
   });
 
+  it("content-start has type:text only and no text field", async () => {
+    instance = await createServer(allFixtures);
+    const res = await post(`${instance.url}/v2/chat`, {
+      model: "command-r-plus",
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+    });
+
+    const events = parseSSEEvents(res.body);
+    const contentStart = events.find((e) => e.event === "content-start");
+    expect(contentStart).toBeDefined();
+    const delta = contentStart!.data.delta as Record<string, unknown>;
+    const msg = delta.message as Record<string, unknown>;
+    const content = msg.content as Record<string, unknown>;
+    expect(content.type).toBe("text");
+    expect(Object.keys(content)).toEqual(["type"]);
+  });
+
   const toolCall = { name: "lookup", arguments: '{"q":"test"}' };
   it.each<{ name: string; response: Fixture["response"]; starts: number }>([
     { name: "text", response: { content: "Hi" }, starts: 1 },
@@ -454,8 +473,10 @@ describe("POST /v2/chat (streaming text)", () => {
       },
       starts: 2,
     },
-  ])("content-start carries an empty text field: $name", async ({ response, starts }) => {
-    instance = await createServer([{ match: { userMessage: "start-shape" }, response }]);
+  ])("native content-start carries an empty text field: $name", async ({ response, starts }) => {
+    instance = await createServer([{ match: { userMessage: "start-shape" }, response }], {
+      policy: { cohereContentStart: "native" },
+    });
     const res = await post(`${instance.url}/v2/chat`, {
       model: "command-r-plus",
       messages: [{ role: "user", content: "start-shape" }],

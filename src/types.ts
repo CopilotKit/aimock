@@ -2070,6 +2070,11 @@ export interface AimockPolicy {
    * assistant tool calls, so they count as a turn and are part of the request hash.
    */
   replayedFunctionCalls?: "off" | "keep";
+  /**
+   * The `content-start` event of a streamed Cohere v2 chat. Default "legacy" sends
+   * `{"type":"text"}`. "native" adds the empty `text` field that Cohere sends.
+   */
+  cohereContentStart?: "legacy" | "native";
 }
 
 export interface MockServerOptions {
