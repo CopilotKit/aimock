@@ -99,7 +99,9 @@ Options:
                             replayedFunctionCalls=off|keep (default: off; keep reads function_call
                             steps sent back to Gemini Interactions as assistant tool calls),
                             cohereContentStart=legacy|native (default: legacy; native adds an empty
-                            text field to Cohere content-start events)
+                            text field to Cohere content-start events),
+                            cohereReasoning=text|thinking (default: text; thinking replays reasoning
+                            as Cohere thinking blocks and records them into the fixture)
       --journal-max <n>     Max request entries retained in memory (default: 1000, 0 = unbounded)
       --journal-body-cap <bytes>  Max size of each request body a journal entry keeps; bigger ones
                             are kept as a truncation marker (default: 65536, 0 = keep whole)

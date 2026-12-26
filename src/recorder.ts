@@ -5,6 +5,7 @@ import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import type {
+  AimockPolicy,
   ChatCompletionRequest,
   Fixture,
   FixtureMatch,
@@ -402,6 +403,7 @@ export interface ProxyOptions {
    * still returns `"relayed"`.
    */
   onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
+  cohereReasoning?: AimockPolicy["cohereReasoning"];
 }
 
 /**
@@ -940,6 +942,7 @@ export async function proxyAndRecord(
     providerKey,
     isBinaryStream ? rawBuffer : upstreamBody,
     defaults.logger,
+    options?.cohereReasoning,
   );
   const collapsed =
     collapsedRaw && defaults.responsesTools !== "extended"
@@ -1235,6 +1238,7 @@ export async function proxyAndRecord(
         request,
         { provider: providerKey, contentType: ctString, operation: request._endpointType },
         defaults.responsesTools,
+        options?.cohereReasoning,
       );
     }
     // A provider's JSON error on an LLM wire is recorded as the provider sent
@@ -1998,6 +2002,7 @@ function buildFixtureResponse(
   request?: ChatCompletionRequest,
   captureContext: { provider?: RecordProviderKey; contentType?: string; operation?: string } = {},
   responsesTools?: ResponsesToolsMode,
+  cohereReasoning?: AimockPolicy["cohereReasoning"],
 ): FixtureResponse {
   if (parsed === null || parsed === undefined) {
     // Raw / unparseable response — save as error
@@ -2714,6 +2719,14 @@ function buildFixtureResponse(
       .map((b) => String(b.text ?? ""))
       .join("");
     const hasContent = joinedText.length > 0;
+    const reasoning =
+      cohereReasoning === "thinking"
+        ? contentBlocks
+            .filter((b) => b.type === "thinking" && typeof b.thinking === "string")
+            .map((b) => String(b.thinking))
+            .join("")
+        : "";
+    const reasoningSpread = reasoning ? { reasoning } : {};
     const toolCallBlocks = contentBlocks.filter((b) => b.type === "tool_call");
 
     // Also check message-level tool_calls (Cohere v2 puts tool calls here, not in content blocks)
@@ -2735,9 +2748,9 @@ function buildFixtureResponse(
         ...(b.id ? { id: String(b.id) } : {}),
       }));
       if (hasContent) {
-        return { ...usageSpread, content: joinedText, toolCalls };
+        return { ...usageSpread, content: joinedText, toolCalls, ...reasoningSpread };
       }
-      return { ...usageSpread, toolCalls };
+      return { ...usageSpread, toolCalls, ...reasoningSpread };
     }
     if (msgToolCalls.length > 0) {
       const toolCalls: ToolCall[] = msgToolCalls.map((tc) => {
@@ -2756,18 +2769,18 @@ function buildFixtureResponse(
         };
       });
       if (hasContent) {
-        return { ...usageSpread, content: joinedText, toolCalls };
+        return { ...usageSpread, content: joinedText, toolCalls, ...reasoningSpread };
       }
-      return { ...usageSpread, toolCalls };
+      return { ...usageSpread, toolCalls, ...reasoningSpread };
     }
     if (hasContent) {
-      return { ...usageSpread, content: joinedText };
+      return { ...usageSpread, content: joinedText, ...reasoningSpread };
     }
     // Recognized Cohere v2 shape (finish_reason + message.content array) with
     // no text and no tool calls. Own the empty turn here and return an
     // empty-content fixture rather than falling through to the Ollama branch
     // below, which would re-handle `message.content` and mis-route it.
-    return { ...usageSpread, content: "" };
+    return { ...usageSpread, content: "", ...reasoningSpread };
   }
 
   // Ollama: { message: { content: "...", tool_calls: [...] } }

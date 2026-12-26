@@ -1033,6 +1033,8 @@ export interface AimockPolicy {
     authErrors?: "legacy" | "native";
     cohereContentStart?: "legacy" | "native";
     cohereOutputDimension?: "off" | "honor";
+    // (undocumented)
+    cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
@@ -1678,7 +1680,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult;
 export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult;
 
 // @public
-export function collapseCohereSSE(rawBody: string): CollapseResult;
+export function collapseCohereSSE(rawBody: string, cohereReasoning?: AimockPolicy["cohereReasoning"]): CollapseResult;
 
 // @public
 export function collapseGeminiInteractionsSSE(rawBody: string): CollapseResult;
@@ -4889,6 +4891,8 @@ interface ProxyCapturedResponse {
 // @public (undocumented)
 interface ProxyOptions {
     beforeWriteResponse?: (response: ProxyCapturedResponse) => boolean | Promise<boolean>;
+    // (undocumented)
+    cohereReasoning?: AimockPolicy["cohereReasoning"];
     onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
 }
 
