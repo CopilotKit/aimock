@@ -30,8 +30,16 @@ import {
   persistFixture,
   proxyAndRecord,
   sanitizeHeaderValue,
+  upstreamNotPermittedMessage,
 } from "./recorder.js";
 import { isAuthenticatedRequest } from "./api-key-auth.js";
+import {
+  egressPermitted,
+  hasNoUpstreamPolicy,
+  noteFixtureMiss,
+  noteUpstreamEgress,
+} from "./upstream-gate.js";
+import { redactUrlCredentials } from "./credential-query.js";
 import { relayFalUpstreamError, walkFalQueue } from "./fal.js";
 import type { Journal } from "./journal.js";
 import { applyChaosAsync } from "./chaos.js";
@@ -586,9 +594,27 @@ async function tryRecordAudioQueueWalk(args: {
     return false;
   }
 
+  // A fixtures-only key (`upstream: false`) has no upstream: the caller answers
+  // its miss as it answers one with no fal upstream, and the gate logs the
+  // miss as an `upstream_disabled` denial.
+  if (hasNoUpstreamPolicy(req)) {
+    noteFixtureMiss(req);
+    return false;
+  }
+
   defaults.logger.warn(
-    `NO FIXTURE MATCH — walking legacy fal audio queue at ${upstreamBase}${pathname}`,
+    `NO FIXTURE MATCH — walking legacy fal audio queue at ${redactUrlCredentials(`${upstreamBase}${pathname}`)}`,
   );
+
+  // The upstream gate's egress backstop (upstream-gate.ts): a permission check
+  // only (no limits, no model allowlist), always true without a security
+  // context. At this point only the provider allowlist can deny: a
+  // fixtures-only key (`upstream: false`) returned above. A denied walk gets no
+  // credential but must have one, so walkFalQueue throws before any fetch; the
+  // client and the log then get the key-policy message, not a missing-credential one.
+  const permitted = egressPermitted(req, "fal");
+  const builtinKey = permitted ? record.providerKeys?.fal : undefined;
+  const requireConfiguredKey = isAuthenticatedRequest(req) || !permitted;
 
   let finalBody: unknown;
   try {
@@ -602,8 +628,8 @@ async function tryRecordAudioQueueWalk(args: {
       headers: buildForwardHeaders(req),
       // aimock's built-in fal key (Authorization: Key), injected by the walk on
       // a no/dummy caller credential; a real caller key overrides.
-      builtinKey: record.providerKeys?.fal,
-      requireConfiguredKey: isAuthenticatedRequest(req),
+      builtinKey,
+      requireConfiguredKey,
       pollIntervalMs: record.fal?.pollIntervalMs,
       timeoutMs: record.fal?.timeoutMs,
       upstreamTimeoutMs: record.upstreamTimeoutMs,
@@ -611,9 +637,15 @@ async function tryRecordAudioQueueWalk(args: {
       fallbackStatusPath: (id) => `/fal/queue/requests/${id}/status`,
       fallbackResultPath: (id) => `/fal/queue/requests/${id}`,
       logger: defaults.logger,
+      // Only a submit actually sent makes the access line say upstream: true.
+      onSubmit: () => noteUpstreamEgress(req, { provider: "fal", model: modelId }),
     }));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown queue-walk error";
+    // A key-policy refusal says so (not "No configured provider credential").
+    // Any other message can carry an upstream URL: never print its credentials.
+    const msg = permitted
+      ? redactUrlCredentials(err instanceof Error ? err.message : "Unknown queue-walk error")
+      : upstreamNotPermittedMessage(req);
     defaults.logger.error(`fal-audio queue-walk proxy failed: ${msg}`);
     // Guard BEFORE journaling (openrouter-video convention): a client that
     // disconnected during the multi-second walk gets neither a write nor a

@@ -48,8 +48,7 @@ export function resolve(
     const completion =
       u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? fallbackCompletion;
     const promptDetails = renderUsageDetails(u.prompt_tokens_details, "cached_tokens") as
-      | PromptTokensDetails
-      | undefined;
+      PromptTokensDetails | undefined;
     const completionDetails = renderUsageDetails(
       u.completion_tokens_details,
       "reasoning_tokens",

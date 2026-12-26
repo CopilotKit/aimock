@@ -323,7 +323,7 @@ export { InvalidNormalizeRuleError } from "./normalize.js";
 export type { NormalizeRule } from "./normalize.js";
 
 // Mountable
-export type { Mountable, ApiKeyAuthConfig } from "./types.js";
+export type { Mountable, ApiKeyAuthConfig, NamedApiKeyConfig } from "./types.js";
 export type { FixtureHold, StreamFilter, StreamInfo, StreamState, StreamSurface } from "./types.js";
 export type { StreamHoldRegistry } from "./response/hold.js";
 

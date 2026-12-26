@@ -24,20 +24,23 @@ export interface AimockHandle {
 // @public (undocumented)
 interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
 }
 
 // @public (undocumented)
 interface ApiKeyAuthConfig {
-    // (undocumented)
     apiKeys: readonly string[];
+    keys?: readonly NamedApiKeyConfig[];
 }
 
 // @internal (undocumented)
 interface ApiKeyPolicy {
     // (undocumented)
     readonly enabled: boolean;
+    readonly entries?: readonly InboundKeyEntry[];
     // (undocumented)
     readonly keys: readonly Buffer[];
 }
@@ -634,6 +637,15 @@ interface ImageResponse {
     images?: ImageItem[];
 }
 
+// @internal
+interface InboundKeyEntry {
+    readonly fingerprint: string;
+    readonly id: string;
+    readonly named: boolean;
+    // (undocumented)
+    readonly policy: KeyPolicy;
+}
+
 // @public
 type InterruptCause = "client" | "fixture" | "server" | "hold";
 
@@ -745,6 +757,19 @@ interface JournalOptions {
     fixtureCountsMaxTestIds?: number;
     maxEntries?: number;
     onAdd?: (entry: JournalEntry) => void;
+}
+
+// @internal
+interface KeyPolicy {
+    // (undocumented)
+    readonly concurrency?: number;
+    // (undocumented)
+    readonly models?: readonly string[];
+    // (undocumented)
+    readonly providers?: readonly string[];
+    // (undocumented)
+    readonly rpm?: number;
+    readonly upstream: boolean;
 }
 
 // @public (undocumented)
@@ -1226,6 +1251,7 @@ interface MisbehaviorSummary {
 
 // @public (undocumented)
 export interface MockServerOptions {
+    accessLog?: boolean;
     allowCrossOrigin?: boolean;
     allowedHosts?: string[];
     auth?: ApiKeyAuthConfig;
@@ -1263,6 +1289,7 @@ export interface MockServerOptions {
     responsesTools?: ResponsesToolsMode;
     strict?: boolean;
     strictToolArguments?: boolean;
+    trustProxy?: number;
     veoVideo?: FalQueueConfig;
 }
 
@@ -1298,6 +1325,18 @@ interface Mountable {
     // (undocumented)
     setRegistry?(registry: MetricsRegistry): void;
     setStreamHoldRegistry?(registry: StreamHoldRegistry): void;
+}
+
+// @public
+interface NamedApiKeyConfig {
+    concurrency?: number;
+    id: string;
+    models?: readonly string[];
+    providers?: readonly RecordProviderKey[];
+    rpm?: number;
+    secret?: string;
+    secretEnv?: string;
+    upstream?: boolean;
 }
 
 // @public

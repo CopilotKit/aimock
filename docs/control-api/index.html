@@ -492,10 +492,9 @@ $ AIMOCK_ALLOWED_HOSTS=mock.example.com,aimock.testing npx @copilotkit/aimock --
           Journal entries never hold credentials. API-key headers, <code>Cookie</code>,
           <code>Set-Cookie</code> and <code>Proxy-Authorization</code> are stored as
           <code>[REDACTED]</code>. In the journaled <code>path</code>, the values of the
-          <code>key</code>, <code>api_key</code>, <code>apikey</code>, <code>token</code>,
-          <code>access_token</code>, <code>auth</code> and <code>signature</code> query parameters
-          (any case) are <code>[REDACTED]</code>; other parameters are kept. Fixture matching still
-          sees the real request.
+          <a href="/record-replay#credential-query">credential query parameters</a> (any case) and
+          every matched inbound secret are <code>[REDACTED]</code>; other parameters are kept.
+          Fixture matching still sees the real request.
         </p>
 
         <h3>Legacy GET /v1/_requests</h3>

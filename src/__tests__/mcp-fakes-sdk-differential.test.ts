@@ -418,8 +418,7 @@ function toolBlock(tool: unknown): unknown {
 }
 
 type ToolVerdict =
-  | { accepted: false; messages: string[] }
-  | { accepted: true; messages: []; served: unknown };
+  { accepted: false; messages: string[] } | { accepted: true; messages: []; served: unknown };
 
 /**
  * aimock's verdict on a tool definition, and on acceptance the one listing

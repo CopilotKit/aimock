@@ -1,5 +1,6 @@
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { AimockPolicy, HandlerDefaults } from "../types.js";
+import { hasNoUpstreamPolicy, noteFixtureMiss } from "../upstream-gate.js";
 
 /** Entry points choose whether a failed parse warns or becomes a CLI usage error. */
 export function parsePolicyEntry(
@@ -8,6 +9,8 @@ export function parsePolicyEntry(
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
   | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
+  | { ok: true; key: "developerMessages"; value: "off" | "match" }
+  | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
   if (key === "requiredHeaders") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -23,6 +26,20 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "legacy" or "native".' };
   }
+  if (key === "developerMessages") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "match") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "match".' };
+  }
+  if (key === "replayedFunctionCalls") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
+  }
   return { ok: false, reason: "unknown policy key." };
 }
 
@@ -32,6 +49,8 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "developerMessages") target.developerMessages = entry.value;
+  else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
 }
 
@@ -89,6 +108,8 @@ export function resolvePolicy(
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
+    developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
+    replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
   });
 }
 
@@ -128,10 +149,17 @@ export function resolveRequestDecisions(
   rawHeaders?: IncomingHttpHeaders,
 ) {
   const strict = resolveStrictMode(serverDefault, rawHeaders);
+  // A fixtures-only inbound key (`upstream: false`) is not strict: its miss
+  // takes the "no upstream" path, the answer a server with no upstream
+  // configured gives any key. Sites that read `upstream` skip the proxy
+  // through upstreamForMiss, which logs the miss; proxyAndRecord and the fal walks refuse it there as not configured, and
+  // every other egress is refused by the backstop. The key comes from the
+  // server's own auth, never from a caller header.
+  const noUpstream = hasNoUpstreamPolicy(rawHeaders);
   return Object.freeze({
     strict,
     fixtureMiss: strict,
-    upstream: !strict,
+    upstream: !strict && !noUpstream,
     reasoningSuppression: strict,
     thinkingRejection: strict,
     // Sampling parameters a model refuses together (sampling-params.ts).
@@ -139,4 +167,22 @@ export function resolveRequestDecisions(
     mcpRecordingStrict: strict,
     strictOverride: strict !== (serverDefault ?? false) ? strict : undefined,
   });
+}
+
+/**
+ * The proxy decision at a site that reads `upstream` (a fixture miss, a
+ * catalog list, a record job's poll): true when the request may go upstream.
+ * When a fixtures-only key is all that keeps it from an upstream this site has
+ * (`upstreamConfigured`), the refusal is logged here as an `upstream_disabled`
+ * denial, as proxyAndRecord logs it on the routes that reach it. Strict mode
+ * refuses on its own, so a strict refusal is not a denial.
+ */
+export function upstreamForMiss(
+  req: IncomingMessage,
+  decisions: { readonly strict: boolean; readonly upstream: boolean },
+  upstreamConfigured: unknown,
+): boolean {
+  if (decisions.upstream) return true;
+  if (!decisions.strict && upstreamConfigured) noteFixtureMiss(req);
+  return false;
 }

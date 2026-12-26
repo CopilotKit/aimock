@@ -1075,6 +1075,48 @@ const COMPONENTS: Record<string, unknown> = {
       },
     },
   },
+  GeminiBatchEmbedRequest: {
+    type: "object",
+    required: ["requests"],
+    properties: {
+      requests: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["content"],
+          properties: {
+            model: { type: "string" },
+            content: {
+              type: "object",
+              properties: {
+                parts: {
+                  type: "array",
+                  items: { type: "object", properties: { text: { type: "string" } } },
+                },
+              },
+            },
+            taskType: { type: "string" },
+            title: { type: "string" },
+            outputDimensionality: { type: "integer" },
+          },
+        },
+      },
+    },
+  },
+  GeminiBatchEmbedResponse: {
+    type: "object",
+    properties: {
+      embeddings: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            values: { type: "array", items: { type: "number" } },
+          },
+        },
+      },
+    },
+  },
   GeminiPredictRequest: {
     type: "object",
     required: ["instances"],
@@ -2882,6 +2924,32 @@ const SCHEMA_REFS: Record<string, OperationSchemas> = {
     request: "GeminiGenerateRequest",
     response: "GeminiGenerateEventStream",
     respContent: "text/event-stream",
+  },
+  "POST /v1beta/models/{model}:batchEmbedContents": {
+    request: "GeminiBatchEmbedRequest",
+    response: "GeminiBatchEmbedResponse",
+  },
+  // Gemini Developer API under /v1/ (same shapes as /v1beta/)
+  "POST /v1/models/{model}:generateContent": {
+    request: "GeminiGenerateRequest",
+    response: "GeminiGenerateResponse",
+  },
+  "POST /v1/models/{model}:streamGenerateContent": {
+    request: "GeminiGenerateRequest",
+    response: "GeminiGenerateEventStream",
+    respContent: "text/event-stream",
+  },
+  "POST /v1/models/{model}:countTokens": {
+    request: "GeminiCountRequest",
+    response: "GeminiCountResponse",
+  },
+  "POST /v1/models/{model}:embedContent": {
+    request: "GeminiEmbedRequest",
+    response: "GeminiEmbedResponse",
+  },
+  "POST /v1/models/{model}:batchEmbedContents": {
+    request: "GeminiBatchEmbedRequest",
+    response: "GeminiBatchEmbedResponse",
   },
   // Vertex AI (same shapes over the full resource path)
   "POST /v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent":

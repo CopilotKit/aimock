@@ -40,6 +40,21 @@ describe("WebSocket /v1/responses request validation", () => {
       "input[0].content must be a string or an array",
     ],
     [
+      "message content holds only a null part",
+      { input: [{ role: "user", content: [null] }] },
+      "input[0].content[0] must not be null",
+    ],
+    [
+      "message content has a null part after a text part",
+      {
+        input: [
+          { role: "user", content: "hello" },
+          { role: "assistant", content: [{ type: "output_text", text: "Hi!" }, null] },
+        ],
+      },
+      "input[1].content[1] must not be null",
+    ],
+    [
       "tools is not an array",
       { input: [{ role: "user", content: "hello" }], tools: "nope" },
       "tools must be an array",
@@ -57,6 +72,22 @@ describe("WebSocket /v1/responses request validation", () => {
       error: { type: "invalid_request_error", message },
     });
   });
+
+  // A compaction request is answered without converting its input.
+  it.each(["system", "developer", "user", "assistant"])(
+    "still compacts a history whose %s message has a null part, over HTTP and WebSocket",
+    async (role) => {
+      const input = [{ role, content: [null] }, { type: "compaction_trigger" }];
+      expect(await sendCreate({ input })).toMatchObject({ type: "response.created" });
+      const res = await fetch(instance!.url + "/v1/responses", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-4", input }),
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).output).toMatchObject([{ type: "compaction" }]);
+    },
+  );
 
   it("journals the rejected request with status 400", async () => {
     await sendCreate({ input: 5 });

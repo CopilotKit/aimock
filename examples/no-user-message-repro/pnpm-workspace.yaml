@@ -1,2 +1,13 @@
 packages:
   - "."
+
+# Overrides live here, not in package.json, so every pnpm version
+# (including tools like Renovate) applies them when it rebuilds the lockfile.
+overrides:
+  "@copilotkit/core": "1.57.2"
+  "proxy-addr": "^2.0.8"
+  "cross-spawn": "^7.1.0"
+  "@a2ui/web_core": "^0.10.2"
+  "postcss@8": "^8.5.23"
+  "prismjs@1": "^1.30.0"
+  "undici@5": "^6.29.2"

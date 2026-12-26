@@ -36,6 +36,8 @@ import { wireMcpRecording } from "./mcp-recorder.js";
 import { assignPolicyEntry, parsePolicy, parsePolicyEntry } from "./response/policy.js";
 import { validateHold } from "./response/hold.js";
 import type { NormalizeRule } from "./normalize.js";
+import { parseStrictIntegerText } from "./helpers.js";
+import { validateAccessLogOption } from "./access-log.js";
 
 export interface MCPConfigTool extends MCPToolDefinition {
   result?: string;
@@ -135,7 +137,31 @@ export interface AimockRecordConfig extends RecordConfig {
 }
 
 export interface AimockConfig {
+  /**
+   * Inbound keys: `apiKeys`, named `keys`, or both. A config file may omit
+   * `apiKeys` next to `keys` (it reads as `[]`). Env AIMOCK_API_KEYS replaces
+   * `apiKeys`; env AIMOCK_KEYS_JSON replaces `keys`.
+   */
   auth?: ApiKeyAuthConfig;
+  /**
+   * Trusted reverse-proxy hops for the access-log client IP (default 0). A
+   * non-negative safe integer (at most Number.MAX_SAFE_INTEGER); anything
+   * else, including `null`, fails startup. When this key is
+   * omitted, env AIMOCK_TRUST_PROXY sets it (decimal digits only; `0x2`,
+   * `1e1`, `-1` and an empty value fail startup), as AIMOCK_ALLOW_CROSS_ORIGIN
+   * is read only when the config omits `allowCrossOrigin`.
+   */
+  trustProxy?: number;
+  /**
+   * Access log for upstream and denied requests, plus sampled `auth_failure`
+   * lines for rejected inbound credentials (default: on when named keys are
+   * set, else off). An explicit `false` turns it off even with named keys.
+   * Must be a boolean: any other value fails startup. When this key is
+   * omitted, env AIMOCK_ACCESS_LOG sets it (surrounding whitespace trimmed):
+   * `1` or `true` turns it on, `0` or `false` turns it off, empty is the same
+   * as unset, and any other value fails startup.
+   */
+  accessLog?: boolean;
   llm?: {
     fixtures?: string;
     latency?: number;
@@ -245,6 +271,64 @@ export function parsePolicyFlags(entries: string[]) {
     assignPolicyEntry(policy, parsed);
   }
   return { ok: true, policy } as const;
+}
+
+/**
+ * `trustProxy` from a config value, else from env AIMOCK_TRUST_PROXY (read
+ * only when the config omits the key, as AIMOCK_ALLOW_CROSS_ORIGIN is). Both
+ * must be a non-negative safe integer (at most Number.MAX_SAFE_INTEGER, so
+ * `1e21` in the config and `99999999999999999999` in the env both fail); the
+ * env value must be decimal digits
+ * (after trimming), so `0x2`, `1e1` and an empty value fail. Throws a
+ * TypeError that names the source.
+ */
+export function trustProxyOption(
+  configValue: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): number | undefined {
+  if (configValue !== undefined) {
+    if (typeof configValue !== "number" || !Number.isSafeInteger(configValue) || configValue < 0) {
+      throw new TypeError(
+        `trustProxy must be a non-negative integer, got ${JSON.stringify(configValue)}.`,
+      );
+    }
+    return configValue;
+  }
+  const text = env.AIMOCK_TRUST_PROXY;
+  if (text === undefined) return undefined;
+  const hops = parseStrictIntegerText(text.trim());
+  if (hops === null) {
+    throw new TypeError(
+      `AIMOCK_TRUST_PROXY must be a non-negative integer, got ${JSON.stringify(text)}.`,
+    );
+  }
+  return hops;
+}
+
+/**
+ * `accessLog` from a config value, else from env AIMOCK_ACCESS_LOG (read only
+ * when the config omits the key, as AIMOCK_ALLOW_CROSS_ORIGIN is). The config
+ * value must be a boolean. The env value turns the log on with `1` or `true`
+ * (the AIMOCK_ALLOW_CROSS_ORIGIN spellings) and off with `0` or `false`, after
+ * leading and trailing whitespace is trimmed; an empty or whitespace-only
+ * value is the same as unset. Any other value is a TypeError naming the
+ * variable. `undefined` means neither source set it: the server then turns
+ * the log on only for named keys. An explicit `false` is kept, so it turns
+ * the log off even with named keys.
+ */
+export function accessLogOption(
+  configValue: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean | undefined {
+  if (configValue !== undefined) return validateAccessLogOption(configValue);
+  const raw = env.AIMOCK_ACCESS_LOG;
+  if (raw === undefined) return undefined;
+  // Trimmed, as AIMOCK_TRUST_PROXY is, so a stray space or newline is no error.
+  const text = raw.trim();
+  if (text === "") return undefined;
+  if (text === "0" || text === "false") return false;
+  if (text === "1" || text === "true") return true;
+  throw new TypeError(`AIMOCK_ACCESS_LOG must be 1, true, 0 or false, got ${JSON.stringify(raw)}.`);
 }
 
 export async function startFromConfig(
@@ -375,6 +459,10 @@ export async function startFromConfig(
 
   // Load fixtures if specified
   const resolvedAuth = resolveInboundAuth(selectInboundAuthSource(config.auth));
+  // A config value wins; the env var is read only when the key is omitted.
+  // Both parsers throw on a malformed value, so startup fails here.
+  const trustProxy = trustProxyOption(config.trustProxy);
+  const accessLog = accessLogOption(config.accessLog);
   const llmock = createLLMockWithResolvedAuth(
     {
       port: overrides?.port ?? config.port ?? 0,
@@ -396,6 +484,8 @@ export async function startFromConfig(
         ? { allowedHosts: [...(allowedHosts ?? []), ...(overrides?.allowedHosts ?? [])] }
         : {}),
       strict: config.strict,
+      ...(trustProxy !== undefined ? { trustProxy } : {}),
+      ...(accessLog !== undefined ? { accessLog } : {}),
       strictToolArguments: overrides?.strictToolArguments ?? configStrictToolArguments,
       responsesTools: overrides?.responsesTools ?? responsesTools,
       policy,

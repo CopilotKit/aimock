@@ -146,12 +146,10 @@ describe("runPinCheck", () => {
   });
 
   it("reports NOT ok when the injected runner exits non-zero (a pinned rule moved)", () => {
-    const runner = vi.fn(
-      (): CommandResult => ({
-        status: 1,
-        output: "FAIL logic-pin.test.ts > freezes NON_MODEL_TOKENS",
-      }),
-    );
+    const runner = vi.fn((): CommandResult => ({
+      status: 1,
+      output: "FAIL logic-pin.test.ts > freezes NON_MODEL_TOKENS",
+    }));
     const result = runPinCheck(runner);
     expect(result.ok).toBe(false);
     expect(result.output).toContain("NON_MODEL_TOKENS");

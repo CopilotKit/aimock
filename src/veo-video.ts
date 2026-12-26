@@ -18,7 +18,11 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
 } from "./helpers.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
@@ -27,6 +31,7 @@ import { applyChaosAsync, responseGone } from "./chaos.js";
 import { resolveProgression } from "./fal.js";
 import {
   buildFixtureMatch,
+  egressRefusedMessage,
   prepareEgressHeaders,
   persistFixture,
   sanitizeHeaderValue,
@@ -528,7 +533,7 @@ export async function handleVeoVideoStatus(
   if (job.kind === "record") {
     // Strict means nothing reaches an upstream — a record job's polls are pure
     // upstream proxies, so an effective-strict request is refused with 503.
-    if (!resolveRequestDecisions(defaults.strict, req.headers).upstream) {
+    if (!upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), true)) {
       defaults.logger.error(
         `STRICT: Veo operation ${operationName} is proxied live upstream (record mode) — refusing the upstream poll`,
       );
@@ -698,7 +703,7 @@ async function proxyVeoVideoSubmit(args: {
       record.providerKeys?.veo,
       record.providers.veo,
     );
-    if (!headers) return proxyError("No configured provider credential");
+    if (!headers) return proxyError(egressRefusedMessage(req, "veo"));
     const upstreamRes = await fetch(submitUrl, {
       // A redirect could name another origin; never follow it with credentials.
       redirect: "manual",
@@ -904,7 +909,7 @@ async function proxyVeoVideoRecordPoll(args: {
       record.providers.veo,
     );
     if (!headers) {
-      proxyError("No configured provider credential");
+      proxyError(egressRefusedMessage(req, "veo"));
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {

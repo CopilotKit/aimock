@@ -482,8 +482,7 @@ describe("M9: method routing, mounted and standalone (B1)", () => {
     const llm = await mountedLLM([["/mcp", mcp]]);
     await raw(`${llm.url}/mcp`, "GET");
     const entry = mcp.getRequests().at(-1) as
-      | { method: string; response: { status: number } }
-      | undefined;
+      { method: string; response: { status: number } } | undefined;
     expect(entry?.method).toBe("GET");
     expect(entry?.response.status).toBe(405);
   });
@@ -540,8 +539,7 @@ describe("M6/M10: a request that throws inside the mount", () => {
     expect(errors[0]).toContain('testId "90% broken"');
     expect(errors[0]).toContain("logger warn exploded");
     const entry = mcp.getRequests().at(-1) as
-      | { testId?: string; response: { status: number; error?: string } }
-      | undefined;
+      { testId?: string; response: { status: number; error?: string } } | undefined;
     expect(entry?.response.status).toBe(500);
     expect(entry?.testId).toBe("90% broken");
     expect(entry?.response.error).toContain("logger warn exploded");

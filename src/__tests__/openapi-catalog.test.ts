@@ -1956,6 +1956,7 @@ describe("OpenAPI route catalog", () => {
       FINE_TUNING_EVENTS_RE: ["GET /v1/fine_tuning/jobs/{job_id}/events"],
       FINE_TUNING_ID_RE: ["GET /v1/fine_tuning/jobs/{job_id}"],
       FINE_TUNING_JOBS_PATH: ["GET /v1/fine_tuning/jobs", "POST /v1/fine_tuning/jobs"],
+      GEMINI_BATCH_EMBED_RE: ["POST /v1beta/models/{model}:batchEmbedContents"],
       GEMINI_COUNT_RE: ["POST /v1beta/models/{model}:countTokens"],
       GEMINI_EMBED_RE: ["POST /v1beta/models/{model}:embedContent"],
       GEMINI_INTERACTIONS_PATH: ["POST /v1beta/interactions"],
@@ -1966,6 +1967,13 @@ describe("OpenAPI route catalog", () => {
         "POST /v1beta/models/{model}:streamGenerateContent",
       ],
       GEMINI_PREDICT_RE: ["POST /v1beta/models/{model}:predict"],
+      GEMINI_V1_ACTION_RE: [
+        "POST /v1/models/{model}:generateContent",
+        "POST /v1/models/{model}:streamGenerateContent",
+        "POST /v1/models/{model}:countTokens",
+        "POST /v1/models/{model}:embedContent",
+        "POST /v1/models/{model}:batchEmbedContents",
+      ],
       GROK_VIDEO_STATUS_RE: ["GET /v1/videos/{id}"],
       GROK_VIDEO_SUBMIT_PATH: ["POST /v1/videos/generations"],
       HEALTH_PATH: ["GET /health"],
@@ -2106,8 +2114,7 @@ describe("OpenAPI route catalog", () => {
     ];
     for (const r of ROUTE_DEFINITIONS) {
       const operation = doc.paths[r.path]?.[r.method.toLowerCase()] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       if (operation === undefined) throw new Error(`missing operation ${r.method} ${r.path}`);
       const responses = operation.responses as Record<string, unknown>;
       // 400 is always the validation error; anything else (200, 204, or the

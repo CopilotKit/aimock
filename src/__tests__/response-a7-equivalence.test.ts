@@ -31,7 +31,8 @@ const consumers = [
   // 1.53.0: + Chat Completions' Gemini thought-signature check and its journalled refusal.
   ["server.ts", 6, 3],
   ["embeddings.ts", 1, 1],
-  ["gemini-embeddings.ts", 1, 1],
+  // + :batchEmbedContents' fixture-miss gate and its journalled strict refusal (#795).
+  ["gemini-embeddings.ts", 2, 2],
   ["moderation.ts", 1, 2],
   ["rerank.ts", 1, 2],
   ["search.ts", 1, 2],

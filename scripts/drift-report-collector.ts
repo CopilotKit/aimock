@@ -95,12 +95,7 @@ interface AssertionEvidence {
   failureCount: number;
   source: "native" | "local" | "captured" | "unknown";
   disposition:
-    | "TARGET_COMPARED"
-    | "NOT_TRIGGERED"
-    | "FAILED"
-    | "UNATTEMPTED"
-    | "SKIPPED"
-    | "UNAVAILABLE";
+    "TARGET_COMPARED" | "NOT_TRIGGERED" | "FAILED" | "UNATTEMPTED" | "SKIPPED" | "UNAVAILABLE";
   consoleContext: { availability: "available" | "unavailable"; recordCount: number };
   observations?: (
     | BedrockObservation
@@ -2978,9 +2973,7 @@ export const AGUI_CANONICAL_TYPES_RELPATH = "sdks/typescript/packages/core/src/t
  *                    that isn't there while the drift leg grades nothing.
  */
 export type AgUiCheckoutStatus =
-  | { kind: "ok" }
-  | { kind: "absent" }
-  | { kind: "incomplete"; reason: string };
+  { kind: "ok" } | { kind: "absent" } | { kind: "incomplete"; reason: string };
 
 /**
  * Classify a candidate canonical AG-UI checkout. Pure w.r.t. the filesystem it

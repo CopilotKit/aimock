@@ -91,6 +91,14 @@ export const GEMINI_INTERACTIONS_PATH = "/v1beta/interactions";
 export const GEMINI_PATH_RE = /^\/v1beta\/models\/([^:]+):(generateContent|streamGenerateContent)$/;
 export const GEMINI_COUNT_RE = /^\/v1beta\/models\/([^:]+):countTokens$/;
 export const GEMINI_EMBED_RE = /^\/v1beta\/models\/([^:]+):embedContent$/;
+export const GEMINI_BATCH_EMBED_RE = /^\/v1beta\/models\/([^:]+):batchEmbedContents$/;
+/**
+ * The Gemini Developer API actions Google also serves under `/v1/` (the
+ * @google/genai `apiVersion: "v1"` base). normalizeCompatPath rewrites these
+ * to their `/v1beta/` spelling so the same handlers serve both.
+ */
+export const GEMINI_V1_ACTION_RE =
+  /^\/v1\/models\/([^:/]+):(generateContent|streamGenerateContent|countTokens|embedContent|batchEmbedContents)$/;
 export const AZURE_DEPLOYMENT_RE =
   /^\/openai\/deployments\/([^/]+)\/(chat\/completions|embeddings)$/;
 export const BEDROCK_INVOKE_RE = /^\/model\/([^/]+)\/invoke$/;
@@ -428,6 +436,13 @@ export const ROUTE_DEFINITIONS: RouteDefinition[] = [
   },
   {
     method: "POST",
+    path: "/v1beta/models/{model}:batchEmbedContents",
+    examplePath: "/v1beta/models/text-embedding-004:batchEmbedContents",
+    service: "gemini",
+    description: "Gemini batchEmbedContents",
+  },
+  {
+    method: "POST",
     path: "/v1beta/models/{model}:generateContent",
     examplePath: "/v1beta/models/gemini-2.0-flash:generateContent",
     service: "gemini",
@@ -439,6 +454,42 @@ export const ROUTE_DEFINITIONS: RouteDefinition[] = [
     examplePath: "/v1beta/models/gemini-2.0-flash:streamGenerateContent",
     service: "gemini",
     description: "Gemini streaming",
+  },
+  // Gemini Developer API under /v1/ (rewritten to /v1beta/ by normalizeCompatPath)
+  {
+    method: "POST",
+    path: "/v1/models/{model}:generateContent",
+    examplePath: "/v1/models/gemini-2.0-flash:generateContent",
+    service: "gemini",
+    description: "Gemini generateContent (v1)",
+  },
+  {
+    method: "POST",
+    path: "/v1/models/{model}:streamGenerateContent",
+    examplePath: "/v1/models/gemini-2.0-flash:streamGenerateContent",
+    service: "gemini",
+    description: "Gemini streaming (v1)",
+  },
+  {
+    method: "POST",
+    path: "/v1/models/{model}:countTokens",
+    examplePath: "/v1/models/gemini-2.0-flash:countTokens",
+    service: "gemini",
+    description: "Estimated Gemini input token count (v1)",
+  },
+  {
+    method: "POST",
+    path: "/v1/models/{model}:embedContent",
+    examplePath: "/v1/models/text-embedding-004:embedContent",
+    service: "gemini",
+    description: "Gemini embedContent (v1)",
+  },
+  {
+    method: "POST",
+    path: "/v1/models/{model}:batchEmbedContents",
+    examplePath: "/v1/models/text-embedding-004:batchEmbedContents",
+    service: "gemini",
+    description: "Gemini batchEmbedContents (v1)",
   },
   // Vertex AI (same shapes, full resource path)
   {

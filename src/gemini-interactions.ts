@@ -6,7 +6,12 @@
  * into the Gemini Interactions format — either a single JSON response or
  * an SSE stream with event_type-based framing.
  */
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolvePolicy,
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 
@@ -21,6 +26,7 @@ import type {
   ResponseOverrides,
   StreamingProfile,
   ToolCall,
+  ToolCallMessage,
   ToolDefinition,
 } from "./types.js";
 import {
@@ -45,6 +51,7 @@ import {
   resolveOpenAIChatMisbehaviorUsage,
   surrogateSafeChunks,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import { interactionsResponseFormat, responseFormatField } from "./response-format.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse, sseCodec } from "./sse-writer.js";
@@ -174,6 +181,7 @@ function validateInteractionsInput(input: unknown): string | null {
       if (error) return error;
     }
   } else {
+    if (first && typeof first !== "object") return "input[0] must be an object";
     const nullIndex = input.findIndex((part) => part === null);
     if (nullIndex !== -1) return `input[${nullIndex}] must be an object`;
   }
@@ -191,6 +199,17 @@ function validateInteractionsTools(tools: unknown): string | null {
 }
 
 // ─── Input conversion: Interactions → ChatCompletionRequest ───────────────
+
+function interactionToolCall(part: InteractionsContentBlock): ToolCallMessage {
+  return {
+    id: part.id ?? part.call_id ?? generateToolCallId(),
+    type: "function",
+    function: {
+      name: part.name ?? "",
+      arguments: JSON.stringify(part.arguments ?? {}),
+    },
+  };
+}
 
 // A Step result (function_result, code_execution_result, ...) as a tool message.
 function toolMessageFromResult(part: InteractionsContentBlock | InteractionsStep): ChatMessage {
@@ -266,14 +285,7 @@ function pushTurnMessages(messages: ChatMessage[], turn: InteractionsTurn): void
     messages.push({
       role: "assistant",
       content: textContent || null,
-      tool_calls: funcCallParts.map((p) => ({
-        id: p.id ?? p.call_id ?? generateToolCallId(),
-        type: "function" as const,
-        function: {
-          name: p.name ?? "",
-          arguments: JSON.stringify(p.arguments ?? {}),
-        },
-      })),
+      tool_calls: funcCallParts.map(interactionToolCall),
     });
   } else if (resultParts.length > 0) {
     pushTextThenToolResults(messages, textParts, resultParts);
@@ -294,6 +306,14 @@ function pushTurnMessages(messages: ChatMessage[], turn: InteractionsTurn): void
 export function geminiInteractionsToCompletionRequest(
   req: InteractionsRequest,
 ): ChatCompletionRequest {
+  return interactionsToCompletionRequest(req, "off");
+}
+
+// The same conversion with policy.replayedFunctionCalls applied.
+export function interactionsToCompletionRequest(
+  req: InteractionsRequest,
+  replayedFunctionCalls: "off" | "keep",
+): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
   const model = req.model ?? "gemini-2.5-flash";
 
@@ -310,10 +330,7 @@ export function geminiInteractionsToCompletionRequest(
     } else if (Array.isArray(req.input)) {
       // Could be Turn[], a role-less result list (a user turn), Step[], or Content[]
       const firstItem = req.input[0] as
-        | InteractionsTurn
-        | InteractionsStep
-        | InteractionsContentBlock
-        | undefined;
+        InteractionsTurn | InteractionsStep | InteractionsContentBlock | undefined;
       const isStepArray =
         !!firstItem &&
         !("role" in firstItem) &&
@@ -340,6 +357,17 @@ export function geminiInteractionsToCompletionRequest(
             const text = textParts.map((p) => p.text ?? "").join("");
             const hasText = textParts.length > 0 || parts.length === 0;
             messages.push({ role: "user", content: hasText ? text : null });
+          } else if (step.type === "function_call") {
+            if (replayedFunctionCalls === "off") continue;
+            // Stateless clients replay interaction.steps verbatim. Parallel calls
+            // and any preceding model text belong to one assistant turn.
+            const last = messages.at(-1);
+            const call = interactionToolCall(step);
+            if (last?.role === "assistant") {
+              (last.tool_calls ??= []).push(call);
+            } else {
+              messages.push({ role: "assistant", content: null, tool_calls: [call] });
+            }
           } else if (step.type === "model_output") {
             const blocks = step.content ?? [];
             const funcCallParts = blocks.filter((p) => p.type === "function_call");
@@ -350,14 +378,7 @@ export function geminiInteractionsToCompletionRequest(
               messages.push({
                 role: "assistant",
                 content: textContent || null,
-                tool_calls: funcCallParts.map((p) => ({
-                  id: p.id ?? p.call_id ?? generateToolCallId(),
-                  type: "function" as const,
-                  function: {
-                    name: p.name ?? "",
-                    arguments: JSON.stringify(p.arguments ?? {}),
-                  },
-                })),
+                tool_calls: funcCallParts.map(interactionToolCall),
               });
             } else {
               messages.push({ role: "assistant", content: textContent });
@@ -1003,7 +1024,10 @@ export async function handleGeminiInteractions(
   }
 
   // Convert to ChatCompletionRequest for fixture matching
-  const completionReq = geminiInteractionsToCompletionRequest(interactionsReq);
+  const completionReq = interactionsToCompletionRequest(
+    interactionsReq,
+    resolvePolicy(defaults, req.headers).replayedFunctionCalls,
+  );
   // Keep "chat" rather than "gemini-interactions" — the router's endpoint
   // compatibility filter (router.ts) treats "chat" as a pass-through that
   // matches any unendpointed fixture.  Switching to "gemini-interactions"
@@ -1078,7 +1102,8 @@ export async function handleGeminiInteractions(
       );
       return;
     }
-    if (decisions.upstream && defaults.record) {
+    // Interactions proxies to the Gemini upstream (proxyAndRecord's lookup).
+    if (upstreamForMiss(req, decisions, defaults.record?.providers?.gemini) && defaults.record) {
       const { outcome, clientHungUp } = await withHangUpDetection(req, res, () =>
         proxyAndRecord(
           req,
@@ -1152,7 +1177,9 @@ export async function handleGeminiInteractions(
     });
     recordMisbehaviorOutcome({ entry, summary: misbehavior.summary, defaults, testId });
     if (!misbehavior.summary?.evaluations.some((evaluation) => evaluation.outcome === "error")) {
-      logger.error(`${req.method ?? "POST"} ${urlPath}: ${misbehavior.message}`);
+      logger.error(
+        `${req.method ?? "POST"} ${redactCredentialQuery(urlPath)}: ${misbehavior.message}`,
+      );
     }
     writeErrorResponse(
       res,

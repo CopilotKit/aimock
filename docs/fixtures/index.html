@@ -120,7 +120,10 @@
                 Match on the joined text of the request&rsquo;s system messages &mdash; string
                 (case-sensitive substring, or exact when <code>requestTransform</code> is set),
                 regex (pattern match), or an array of strings (all substrings must be present). Gate
-                a fixture on host-supplied context
+                a fixture on host-supplied context. Chat Completions <code>developer</code> messages
+                count only with <code>policy.developerMessages: "match"</code> (CLI
+                <code>--policy developerMessages=match</code>, or request header
+                <code>X-AIMock-Policy</code>)
               </td>
             </tr>
             <tr>

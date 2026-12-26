@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Securing aimock — aimock</title>
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../style.css" />
+    <script src="/pixels.js" defer></script>
+  </head>
+  <body>
+    <nav class="top-nav">
+      <div class="nav-inner">
+        <div style="display: flex; align-items: center; gap: 1rem">
+          <button
+            class="sidebar-toggle"
+            onclick="document.querySelector('.sidebar').classList.toggle('open')"
+            aria-label="Toggle sidebar"
+          >
+            &#9776;
+          </button>
+          <a href="/" class="nav-brand"> <span class="prompt">$</span> aimock </a>
+        </div>
+        <ul class="nav-links">
+          <li><a href="/">Home</a></li>
+          <li><a href="/docs" style="color: var(--accent)">Docs</a></li>
+          <li>
+            <a href="https://github.com/CopilotKit/aimock" class="gh-link" target="_blank"
+              ><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path
+                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+                />
+              </svg>
+              GitHub</a
+            >
+          </li>
+        </ul>
+      </div>
+    </nav>
+
+    <div class="docs-layout">
+      <aside class="sidebar" id="sidebar"></aside>
+
+      <main class="docs-content">
+        <h1>Securing aimock</h1>
+        <p class="lead">
+          How to run aimock safely when it holds real provider keys: in record mode, with
+          <code>--proxy-only</code>, or as a shared or deployed instance. This page uses two terms.
+          An <strong>aimock key</strong> is the key a caller sends to aimock. A
+          <strong>provider key</strong> is the key aimock sends to OpenAI, Anthropic, Gemini or
+          another upstream provider.
+        </p>
+
+        <h2 id="when-this-matters">When This Matters</h2>
+        <p>
+          Local use with fixtures only needs none of this. aimock answers from fixtures, nothing
+          leaves the machine, and no provider key is involved.
+        </p>
+        <p>
+          Record mode and <code>--proxy-only</code> are different. On a fixture miss, aimock sends
+          the request to the real provider with a provider key that you configured. Anyone who can
+          reach the server with a valid aimock key can then spend that provider key. With no inbound
+          auth at all, anyone who can reach the port can spend it. The steps on this page limit who
+          can spend it, how much, and on what, and they record who did.
+        </p>
+
+        <h2 id="checklist">Checklist</h2>
+        <p>The short version. Each item links to its section.</p>
+        <ol>
+          <li>
+            <strong>Give every caller its own <a href="#named-keys">named key</a></strong> with a
+            high-entropy secret, for example 32 random bytes as hex. The access log prints an
+            unsalted fingerprint of the secret, so a weak secret can be guessed from it offline. Log
+            masking finds the secret by substring, so a short secret also masks ordinary text.
+          </li>
+          <li>
+            <strong>Restrict each key</strong> with <code>providers</code> and
+            <code>models</code> allowlists, and with <code>rpm</code> and
+            <code>concurrency</code> limits.
+          </li>
+          <li>
+            <strong>Make partner and demo keys <a href="#fixtures-only">fixtures-only</a></strong>
+            with <code>upstream: false</code>.
+          </li>
+          <li>
+            <strong>Turn on the <a href="#access-log">access log</a>.</strong> It is on by default
+            when named keys are set. Do not turn it off.
+          </li>
+          <li>
+            <strong
+              >Set <a href="#behind-a-proxy"><code>--trust-proxy</code></a></strong
+            >
+            to the number of reverse proxies or load balancers in front of aimock.
+          </li>
+          <li>
+            <strong>Keep provider keys only in the server environment</strong>, in the
+            <code>AIMOCK_PROVIDER_*_KEY</code> variables or <code>record.providerKeys</code>. See
+            <a href="/record-replay#own-provider-keys">aimock-owned upstream keys</a>. Never give a
+            provider key to a caller.
+          </li>
+          <li>
+            <strong><a href="#rotate">Rotate a key</a> by replacing its secret.</strong> Keep the
+            <code>id</code>.
+          </li>
+        </ol>
+
+        <h2 id="named-keys">Named Keys and Per-Key Policy</h2>
+        <p>
+          A named key gives a caller an identity (<code>id</code>) and its own upstream policy. Set
+          named keys in <code>auth.keys</code> in <code>aimock.json</code>, or in the
+          <code>auth</code> server option. With named keys, <code>apiKeys</code> may be
+          <code>[]</code> or omitted.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">aimock.json <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="prop">"auth"</span>: {
+    <span class="prop">"keys"</span>: [
+      {
+        <span class="prop">"id"</span>: <span class="str">"ci"</span>,
+        <span class="prop">"secretEnv"</span>: <span class="str">"AIMOCK_KEY_CI"</span>,
+        <span class="prop">"providers"</span>: [<span class="str">"openai"</span>, <span class="str">"anthropic"</span>],
+        <span class="prop">"models"</span>: [<span class="str">"gpt-4o-mini"</span>, <span class="str">"claude-sonnet-*"</span>],
+        <span class="prop">"rpm"</span>: <span class="num">60</span>,
+        <span class="prop">"concurrency"</span>: <span class="num">4</span>
+      },
+      { <span class="prop">"id"</span>: <span class="str">"partner-demo"</span>, <span class="prop">"secretEnv"</span>: <span class="str">"AIMOCK_KEY_PARTNER"</span>, <span class="prop">"upstream"</span>: <span class="kw">false</span> }
+    ]
+  },
+  <span class="prop">"accessLog"</span>: <span class="kw">true</span>,
+  <span class="prop">"trustProxy"</span>: <span class="num">1</span>
+}</code></pre>
+        </div>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>id</code></td>
+              <td>
+                Required. 1-64 letters, digits, <code>.</code>, <code>_</code> or <code>-</code>,
+                unique. The access log shows it. <code>anonymous</code> is reserved for
+                <code>apiKeys</code> entries.
+              </td>
+            </tr>
+            <tr>
+              <td><code>secret</code> / <code>secretEnv</code></td>
+              <td>
+                Exactly one. <code>secret</code> is the aimock key itself. <code>secretEnv</code> is
+                the name of an environment variable that holds it. Prefer <code>secretEnv</code>, so
+                the config file holds no secret.
+              </td>
+            </tr>
+            <tr>
+              <td><code>upstream</code></td>
+              <td>
+                <code>false</code> makes the key <a href="#fixtures-only">fixtures-only</a>. Default
+                <code>true</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>providers</code></td>
+              <td>
+                aimock provider names the key may reach upstream: <code>openai</code>,
+                <code>anthropic</code>, <code>gemini</code>, <code>gemini-interactions</code>,
+                <code>vertexai</code>, <code>bedrock</code>, <code>azure</code>,
+                <code>ollama</code>, <code>cohere</code>, <code>elevenlabs</code>, <code>fal</code>,
+                <code>openrouter</code>, <code>veo</code>, <code>grok</code>, <code>byteplus</code>,
+                <code>byteplus-speech</code>. <code>gemini</code> also allows Gemini Interactions.
+                Omit to allow all.
+              </td>
+            </tr>
+            <tr>
+              <td><code>models</code></td>
+              <td>
+                Exact model names, or a prefix that ends in one <code>*</code>. Omit to allow all.
+                When this is set, a request whose model aimock cannot read is denied. For Azure, the
+                names are deployment names.
+              </td>
+            </tr>
+            <tr>
+              <td><code>rpm</code></td>
+              <td>
+                Upstream requests per minute for this key, counted in fixed one-minute windows. A
+                positive integer.
+              </td>
+            </tr>
+            <tr>
+              <td><code>concurrency</code></td>
+              <td>Upstream requests in flight at once for this key. A positive integer.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          A bad entry stops startup with an error that names the field. Unknown fields, unknown
+          providers, empty lists, duplicate ids or secrets, and numbers that are not positive
+          integers all fail. The error never prints a secret.
+        </p>
+
+        <h3 id="keys-from-env">Keys from the Environment</h3>
+        <p>
+          <code>AIMOCK_KEYS_JSON</code> holds the same array as <code>auth.keys</code> and replaces
+          it. Both <code>llmock</code> and <code>aimock --config</code> read it. This keeps all key
+          configuration in the deployment&rsquo;s secret store. Use <code>secretEnv</code> inside it
+          too, so the JSON holds names, not secrets.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Environment <span class="lang-tag">shell</span></div>
+          <pre><code>AIMOCK_KEY_CI=&lt;random-secret-for-ci&gt;
+AIMOCK_KEY_PARTNER=&lt;random-secret-for-partner&gt;
+AIMOCK_KEYS_JSON='[{"id":"ci","secretEnv":"AIMOCK_KEY_CI","providers":["openai"],"rpm":60},
+                   {"id":"partner-demo","secretEnv":"AIMOCK_KEY_PARTNER","upstream":false}]'
+AIMOCK_PROVIDER_OPENAI_KEY=&lt;your-openai-provider-key&gt;</code></pre>
+        </div>
+        <p>
+          A malformed <code>AIMOCK_KEYS_JSON</code> fails startup. The error names the variable and
+          gives at most the parse position, never the text.
+        </p>
+
+        <h3 id="denials">What a Denial Looks Like</h3>
+        <p>
+          The policy applies only to requests that would go upstream. Fixture answers are never
+          limited or denied. On the proxied provider routes, a denied request gets an error in the
+          native shape of the provider it was going to, so SDKs handle it as they handle a real
+          provider error:
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Access-log <code>reason</code></th>
+              <th>Cause</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>403</code></td>
+              <td><code>provider_not_allowed</code></td>
+              <td>The provider is not in the key&rsquo;s <code>providers</code> list.</td>
+            </tr>
+            <tr>
+              <td><code>404</code></td>
+              <td><code>model_not_allowed</code></td>
+              <td>
+                The model is not in the key&rsquo;s <code>models</code> list, or aimock cannot read
+                the model. The body is the provider&rsquo;s usual unknown-model error.
+              </td>
+            </tr>
+            <tr>
+              <td><code>429</code></td>
+              <td><code>rpm_limit</code>, <code>concurrency_limit</code></td>
+              <td>
+                The key is over its limit. The response has a <code>Retry-After</code> header.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          A fixtures-only key gets a different answer; see <a href="#fixtures-only">below</a>. On
+          fal, video and catalog routes a policy refusal is a <code>502</code> with the message
+          <code>Upstream not permitted for this API key (&lt;reason&gt;)</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            OpenAI-shape 429 for an rpm limit <span class="lang-tag">http</span>
+          </div>
+          <pre><code>HTTP/1.1 429 Too Many Requests
+retry-after: 17
+content-type: application/json
+
+{<span class="prop">"error"</span>:{<span class="prop">"message"</span>:<span class="str">"Rate limit reached for this API key: 60 requests per minute. Try again in 17s."</span>,<span class="prop">"type"</span>:<span class="str">"requests"</span>,<span class="prop">"code"</span>:<span class="str">"rate_limit_exceeded"</span>}}</code></pre>
+        </div>
+
+        <h2 id="fixtures-only">Fixtures-Only Keys</h2>
+        <p>
+          A key with <code>upstream: false</code> never causes an upstream request. Fixture hits
+          work as usual. A fixture miss gets the answer aimock gives when no upstream is configured:
+          the route&rsquo;s usual no-fixture <code>404</code>. A Live session fails as a fixture
+          mismatch (<code>503</code>). No request reaches the provider, and no provider key is
+          spent.
+        </p>
+        <p>
+          Use this for partner demos, public playgrounds and any caller that only needs your
+          recorded fixtures.
+        </p>
+        <p>
+          The server enforces this from its own auth. It reads which key the caller used and applies
+          that key&rsquo;s policy. No request header turns it on or off. A caller cannot reach the
+          upstream by sending, or leaving out, <code>X-AIMock-Strict</code> or any other header.
+        </p>
+        <p>
+          When a miss would have gone upstream, the access log writes a line with
+          <code>"reason":"upstream_disabled"</code> and <code>"upstream":false</code>.
+        </p>
+
+        <h2 id="access-log">Access Log</h2>
+        <p>
+          The access log prints one JSON line to standard output for each request that goes upstream
+          or is denied. It is how you find out who spent a provider key.
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Where</th>
+              <th>Turn on</th>
+              <th>Turn off</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>llmock</code> flag</td>
+              <td><code>--access-log</code></td>
+              <td>&mdash;</td>
+            </tr>
+            <tr>
+              <td><code>aimock.json</code> or server option</td>
+              <td><code>"accessLog": true</code></td>
+              <td><code>"accessLog": false</code></td>
+            </tr>
+            <tr>
+              <td>Environment</td>
+              <td><code>AIMOCK_ACCESS_LOG=1</code> or <code>true</code></td>
+              <td><code>AIMOCK_ACCESS_LOG=0</code> or <code>false</code></td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The log is on by default when named keys are set. The environment variable is read only
+          when the flag or config field is absent. Any other value fails startup.
+          <code>--access-log</code> is an <code>llmock</code> flag only.
+          <code>aimock --config</code> has no such flag: it uses the <code>accessLog</code> config
+          field or <code>AIMOCK_ACCESS_LOG</code>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Access-log lines <span class="lang-tag">text</span></div>
+          <pre><code>[aimock] access {"ts":"2026-12-20T18:04:05.123Z","event":"request","ip":"203.0.113.7","method":"POST","route":"/v1/chat/completions","status":200,"keyId":"ci","keyFingerprint":"3f9a1c2b7d4e","provider":"openai","model":"gpt-4o-mini","latencyMs":812,"upstream":true}
+[aimock] access {"ts":"2026-12-20T18:04:06.004Z","event":"limited","ip":"203.0.113.7","method":"POST","route":"/v1/chat/completions","status":429,"keyId":"ci","keyFingerprint":"3f9a1c2b7d4e","provider":"openai","model":"gpt-4o-mini","upstream":false,"reason":"rpm_limit"}
+[aimock] access {"ts":"2026-12-20T18:05:00.310Z","event":"auth_failure","ip":"198.51.100.4","route":"/v1/chat/completions","status":401,"reason":"invalid","suppressed":12}</code></pre>
+        </div>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>ts</code></td>
+              <td>Time of the line, ISO-8601 in UTC.</td>
+            </tr>
+            <tr>
+              <td><code>event</code></td>
+              <td>
+                <code>request</code>, <code>limited</code> (a <code>429</code> denial) or
+                <code>auth_failure</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>ip</code></td>
+              <td>
+                Client IP: the socket peer, or an <code>X-Forwarded-For</code> entry under
+                <a href="#behind-a-proxy"><code>--trust-proxy</code></a
+                >.
+              </td>
+            </tr>
+            <tr>
+              <td><code>keyId</code></td>
+              <td>
+                The named key&rsquo;s <code>id</code>, <code>anonymous</code> for an
+                <code>apiKeys</code> key, or <code>null</code> with inbound auth off.
+              </td>
+            </tr>
+            <tr>
+              <td><code>keyFingerprint</code></td>
+              <td>
+                First 12 hex characters of an unsalted SHA-256 of the aimock key. It is the same
+                across restarts and hosts. It is never the secret.
+              </td>
+            </tr>
+            <tr>
+              <td><code>method</code>, <code>route</code></td>
+              <td>The request method and path. Credentials in the query are masked.</td>
+            </tr>
+            <tr>
+              <td><code>provider</code>, <code>model</code></td>
+              <td>Where the request went, or would have gone.</td>
+            </tr>
+            <tr>
+              <td><code>status</code></td>
+              <td>
+                The status the client got. A WebSocket session that opened shows <code>101</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>latencyMs</code></td>
+              <td>
+                Time from auth to the end of the response. A denial of the first upstream request
+                has no <code>latencyMs</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>upstream</code></td>
+              <td><code>true</code> when a request was actually sent to the provider.</td>
+            </tr>
+            <tr>
+              <td><code>reason</code></td>
+              <td>
+                On a denial: <code>upstream_disabled</code>, <code>provider_not_allowed</code>,
+                <code>model_not_allowed</code>, <code>rpm_limit</code> or
+                <code>concurrency_limit</code>. On an auth failure: <code>missing</code>,
+                <code>invalid</code> or <code>conflict</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>aborted</code></td>
+              <td>Present and <code>true</code> when the exchange was cut short.</td>
+            </tr>
+            <tr>
+              <td><code>suppressed</code></td>
+              <td>
+                On <code>auth_failure</code> lines: failures from this IP not logged since the last
+                line.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="auth-failures">Auth-Failure Sampling</h3>
+        <p>
+          A rejected aimock key writes an <code>auth_failure</code> line. To stop a flood of bad
+          requests from flooding the log, these lines are sampled: at most one per client IP per
+          minute. The next line from that IP carries a <code>suppressed</code> count of the failures
+          in between. A count that no later line reports is written when the IP is forgotten or the
+          server stops. An <code>auth_failure</code> line has no <code>keyId</code> or
+          <code>keyFingerprint</code>, because no key matched.
+        </p>
+
+        <h3 id="fixture-lines">Fixture Lines</h3>
+        <p>
+          With the access log on, a request answered from fixtures writes one separate line with the
+          prefix <code>[aimock] fixture</code> and the field <code>"kind":"fixture"</code>. Fixture
+          lines never use the <code>[aimock] access</code> prefix, so a search for
+          <code>[aimock] access</code> counts only traffic that reached, or tried to reach, a
+          provider. A request that reached, or was denied, an upstream gets its access line only.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Fixture line <span class="lang-tag">text</span></div>
+          <pre><code>[aimock] fixture {"ts":"2026-12-20T18:06:12.402Z","kind":"fixture","ip":"127.0.0.1","keyId":"demo","keyFingerprint":"9b2e4f71c0ad","method":"POST","route":"/v1/chat/completions?api_key=[REDACTED]","provider":"openai","model":"gpt-4","status":200,"latencyMs":8}</code></pre>
+        </div>
+        <p>
+          A fixture line has the identity fields of an access line: <code>ts</code>,
+          <code>ip</code>, <code>keyId</code>, <code>keyFingerprint</code>, <code>method</code>,
+          <code>route</code>, <code>provider</code>, <code>model</code>, <code>status</code> and
+          <code>latencyMs</code>. It has no <code>event</code>, <code>upstream</code> or
+          <code>reason</code> field. The same cleaning, length caps and credential masking apply, so
+          the <code>api_key</code> value above shows as <code>[REDACTED]</code>.
+        </p>
+        <ul>
+          <li>
+            <code>"aborted":true</code> appears only when the client cut the answer off. A complete
+            answer has no <code>aborted</code> field.
+          </li>
+          <li>
+            Fixture answers never count toward a key&rsquo;s <code>rpm</code> or
+            <code>concurrency</code> limits.
+          </li>
+          <li>
+            A Live session answered from fixtures writes one line, with status <code>101</code>,
+            when the session ends.
+          </li>
+          <li>
+            Responses over WebSocket, Realtime and Gemini Live fixture answers do not write fixture
+            lines yet. See <a href="#known-limits">Known Limits</a>.
+          </li>
+        </ul>
+
+        <h3 id="investigate">Investigating a Leaked Key</h3>
+        <p>If you think an aimock key has leaked:</p>
+        <ol>
+          <li>
+            Find its traffic by <code>keyId</code>:
+            <div class="code-block">
+              <div class="code-block-header">Shell <span class="lang-tag">shell</span></div>
+              <pre><code>grep '^\[aimock\] access' aimock.log | grep '"keyId":"partner-demo"'</code></pre>
+            </div>
+          </li>
+          <li>
+            If you have a secret but not its id, compute its fingerprint and search for that. Put
+            the secret in an environment variable, not on the command line:
+            <div class="code-block">
+              <div class="code-block-header">Shell <span class="lang-tag">shell</span></div>
+              <pre><code>node -e 'console.log(require("node:crypto").createHash("sha256").update(process.env.SUSPECT_KEY).digest("hex").slice(0, 12))'
+grep '"keyFingerprint":"3f9a1c2b7d4e"' aimock.log</code></pre>
+            </div>
+          </li>
+          <li>
+            Look at the <code>ip</code>, <code>route</code>, <code>provider</code>,
+            <code>model</code> and <code>upstream</code> fields. Lines with
+            <code>"upstream":true</code> spent a provider key.
+          </li>
+          <li><a href="#rotate">Rotate</a> the key.</li>
+          <li>
+            Check the provider&rsquo;s own usage page for the provider key. If the provider key
+            itself may have leaked, rotate it at the provider too.
+          </li>
+        </ol>
+
+        <h3 id="rotate">Rotating a Key</h3>
+        <p>
+          Replace the key&rsquo;s secret and keep its <code>id</code>. For a key with
+          <code>secretEnv</code>, set the variable to a new random value and restart aimock. Keys
+          are read at startup. Give the new secret to the caller. The old secret then gets
+          <code>401</code> and shows as <code>auth_failure</code> lines. The
+          <code>keyId</code> stays the same in the log, and the <code>keyFingerprint</code> changes,
+          so you can tell the old secret&rsquo;s traffic from the new one&rsquo;s.
+        </p>
+
+        <h2 id="behind-a-proxy">Behind a Proxy or Load Balancer</h2>
+        <p>
+          By default the logged <code>ip</code> is the socket peer. Behind a reverse proxy or load
+          balancer, that is the proxy&rsquo;s address for every request. Set the number of proxies
+          in front of aimock:
+        </p>
+        <table class="endpoint-table">
+          <thead>
+            <tr>
+              <th>Where</th>
+              <th>Setting</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>llmock</code> flag</td>
+              <td><code>--trust-proxy &lt;n&gt;</code></td>
+            </tr>
+            <tr>
+              <td><code>aimock.json</code> or server option</td>
+              <td><code>"trustProxy": &lt;n&gt;</code></td>
+            </tr>
+            <tr>
+              <td>Environment</td>
+              <td><code>AIMOCK_TRUST_PROXY=&lt;n&gt;</code> (decimal digits only)</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          aimock then trusts <code>n</code> hops of <code>X-Forwarded-For</code>, as Express&rsquo;s
+          numeric <code>trust proxy</code> setting does. The default is <code>0</code>. Set
+          <code>n</code> to the exact number of proxies. A value that is too high lets a caller
+          write their own <code>X-Forwarded-For</code> entry and choose the IP that is logged. The
+          value changes only the logged IP and auth-failure sampling. It does not change auth or the
+          key policy.
+        </p>
+        <p>
+          <code>--trust-proxy</code> is an <code>llmock</code> flag only.
+          <code>aimock --config</code> has no such flag: it uses the <code>trustProxy</code> config
+          field or <code>AIMOCK_TRUST_PROXY</code>.
+        </p>
+
+        <h2 id="credentials-in-urls">Credentials in URLs</h2>
+        <p>
+          Some clients put a key in the query string, for example Gemini&rsquo;s
+          <code>?key=</code>. aimock handles this in two ways.
+        </p>
+        <p>
+          <strong>Before forwarding.</strong> With inbound auth on, a proxied request drops the
+          <code>key</code> query parameter, and every query part that contains the matched aimock
+          key, before it goes upstream. The aimock key in auth headers is also removed, and aimock
+          sends its configured provider key instead. Other query parameters are forwarded unchanged.
+          With inbound auth off, nothing is dropped.
+        </p>
+        <p>
+          <strong>In logs and the journal.</strong> aimock masks these as <code>[REDACTED]</code>:
+        </p>
+        <ul>
+          <li>
+            Every configured aimock key, from server start, wherever it appears, raw or encoded.
+          </li>
+          <li>
+            URL userinfo in upstream URLs: <code>https://user:pass@host</code> becomes
+            <code>https://[REDACTED]@host</code>.
+          </li>
+          <li>
+            The values of these query parameters, in any case, also in the fragment:
+            <code>key</code>, <code>api_key</code>, <code>apikey</code>, <code>api-key</code>,
+            <code>subscription-key</code>, <code>x-goog-api-key</code>, <code>token</code>,
+            <code>access_token</code>, <code>auth</code>, <code>signature</code>,
+            <code>client_secret</code> and <code>password</code>.
+          </li>
+        </ul>
+        <p>
+          The journal also masks API-key headers, <code>Cookie</code>, <code>Set-Cookie</code> and
+          <code>Proxy-Authorization</code>. Fixture matching still sees the real values.
+        </p>
+
+        <h2 id="known-limits">Known Limits</h2>
+        <ul>
+          <li>
+            <strong>The rpm limit can allow up to 2x across a window boundary.</strong> The window
+            is fixed, so a burst at the end of one minute and another at the start of the next can
+            both pass.
+          </li>
+          <li>
+            <strong>fal, video and catalog routes get permission checks only.</strong> They check
+            <code>upstream</code> and <code>providers</code>. They do not check <code>models</code>,
+            and they do not count toward <code>rpm</code> or <code>concurrency</code>.
+          </li>
+          <li>
+            <strong>Bedrock is not reachable upstream with inbound auth on.</strong> Bedrock signs
+            each request with AWS SigV4, so there is no static provider key for aimock to send.
+          </li>
+          <li>
+            <strong>A secret in a URL path or a custom header is forwarded.</strong> aimock removes
+            aimock keys from the query and from the auth headers only. Do not put an aimock key
+            anywhere else.
+          </li>
+          <li>
+            <strong>Auth-failure sampling is per IP.</strong> A caller that rotates its address, for
+            example with many IPv6 addresses or forged <code>X-Forwarded-For</code> entries under
+            <code>--trust-proxy</code>, gets more <code>auth_failure</code> lines through.
+          </li>
+          <li>
+            <strong>Some WebSocket fixture answers write no fixture line yet.</strong> Responses
+            over WebSocket, Realtime and Gemini Live sessions answered from fixtures are not in the
+            log. HTTP fixture answers and Live sessions are.
+          </li>
+        </ul>
+      </main>
+      <aside class="page-toc" id="page-toc"></aside>
+    </div>
+    <footer class="docs-footer">
+      <div class="footer-inner">
+        <div class="footer-left"><span>$</span> aimock &middot; MIT License</div>
+        <ul class="footer-links">
+          <li><a href="https://github.com/CopilotKit/aimock" target="_blank">GitHub</a></li>
+          <li>
+            <a href="https://www.npmjs.com/package/@copilotkit/aimock" target="_blank">npm</a>
+          </li>
+        </ul>
+      </div>
+    </footer>
+    <script src="../sidebar.js"></script>
+    <script src="../cli-tabs.js"></script>
+  </body>
+</html>

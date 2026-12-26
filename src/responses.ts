@@ -59,6 +59,7 @@ import {
   surrogateSafeChunks,
   attachSentRequest,
 } from "./helpers.js";
+import { redactCredentialQuery } from "./credential-query.js";
 import type { MisbehaviorPlan } from "./misbehavior.js";
 import { isReasoningModel, isXaiModel } from "./model-utils.js";
 import { matchFixtureDiagnostic, recordMatchOptions, setResponsesOfferedTools } from "./router.js";
@@ -588,7 +589,8 @@ export function validateResponsesTools(tools: unknown): string | undefined {
 /**
  * The request-shape check shared by the HTTP and WebSocket handlers. Guards only shapes consumed by
  * input conversion: other item fields may be intentionally ignored, and falsy message content
- * normalizes to empty text. Returns the 400 message, or `undefined` when the request is usable.
+ * normalizes to empty text. A compaction request is never converted, so its `null` content parts
+ * pass. Returns the 400 message, or `undefined` when the request is usable.
  * `requireInput: false` lets an absent or `null` `input` through (a WebSocket `response.create` may omit it,
  * and the WebSocket handler has always read `null` as no new items).
  */
@@ -610,10 +612,12 @@ export function validateResponsesRequestShape(
           item.role === "user" ||
           item.role === "assistant") &&
         item.content &&
-        typeof item.content !== "string" &&
-        !Array.isArray(item.content)
+        typeof item.content !== "string"
       ) {
-        return `input[${index}].content must be a string or an array`;
+        const parts: unknown = item.content;
+        if (!Array.isArray(parts)) return `input[${index}].content must be a string or an array`;
+        const nullIndex = isCompactionRequest(req) ? -1 : parts.indexOf(null);
+        if (nullIndex !== -1) return `input[${index}].content[${nullIndex}] must not be null`;
       }
     }
   }
@@ -2254,15 +2258,12 @@ export async function handleResponses(
     { ...recordMatchOptions(!!defaults.record, defaults.logger), wire: "openai-responses" },
   );
 
+  const shownUrl = redactCredentialQuery(req.url ?? "/v1/responses");
   if (fixture) {
-    defaults.logger.debug(
-      `Responses fixture matched for ${req.method ?? "POST"} ${req.url ?? "/v1/responses"}`,
-    );
+    defaults.logger.debug(`Responses fixture matched for ${req.method ?? "POST"} ${shownUrl}`);
     journal.incrementFixtureMatchCount(fixture, fixtures, testId);
   } else {
-    defaults.logger.debug(
-      `No responses fixture matched for ${req.method ?? "POST"} ${req.url ?? "/v1/responses"}`,
-    );
+    defaults.logger.debug(`No responses fixture matched for ${req.method ?? "POST"} ${shownUrl}`);
   }
 
   if (
@@ -2759,13 +2760,11 @@ export function buildResponsesMisbehavior(
   emitEncryptedReasoning = false,
 ) {
   const response = plan.response;
-  if (
-    !(
-      isCombinedFixtureResponse(response) ||
-      isTextResponse(response) ||
-      isToolCallResponse(response)
-    )
-  ) {
+  if (!(
+    isCombinedFixtureResponse(response) ||
+    isTextResponse(response) ||
+    isToolCallResponse(response)
+  )) {
     throw new Error("Responses misbehavior requires a prepared chat response");
   }
   const overrides = extractOverrides(response);

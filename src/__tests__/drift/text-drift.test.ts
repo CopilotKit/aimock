@@ -394,7 +394,7 @@ describe("the 2026-09-23 model-family wave is classified", () => {
     // NEGATIVE CONTROLS: without these, `toEqual([])` above is also what a
     // neutered `unclassifiedFamilies` would produce.
     expect(normalizeModelFamily("claude-opus-5-5", "anthropic")).toBe("claude-opus-5-5");
-    expect(unclassifiedFamilies(["claude-opus-5-6"], "anthropic")).toEqual(["claude-opus-5-6"]);
+    expect(unclassifiedFamilies(["claude-opus-5-7"], "anthropic")).toEqual(["claude-opus-5-7"]);
     expect(unclassifiedFamilies(["gpt-6-terra"], "openai")).toEqual(["gpt-6-terra"]);
     expect(unclassifiedFamilies(["gpt-6-luna-pro"], "openai")).toEqual(["gpt-6-luna-pro"]);
     expect(unclassifiedFamilies(["antigravity-latest"], "gemini")).toEqual(["antigravity-latest"]);
@@ -498,7 +498,7 @@ describe("the 2026-09-24..30 model-family wave is classified", () => {
     expect(normalizeModelFamily("claude-sonnet-5-5", "anthropic")).toBe("claude-sonnet-5-5");
     expect(unclassifiedFamilies(["gpt-6.1-luna"], "openai")).toEqual(["gpt-6.1-luna"]);
     expect(unclassifiedFamilies(["gpt-6.3-sol"], "openai")).toEqual(["gpt-6.3-sol"]);
-    expect(unclassifiedFamilies(["claude-sonnet-5-6"], "anthropic")).toEqual(["claude-sonnet-5-6"]);
+    expect(unclassifiedFamilies(["claude-sonnet-5-7"], "anthropic")).toEqual(["claude-sonnet-5-7"]);
     expect(unclassifiedFamilies(["gemini-3.8-pro-tts"], "gemini")).toEqual(["gemini-3.8-pro-tts"]);
   });
 });
@@ -568,6 +568,49 @@ describe("the 2026-11-10 model-family wave is classified", () => {
     expect(normalizeModelFamily("claude-fable-5-2", "anthropic")).toBe("claude-fable-5-2");
     expect(unclassifiedFamilies(["claude-fable-5-3"], "anthropic")).toEqual(["claude-fable-5-3"]);
     expect(unclassifiedFamilies(["claude-fable-6"], "anthropic")).toEqual(["claude-fable-6"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The 2026-12-22 wave — BEHAVIOURAL coverage of `claude-opus-5-6` and
+// `claude-sonnet-5-6`, in the same shape as the blocks above. Classified
+// INCLUDE in model-registry.ts (evidence beside the entries and in
+// drift-proposals/).
+//
+// Both are prefix cases like their `-5-5` siblings: the included
+// `claude-opus-5` / `claude-sonnet-5` is a strict PREFIX of each, so the
+// negative controls prove a further point release is still reported.
+// ---------------------------------------------------------------------------
+
+describe("the 2026-12-22 model-family wave is classified", () => {
+  it("claude-opus-5-6 and claude-sonnet-5-6 are INCLUDED in a /models-shaped payload", () => {
+    expect(isClassifiedFamily("claude-opus-5-6", "anthropic")).toBe(true);
+    expect(isClassifiedFamily("claude-sonnet-5-6", "anthropic")).toBe(true);
+    expect(
+      unclassifiedFamilies(
+        [
+          "claude-opus-5", // the prefix siblings, already included
+          "claude-sonnet-5",
+          "claude-opus-5-5", // the previous point releases, already included
+          "claude-sonnet-5-5",
+          "claude-opus-5-6",
+          "claude-sonnet-5-6",
+          "claude-opus-5-6-20261221", // dated snapshots collapse onto the family
+          "claude-sonnet-5-6-20261221",
+        ],
+        "anthropic",
+      ),
+    ).toEqual([]);
+  });
+
+  it("the new keys do not classify a neighbouring family", () => {
+    // NEGATIVE CONTROLS: without these, `toEqual([])` above is also what a
+    // neutered `unclassifiedFamilies` would produce.
+    expect(normalizeModelFamily("claude-opus-5-6", "anthropic")).toBe("claude-opus-5-6");
+    expect(normalizeModelFamily("claude-sonnet-5-6", "anthropic")).toBe("claude-sonnet-5-6");
+    expect(unclassifiedFamilies(["claude-opus-5-7"], "anthropic")).toEqual(["claude-opus-5-7"]);
+    expect(unclassifiedFamilies(["claude-sonnet-5-7"], "anthropic")).toEqual(["claude-sonnet-5-7"]);
+    expect(unclassifiedFamilies(["claude-haiku-5-6"], "anthropic")).toEqual(["claude-haiku-5-6"]);
   });
 });
 

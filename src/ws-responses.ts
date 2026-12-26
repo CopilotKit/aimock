@@ -318,8 +318,7 @@ async function processMessage(
   // A completed turn is what this lane continues from next.
   const keep = (events: ResponsesSSEEvent[]) => {
     const completed = events.find((event) => event.type === "response.completed") as
-      | { response?: { id?: unknown; output?: unknown } }
-      | undefined;
+      { response?: { id?: unknown; output?: unknown } } | undefined;
     const id = completed?.response?.id;
     const output = completed?.response?.output;
     const asItems: ResponsesInputItem[] =

@@ -19,7 +19,11 @@ import {
   strictNoMatchMessage,
   strictNoMatchLogLine,
 } from "./helpers.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import {
+  resolveRequestDecisions,
+  strictOverrideField,
+  upstreamForMiss,
+} from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { matchFixtureDiagnostic } from "./router.js";
 import { writeErrorResponse } from "./sse-writer.js";
@@ -28,6 +32,7 @@ import { applyChaosAsync } from "./chaos.js";
 import { resolveProgression } from "./fal.js";
 import {
   buildFixtureMatch,
+  egressRefusedMessage,
   prepareEgressHeaders,
   removeForwardHeader,
   stripCredentialHeaders,
@@ -532,7 +537,7 @@ export async function handleOpenRouterVideoStatus(
     // pure upstream proxies, so an effective-strict request is refused with
     // the strict 503 family (same gate as the models proxy; the submit-time
     // gate cannot help a job that was created under a strict-off override).
-    if (!resolveRequestDecisions(defaults.strict, req.headers).upstream) {
+    if (!upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), true)) {
       defaults.logger.error(
         `STRICT: video job ${jobId} is proxied live upstream (record mode) — refusing the upstream poll`,
       );
@@ -735,7 +740,7 @@ export async function handleOpenRouterVideoContent(
   if (job.kind === "record") {
     // Strict means nothing reaches an upstream — gate the live content proxy
     // exactly like the models proxy and the record-job poll path.
-    if (!resolveRequestDecisions(defaults.strict, req.headers).upstream) {
+    if (!upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), true)) {
       defaults.logger.error(
         `STRICT: video job ${jobId} content is proxied live upstream (record mode) — refusing the upstream fetch`,
       );
@@ -1024,7 +1029,7 @@ async function proxyOpenRouterVideoRecordContent(args: {
     providerOrigin,
   );
   if (!headers) {
-    proxyError("No configured provider credential");
+    proxyError(egressRefusedMessage(req, "openrouter"));
     return;
   }
   if (contentUrl.origin !== providerOrigin) {
@@ -1279,7 +1284,10 @@ export async function handleOpenRouterVideoModels(
   const record = defaults.record;
   const upstreamBase = record?.providers.openrouter;
   let proxyAttemptFailed = false;
-  if (upstreamBase && resolveRequestDecisions(defaults.strict, req.headers).upstream) {
+  if (
+    upstreamBase &&
+    upstreamForMiss(req, resolveRequestDecisions(defaults.strict, req.headers), upstreamBase)
+  ) {
     // The try covers ONLY the upstream fetch: a throw from the journal/relay
     // writes below must not be misattributed to the upstream (it would warn
     // "proxy failed", double-journal, and attempt a second response via the
@@ -1294,7 +1302,7 @@ export async function handleOpenRouterVideoModels(
         record.providerKeys?.openrouter,
         upstreamBase,
       );
-      if (!headers) throw new Error("No configured provider credential");
+      if (!headers) throw new Error(egressRefusedMessage(req, "openrouter"));
       const upstreamRes = await fetch(target, {
         // A redirect could name another origin; never follow it with credentials.
         redirect: "manual",
@@ -1856,7 +1864,7 @@ async function proxyOpenRouterVideoSubmit(args: {
       record.providerKeys?.openrouter,
       record.providers.openrouter,
     );
-    if (!headers) return proxyError("No configured provider credential");
+    if (!headers) return proxyError(egressRefusedMessage(req, "openrouter"));
     const upstreamRes = await fetch(submitUrl, {
       // A redirect could name another origin; never follow it with credentials.
       redirect: "manual",
@@ -2117,7 +2125,7 @@ async function proxyOpenRouterVideoRecordPoll(args: {
       record.providers.openrouter,
     );
     if (!headers) {
-      proxyError("No configured provider credential");
+      proxyError(egressRefusedMessage(req, "openrouter"));
       return;
     }
     const upstreamRes = await fetch(job.upstreamPollingUrl, {

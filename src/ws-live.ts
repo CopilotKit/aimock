@@ -12,6 +12,17 @@ import {
 import { normalizeLiveFixture, validateLiveClientEvent } from "./live-fixture.js";
 import { createLiveRecorder, LiveRecorderError } from "./live-recorder.js";
 import { applyProviderAuth } from "./provider-auth.js";
+import {
+  admitUpstream,
+  DENIAL_REASONS,
+  endUpstreamSession,
+  getSecurityContext,
+  logUpstreamDenial,
+  matchesModelPattern,
+  noteFixtureAnswer,
+  noteFixtureMiss,
+  type GateKey,
+} from "./upstream-gate.js";
 import { connectUpstreamWebSocket } from "./ws-upstream.js";
 import { resolveUpstreamUrl } from "./url.js";
 import {
@@ -50,11 +61,64 @@ export interface LiveSessionOptions {
   limits: Required<LiveOptions>;
   testId: string;
   headers: IncomingHttpHeaders;
+  /** Every inbound aimock secret (apiKeys and named keys): never forwarded upstream. */
   localApiKeys?: readonly string[];
+  /**
+   * The upgrade request, carrying its upstream-gate security context when the
+   * gate is on (upstream-gate.ts). Absent or without a context: always admitted.
+   */
+  securityRequest?: GateKey;
   onDispose: () => void;
 }
 function object(value: LiveJson | undefined): LiveObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+}
+
+/**
+ * The status a session that failed (`fail`) reports in its recording journal
+ * entry and, for an admitted session, on its access-log line. A gate denial
+ * reports the denial's own status instead. A failure before admission writes
+ * no access line, except a fixtures-only key's fixture miss (logged with this
+ * status by noteFixtureMiss). A client fault is not a gateway failure. A session
+ * the client or a shutdown ends is not a failure and does not come here.
+ */
+function liveFailureStatus(category: LiveFailureCategory): number {
+  switch (category) {
+    case "invalid-client":
+      return 400;
+    case "resource-limit":
+      return 413;
+    case "timeout":
+      return 504;
+    case "fixture-mismatch":
+      return 503;
+    case "protocol-divergence":
+    case "upstream-auth":
+    case "upstream-access":
+    case "upstream-connect":
+    case "incomplete-capture":
+    case "unsafe-export":
+      return 502;
+    default: {
+      // A new category must be given its status here.
+      const unhandled: never = category;
+      throw new Error(`Unhandled Live failure category: ${String(unhandled)}`);
+    }
+  }
+}
+
+/** Auth's header whitespace (api-key-auth.ts OWS_EDGES): SP and HTAB only. */
+const OWS_EDGES = /^[ \t]+|[ \t]+$/g;
+
+/**
+ * The credential of an `Authorization` header, normalized exactly as inbound
+ * auth normalizes it (api-key-auth.ts rawCandidates), so a local secret is
+ * recognized by the same spelling that auth accepted.
+ */
+function authorizationCredential(value: string): string | undefined {
+  return /^(?:Bearer|Key)[ \t]+(.+)$/i
+    .exec(value.replace(OWS_EDGES, ""))?.[1]
+    .replace(OWS_EDGES, "");
 }
 
 /** Node otherwise turns an overflowing delay into a one-millisecond timeout. */
@@ -149,6 +213,9 @@ export function handleLiveSession(
   let hold: { record: HoldRecord; lifecycle: DeliveryLifecycle } | undefined;
   let replayCompleted = false;
   let endReason: string | undefined;
+  let failure: LiveFailureCategory | undefined;
+  // Set once the upstream upgrade request is about to be sent.
+  let upstreamAttempted = false;
   const deadline = scheduleLiveTimeout(
     () => fail("timeout", "Live session duration exceeded"),
     limits.maxDurationMs,
@@ -158,7 +225,13 @@ export function handleLiveSession(
     defaults.record ? upstreamTimeoutMs : limits.idleTimeoutMs,
   );
 
-  function recordJournal(category?: LiveFailureCategory) {
+  /**
+   * Journal the recording session once: a completed one (no argument), a
+   * failed one (`category`), or one the client or a shutdown cut short
+   * (`interruptReason`). A cut-short session keeps the session's own status
+   * and is marked interrupted, as an HTTP stream the client hangs up on is.
+   */
+  function recordJournal(category?: LiveFailureCategory, interruptReason?: string) {
     if (recordingJournaled || !recorder) return;
     recordingJournaled = true;
     journal.add(
@@ -169,11 +242,12 @@ export function handleLiveSession(
           headers: { "x-test-id": testId },
           body: { model: "gpt-live-1", messages: [] },
           response: {
-            status: category ? 502 : 200,
+            status: category ? liveFailureStatus(category) : 200,
             fixture: null,
             source: "proxy",
             ...strictOverrideField(defaults.strict, options.headers),
             ...(category ? { error: category } : {}),
+            ...(interruptReason ? { interrupted: true, interruptReason } : {}),
           },
         },
         [...limits.secretValues, ...recordingSecrets],
@@ -183,27 +257,52 @@ export function handleLiveSession(
   function cleanup() {
     if (state === "closed") return;
     state = "closed";
-    deadline();
-    startup();
-    upstreamIdle?.();
-    recordJournal("incomplete-capture");
-    recorder?.abort();
-    upstream?.destroy();
-    pending.length = 0;
-    pendingBytes = 0;
-    replay?.close();
-    controller.abort();
-    if (hold) {
-      hold.record.finish(
-        replayCompleted ? "completed" : "interrupted",
-        hold.lifecycle.reason() ?? endReason ?? CLIENT_ABORTED,
-      );
-      hold.lifecycle.dispose();
+    // A capture still open here was ended by the client (or a shutdown), not
+    // by a failure: `fail` journals its own category before it gets here.
+    const cutShort = recorder !== undefined && !recordingJournaled;
+    try {
+      deadline();
+      startup();
+      upstreamIdle?.();
+      recordJournal(undefined, endReason ?? CLIENT_ABORTED);
+      recorder?.abort();
+      pending.length = 0;
+      pendingBytes = 0;
+      replay?.close();
+      controller.abort();
+      if (hold) {
+        hold.record.finish(
+          replayCompleted ? "completed" : "interrupted",
+          hold.lifecycle.reason() ?? endReason ?? CLIENT_ABORTED,
+        );
+        hold.lifecycle.dispose();
+      }
+      ws.removeListener("message", receive);
+      ws.removeListener("close", cleanup);
+      ws.removeListener("error", cleanup);
+    } finally {
+      try {
+        // Close the upstream here, also when a teardown step above threw: its
+        // gate slot is released below, and a slot released with the upstream
+        // still open undercounts the key's live upstream sessions.
+        upstream?.destroy();
+      } finally {
+        // The client socket and the upstream are both closed: release gate
+        // slots, also when a teardown step above threw (cleanup runs once, so
+        // a slot held here would be held until restart). The access line agrees
+        // with the journal: a failed session carries its failure's status, not
+        // 101 (success); a session cut short is 101 and aborted, as its journal
+        // entry is interrupted. `upstream` is true only once a connection was
+        // tried.
+        endUpstreamSession(
+          options.securityRequest,
+          failure ? liveFailureStatus(failure) : undefined,
+          upstreamAttempted,
+          cutShort,
+        );
+        options.onDispose();
+      }
     }
-    ws.removeListener("message", receive);
-    ws.removeListener("close", cleanup);
-    ws.removeListener("error", cleanup);
-    options.onDispose();
   }
   function dispose() {
     if (state === "closed") return;
@@ -214,6 +313,7 @@ export function handleLiveSession(
   function fail(category: LiveFailureCategory, message: string) {
     if (state === "closed" || state === "closing") return;
     state = "closing";
+    failure = category;
     endReason ??= category;
     recorder?.abort(category);
     recordJournal(category);
@@ -282,6 +382,73 @@ export function handleLiveSession(
       fail("fixture-mismatch", "No matching Live fixture");
       return;
     }
+    // The upstream gate (upstream-gate.ts); always admits without a security context.
+    // The model is checked once, here. In the Live protocol as modeled in
+    // live-fixture.ts (CLIENT_SCHEMAS), only `session.start` and
+    // `session.update` define a model field, and no later event reaches
+    // `forward` with one: `accept` fails a second `session.start`, and fails
+    // any `session.update` that sets more than
+    // `session.delegation.responses.instructions` (managed mode). Events
+    // queued during startup go through `accept` too, before `forward`.
+    const session = object(first.session);
+    const sessionModel = typeof session?.model === "string" ? session.model : undefined;
+    // Managed mode bills a second model, the backend's
+    // (`session.delegation.responses.model`): the allowlist must pass both.
+    // When it refuses the backend model, that model is the one passed to
+    // admission (which still checks permission first), so the denial names
+    // it. A backend model that is present but not a string (a `client`
+    // delegation's fields are not validated) is an unknown model, which an
+    // allowlist refuses.
+    const backendModel = object(object(session?.delegation)?.responses)?.model;
+    const models = getSecurityContext(options.securityRequest)?.policy.models;
+    const backendDenied =
+      backendModel !== undefined &&
+      models !== undefined &&
+      (typeof backendModel !== "string" || !matchesModelPattern(models, backendModel));
+    const egress = {
+      provider: "openai",
+      model: backendDenied
+        ? typeof backendModel === "string"
+          ? backendModel
+          : undefined
+        : sessionModel,
+    };
+    const admission = admitUpstream(options.securityRequest, egress);
+    if (!admission.ok) {
+      const { denial } = admission;
+      // The denied egress's provider and model go on its access line.
+      logUpstreamDenial(options.securityRequest, denial, egress);
+      // A policy decision, not an upstream failure: journal the denial's own
+      // status (429, 403 or 404) and its reason (DENIAL_REASONS), with the
+      // fields of an HTTP gate denial (no strict override: strict mode does
+      // not decide a denial).
+      journal.add(
+        liveJournalSnapshot(
+          {
+            method: "WS",
+            path: "/v1/live/sessions",
+            headers: { "x-test-id": testId },
+            body: { model: egress.model ?? "", messages: [] },
+            response: {
+              status: denial.status,
+              fixture: null,
+              source: "internal",
+              error: DENIAL_REASONS[denial.kind],
+            },
+          },
+          limits.secretValues,
+        ),
+      );
+      fail(
+        "upstream-access",
+        denial.kind === "rpm"
+          ? "Live upstream rate limit exceeded"
+          : denial.kind === "concurrency"
+            ? "Live upstream concurrency limit exceeded"
+            : "Live upstream not allowed for this key",
+      );
+      return;
+    }
     starting = true;
     try {
       const base = new URL(record.providers.openai);
@@ -291,7 +458,7 @@ export function handleLiveSession(
       const target = resolveUpstreamUrl(base.href, "/v1/live/sessions");
       const headers: Record<string, string> = {};
       const incoming = options.headers.authorization;
-      const credential = incoming?.match(/^\s*(?:Bearer|Key)\s+(.+)$/i)?.[1].trim();
+      const credential = incoming === undefined ? undefined : authorizationCredential(incoming);
       if (incoming && !options.localApiKeys?.includes(credential ?? ""))
         headers.Authorization = incoming;
       applyProviderAuth(headers, target, "openai", record.providerKeys?.openai, base.href);
@@ -312,6 +479,7 @@ export function handleLiveSession(
           sanitationVersion: 1,
         },
       });
+      upstreamAttempted = true;
       upstream = await connectUpstreamWebSocket(
         target,
         headers,
@@ -462,6 +630,12 @@ export function handleLiveSession(
       fixture,
     );
     hold?.record.setJournalId(entry.id);
+    // The session is answered from fixtures: its one `[aimock] fixture` line
+    // is written when cleanup ends the session (endUpstreamSession).
+    noteFixtureAnswer(options.securityRequest, {
+      provider: "openai",
+      model: typeof request.model === "string" ? request.model : null,
+    });
     startup();
     starting = false;
     state = "active";
@@ -542,6 +716,12 @@ export function handleLiveSession(
         } else if (wouldProxyMiss(!decisions.upstream, defaults.record, "openai")) {
           void startRecording(event);
         } else {
+          // A fixtures-only key gets the answer of a server with no openai
+          // upstream. When the miss would otherwise have gone upstream, the
+          // gate logs it as an `upstream_disabled` denial with the session's
+          // failure status.
+          if (!decisions.upstream && wouldProxyMiss(false, defaults.record, "openai"))
+            noteFixtureMiss(options.securityRequest, liveFailureStatus("fixture-mismatch"));
           fail("fixture-mismatch", "No matching Live fixture");
         }
         return;

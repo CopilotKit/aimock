@@ -159,8 +159,7 @@ export function onlyPinsChanged(before: string, after: string): boolean {
 }
 
 export type PinKeyDiff =
-  | { ok: true; changedKeys: string[] }
-  | { ok: false; changedKeys: string[]; detail: string };
+  { ok: true; changedKeys: string[] } | { ok: false; changedKeys: string[]; detail: string };
 
 /**
  * Exactly which DATA_FROZEN entries' pins differ between two revisions of the

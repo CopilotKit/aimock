@@ -64,7 +64,8 @@ export type GoogleApiKeyRejection = "missing" | "invalid" | "conflict" | "unauth
  * invalid. `unauthenticated` is a rejected `Authorization: Bearer` token,
  * which Google reads as an OAuth token. Its ErrorInfo has no domain and comes
  * without a LocalizedMessage. It carries the RPC method only on `/v1beta/models`
- * and `/v1beta/models/{id}:{action}` paths; other paths omit `method`.
+ * and `/v1beta/models/{id}:{action}` paths, and on the `/v1/models/{id}:{action}`
+ * paths aimock serves for Gemini; other paths omit `method`.
  */
 export const GOOGLE_API_KEY_REJECTIONS = {
   missing: {

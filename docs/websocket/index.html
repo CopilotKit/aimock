@@ -355,11 +355,12 @@ send({ type: &quot;response.create&quot;, event_id: &quot;continue-1&quot; });</
         <p>
           A <code>response.create</code> whose <code>input</code> or <code>tools</code> has the
           wrong shape (<code>input</code> not a string or an array, a <code>null</code> item,
-          message <code>content</code> not a string or an array, <code>tools</code> not an array or
-          with a <code>null</code> entry) gets an <code>error</code> event, type
-          <code>invalid_request_error</code>, status 400, with the same message as
-          <code>POST /v1/responses</code>. The connection stays open. An absent or <code>null</code>
-          <code>input</code> is allowed over WebSocket.
+          message <code>content</code> not a string or an array or with a <code>null</code> part
+          (allowed when the last <code>input</code> item is a <code>compaction_trigger</code>),
+          <code>tools</code> not an array or with a <code>null</code> entry) gets an
+          <code>error</code> event, type <code>invalid_request_error</code>, status 400, with the
+          same message as <code>POST /v1/responses</code>. The connection stays open. An absent or
+          <code>null</code> <code>input</code> is allowed over WebSocket.
         </p>
 
         <h2>OpenAI Realtime</h2>

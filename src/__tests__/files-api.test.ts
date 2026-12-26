@@ -510,8 +510,7 @@ describe("Files API mock", () => {
     // empty record and re-casting at each use site would let a change to the
     // error envelope pass `tsc` unnoticed.
     type UploadResponse =
-      | { error: { message: string; type: string } }
-      | { id: string; bytes: number };
+      { error: { message: string; type: string } } | { id: string; bytes: number };
 
     const upload = async (
       extraHeaders: string,
