@@ -1033,6 +1033,8 @@ export interface AimockPolicy {
     authErrors?: "legacy" | "native";
     cohereContentStart?: "legacy" | "native";
     cohereOutputDimension?: "off" | "honor";
+    // (undocumented)
+    cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
@@ -4892,6 +4894,8 @@ interface ProxyCapturedResponse {
 // @public (undocumented)
 interface ProxyOptions {
     beforeWriteResponse?: (response: ProxyCapturedResponse) => boolean | Promise<boolean>;
+    // (undocumented)
+    cohereReasoning?: AimockPolicy["cohereReasoning"];
     onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
 }
 

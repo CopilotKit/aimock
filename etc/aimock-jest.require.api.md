@@ -26,6 +26,8 @@ interface AimockPolicy {
     authErrors?: "legacy" | "native";
     cohereContentStart?: "legacy" | "native";
     cohereOutputDimension?: "off" | "honor";
+    // (undocumented)
+    cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";

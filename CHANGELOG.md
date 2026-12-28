@@ -8,6 +8,7 @@
 - Opt-in `policy.truncatedResponses: "native"`: cut turns end in `response.incomplete` (#810)
 - Opt-in `policy.recordedFinishReason: "keep"`: recordings of cut-off replies keep `length` (#814)
 - Opt-in `policy.cohereContentStart: "native"`: `content-start` has an empty `text` field (#809)
+- Opt-in `policy.cohereReasoning: "thinking"`: replays and records Cohere `thinking` (#808)
 - Opt-in `policy.ollamaToolCallIds: "keep"`: Ollama `/api/chat` keeps and pairs tool ids (#803)
 - Opt-in `policy.cohereOutputDimension: "honor"`: embeddings use `output_dimension` (#806)
 - Opt-in `policy.rerankTopN: "limit"`: `/v2/rerank` returns at most `top_n` results (#787, #788)

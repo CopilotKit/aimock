@@ -11,6 +11,7 @@ import { crc32 } from "node:zlib";
 import { captureFinishReason } from "./response/finish.js";
 import { captureUsage } from "./response/usage/recording.js";
 import type {
+  AimockPolicy,
   CustomToolCall,
   FixtureBlock,
   FixtureGeneratedFile,
@@ -1861,8 +1862,14 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
   return withoutFinishReason(collapseCohereSSEWithFinishReason(rawBody));
 }
 
-/** @internal {@link collapseCohereSSE} keeping `finishReason`, for the recorder. */
-export function collapseCohereSSEWithFinishReason(rawBody: string): CollapseResult {
+/**
+ * @internal {@link collapseCohereSSE} keeping `finishReason` and with
+ * `policy.cohereReasoning` applied, for the recorder.
+ */
+export function collapseCohereSSEWithFinishReason(
+  rawBody: string,
+  cohereReasoning: AimockPolicy["cohereReasoning"] = "text",
+): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const blocks = splitSSEEvents(body);
@@ -1929,9 +1936,10 @@ export function collapseCohereSSEWithFinishReason(rawBody: string): CollapseResu
       const delta = parsed.delta as Record<string, unknown> | undefined;
       const message = delta?.message as Record<string, unknown> | undefined;
       const contentObj = message?.content as Record<string, unknown> | undefined;
-      if (contentObj && contentObj.type === "thinking" && typeof contentObj.thinking === "string") {
-        reasoning += contentObj.thinking;
-      } else if (contentObj && typeof contentObj.text === "string") {
+      const thinking = typeof contentObj?.thinking === "string" ? contentObj.thinking : undefined;
+      const typedThinking = contentObj?.type === "thinking" && thinking !== undefined;
+      if (typedThinking || cohereReasoning === "thinking") reasoning += thinking ?? "";
+      if (!typedThinking && typeof contentObj?.text === "string") {
         content += contentObj.text;
         // Reasoning (`thinking`) is intentionally NOT pushed as an order atom —
         // it is not a block channel (mirrors the other collapsers).
@@ -2748,6 +2756,7 @@ export function collapseStreamingResponseWithResponsesTools(
   providerKey: RecordProviderKey,
   body: string | Buffer,
   logger?: Logger,
+  cohereReasoning?: AimockPolicy["cohereReasoning"],
 ): CollapseResult | null {
   const ct = contentType.toLowerCase();
   const complete = (result: CollapseResult): CollapseResult => {
@@ -2799,7 +2808,7 @@ export function collapseStreamingResponseWithResponsesTools(
       case "gemini-interactions":
         return complete(collapseGeminiInteractionsSSE(str));
       case "cohere":
-        return complete(collapseCohereSSEWithFinishReason(str));
+        return complete(collapseCohereSSEWithFinishReason(str, cohereReasoning));
       case "bedrock":
         return complete(collapseAnthropicSSEWithFinishReason(str));
       default:
