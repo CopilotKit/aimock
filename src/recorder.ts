@@ -6,6 +6,7 @@ import * as crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import type {
   ChatCompletionRequest,
+  EmbeddingResponse,
   Fixture,
   FixtureMatch,
   FixtureResponse,
@@ -56,6 +57,7 @@ import {
   slugifyTestId,
   slugifyContext,
   hasMintedRequestId,
+  isEmbeddingResponse,
   isPlainObject,
   decodeFloat32Base64,
   COHERE_INTEGER_EMBEDDING_TYPES,
@@ -376,6 +378,8 @@ export interface ProxyCapturedResponse {
 }
 
 export interface ProxyOptions {
+  /** `policy.recordedEmbeddings` of an OpenAI `/v1/embeddings` request. */
+  recordedEmbeddings?: "first" | "all";
   /**
    * Called after the upstream response has been captured and recorded, but
    * before the relay to the client. Contract when the hook returns `true`:
@@ -1249,6 +1253,9 @@ export async function proxyAndRecord(
     if (errorWire) {
       fixtureResponse = { raw: { wire: errorWire, status: upstreamStatus, json: parsedResponse } };
     }
+    if (options?.recordedEmbeddings === "all" && isEmbeddingResponse(fixtureResponse)) {
+      fixtureResponse = withEmbeddingBatch(fixtureResponse, parsedResponse, defaults.logger);
+    }
   }
 
   // Client may have closed its socket before upstream fired `end`.
@@ -1985,6 +1992,40 @@ function toToolCallArguments(raw: unknown): string {
  */
 export function sanitizeRecordedUsage(raw: unknown): ResponseOverrides["usage"] | undefined {
   return captureUsage({ family: "final", stage: "final", observation: raw });
+}
+
+/**
+ * Add every vector of an OpenAI embeddings list, and its usage, to the recorded
+ * response. Vectors follow `data[].index` when the indexes are exactly 0..n-1,
+ * else the order of the list. A list with an unreadable vector stays as recorded.
+ */
+function withEmbeddingBatch(
+  response: EmbeddingResponse,
+  parsed: unknown,
+  logger: Logger,
+): EmbeddingResponse {
+  const { data, usage: rawUsage } = parsed as { data?: unknown; usage?: unknown };
+  if (!Array.isArray(data)) return response;
+  const items = data as Array<{ index?: unknown; embedding?: unknown } | null>;
+  const byIndex = items.map((_, i) => items.find((item) => item?.index === i));
+  const ordered = byIndex.every((item) => item !== undefined) ? byIndex : items;
+
+  const embeddings: number[][] = [];
+  for (const [i, item] of ordered.entries()) {
+    const raw = item?.embedding;
+    const vector = typeof raw === "string" ? decodeFloat32Base64(raw) : raw;
+    if (!Array.isArray(vector) || !vector.every(Number.isFinite)) {
+      logger.warn(`Could not read embedding ${i} of ${items.length}, recording only the first`);
+      return response;
+    }
+    embeddings.push(vector as number[]);
+  }
+  const usage = sanitizeRecordedUsage(rawUsage);
+  return {
+    ...response,
+    embedding: embeddings[0],
+    embeddingBatch: { embeddings, ...(usage && { usage }) },
+  };
 }
 
 /**

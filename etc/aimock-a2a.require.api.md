@@ -362,6 +362,10 @@ interface DeliveryLifecycle {
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: {
+        embeddings: number[][];
+        usage?: ResponseOverrides["usage"];
+    };
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];

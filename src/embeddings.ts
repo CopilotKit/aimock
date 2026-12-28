@@ -8,7 +8,7 @@
 
 import type * as http from "node:http";
 import { setEmbeddingRequest } from "./embedding-request.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import type {
   ChatCompletionRequest,
@@ -282,8 +282,14 @@ export async function handleEmbeddings(
         body: syntheticReq,
         response: { status: 200, fixture },
       });
-      const embeddings = inputs.map(() => [...response.embedding]);
-      const body = buildEmbeddingResponse(embeddings, embeddingReq.model);
+      // A batch that does not hold one vector per input cannot be paired with them.
+      const batch =
+        response.embeddingBatch?.embeddings?.length === inputs.length
+          ? response.embeddingBatch
+          : undefined;
+      const embeddings = batch?.embeddings ?? inputs.map(() => [...response.embedding]);
+      const list = buildEmbeddingResponse(embeddings, embeddingReq.model);
+      const body = { ...list, usage: { ...list.usage, ...batch?.usage } };
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(serializeEmbeddingBody(body, embeddingReq.encoding_format));
       return;
@@ -352,6 +358,7 @@ export async function handleEmbeddings(
       fixtures,
       defaults,
       raw,
+      { recordedEmbeddings: resolvePolicy(defaults, req.headers).recordedEmbeddings },
     );
     if (outcome === "handled_by_hook") return;
     if (outcome !== "not_configured") {

@@ -187,6 +187,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -237,6 +238,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(), { "x-aimock-policy": "modelCatalog=native" })).toEqual({
       strict: false,
       requiredHeaders: "off",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -247,6 +249,24 @@ describe("public policy parser and resolver contract", () => {
       replayedFunctionCalls: "off",
       cohereContentStart: "legacy",
     });
+  });
+
+  it("parses recordedEmbeddings first/all and resolves first by default", () => {
+    expect(policy.parsePolicyEntry("recordedEmbeddings", "ALL")).toEqual({
+      ok: true,
+      key: "recordedEmbeddings",
+      value: "all",
+    });
+    expect(policy.parsePolicyEntry("recordedEmbeddings", "on")).toEqual({
+      ok: false,
+      reason: 'expected "first" or "all".',
+    });
+    const server = defaults({ recordedEmbeddings: "all" });
+    expect(policy.resolvePolicy(server).recordedEmbeddings).toBe("all");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "recordedEmbeddings=first" })
+        .recordedEmbeddings,
+    ).toBe("first");
   });
 
   it("parses ollamaToolCallIds off/keep and resolves off by default", () => {
@@ -410,6 +430,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults())).toEqual({
       strict: false,
       requiredHeaders: "off",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -423,6 +444,7 @@ describe("public policy parser and resolver contract", () => {
     expect(policy.resolvePolicy(defaults(undefined, true))).toEqual({
       strict: true,
       requiredHeaders: "off",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -440,6 +462,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -457,6 +480,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: true,
       requiredHeaders: "off",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -474,6 +498,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -494,6 +519,7 @@ describe("public policy parser and resolver contract", () => {
     ).toEqual({
       strict: false,
       requiredHeaders: "enforce",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
@@ -538,6 +564,7 @@ describe("public policy parser and resolver contract", () => {
     expect(resolved).toEqual({
       strict: true,
       requiredHeaders: "off",
+      recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",

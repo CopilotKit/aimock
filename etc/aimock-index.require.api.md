@@ -1036,6 +1036,7 @@ export interface AimockPolicy {
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
+    recordedEmbeddings?: "first" | "all";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     rerankTopN?: "off" | "limit";
@@ -1959,6 +1960,10 @@ export type EmbeddingFixtureOpts = Pick<FixtureOpts, "latency" | "chaos">;
 export interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: {
+        embeddings: number[][];
+        usage?: ResponseOverrides["usage"];
+    };
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];
@@ -4890,6 +4895,7 @@ interface ProxyCapturedResponse {
 interface ProxyOptions {
     beforeWriteResponse?: (response: ProxyCapturedResponse) => boolean | Promise<boolean>;
     onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
+    recordedEmbeddings?: "first" | "all";
 }
 
 // @public

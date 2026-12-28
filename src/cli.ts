@@ -84,6 +84,8 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or extended (namespaced and
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
+                            recordedEmbeddings=first|all (default: first; all records every vector
+                            and the usage of OpenAI /v1/embeddings replies),
                             ollamaToolCallIds=off|keep (default: off; keep uses the tool call ids sent
                             to Ollama /api/chat and pairs tool results with their calls),
                             cohereOutputDimension=off|honor (default: off; honor gives generated Cohere
