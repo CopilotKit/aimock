@@ -56,7 +56,7 @@ describe("recording source ownership", () => {
         "collapseAnthropicSSE",
         "collapseGeminiSSE",
         "collapseOllamaNDJSON",
-        "collapseCohereSSE",
+        "collapseCohereSSEWithReasoning",
         "collapseBedrockEventStream",
         "collapseGeminiInteractionsSSE",
         "collapseStreamingResponseWithResponsesTools",

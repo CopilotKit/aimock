@@ -1523,6 +1523,18 @@ describe("W7 recording adoption", () => {
     expect(calls(scope, capture())).toHaveLength(0);
   });
 
+  it.each([["collapseCohereSSE", "collapseCohereSSEWithReasoning"]])(
+    "%s keeps its published signature and delegates to %s",
+    (wrapper, implementation) => {
+      const scope = named("src/stream-collapse.ts", wrapper);
+      expect((scope as ts.FunctionDeclaration).parameters).toHaveLength(1);
+      expect(
+        calls(scope, declaredSymbol(named("src/stream-collapse.ts", implementation))),
+      ).toHaveLength(1);
+      expect(calls(scope, capture())).toHaveLength(0);
+    },
+  );
+
   it("rejects local capture merging and final sanitation loops in the named readers", () => {
     const duplicates: string[] = [];
     for (const name of [
@@ -1530,7 +1542,7 @@ describe("W7 recording adoption", () => {
       "collapseAnthropicSSE",
       "collapseGeminiSSE",
       "collapseOllamaNDJSON",
-      "collapseCohereSSE",
+      "collapseCohereSSEWithReasoning",
       "collapseBedrockEventStream",
       "collapseGeminiInteractionsSSE",
     ]) {
@@ -1606,7 +1618,7 @@ describe("W7 recording adoption", () => {
     ["collapseResponsesJSON", 1],
     ["collapseGeminiSSE", 1],
     ["collapseOllamaNDJSON", 1],
-    ["collapseCohereSSE", 1],
+    ["collapseCohereSSEWithReasoning", 1],
     ["collapseBedrockEventStream", 1],
     ["collapseGeminiInteractionsSSE", 1],
     ["collapseStreamingResponseWithResponsesTools", 1],
@@ -1678,7 +1690,7 @@ describe("W7 recording adoption", () => {
       "collapseAnthropicSSE",
       "collapseGeminiSSE",
       "collapseGeminiInteractionsSSE",
-      "collapseCohereSSE",
+      "collapseCohereSSEWithReasoning",
       "collapseAnthropicSSE",
       "collapseOpenAISSEWithResponsesTools",
     ];
