@@ -93,6 +93,8 @@ Options:
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),
+                            recordedFinishReason=off|keep (default: off; keep records finishReason
+                            "length" for replies cut off by the provider's token limit),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage
                             fixtures read Chat Completions developer messages),

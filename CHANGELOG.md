@@ -6,14 +6,11 @@
 
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
 - Opt-in `policy.truncatedResponses: "native"`: cut turns end in `response.incomplete` (#810)
+- Opt-in `policy.recordedFinishReason: "keep"`: recordings of cut-off replies keep `length` (#814)
 - Opt-in `policy.cohereContentStart: "native"`: `content-start` has an empty `text` field (#809)
 - Opt-in `policy.ollamaToolCallIds: "keep"`: Ollama `/api/chat` keeps and pairs tool ids (#803)
 - Opt-in `policy.cohereOutputDimension: "honor"`: embeddings use `output_dimension` (#806)
 - Opt-in `policy.rerankTopN: "limit"`: `/v2/rerank` returns at most `top_n` results (#787, #788)
-
-### Fixed
-
-- Recordings of replies cut off by the token limit keep `finishReason: "length"` for replay
 
 ## [1.62.0] - 2026-12-23
 

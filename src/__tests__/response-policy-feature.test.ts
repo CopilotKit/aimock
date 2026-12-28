@@ -192,6 +192,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "native",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -212,6 +213,24 @@ describe("public policy parser and resolver contract", () => {
       policy.resolvePolicy(server, { "x-aimock-policy": "truncatedResponses=legacy" })
         .truncatedResponses,
     ).toBe("legacy");
+  });
+
+  it("parses recordedFinishReason off/keep and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("recordedFinishReason", "KEEP")).toEqual({
+      ok: true,
+      key: "recordedFinishReason",
+      value: "keep",
+    });
+    expect(policy.parsePolicyEntry("recordedFinishReason", "native")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "keep".',
+    });
+    const server = defaults({ recordedFinishReason: "keep" });
+    expect(policy.resolvePolicy(server).recordedFinishReason).toBe("keep");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "recordedFinishReason=off" })
+        .recordedFinishReason,
+    ).toBe("off");
   });
 
   it("parses modelCatalog legacy/native and resolves legacy by default", () => {
@@ -242,6 +261,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -415,6 +435,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -428,6 +449,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -445,6 +467,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -462,6 +485,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -479,6 +503,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -499,6 +524,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -543,6 +569,7 @@ describe("public policy parser and resolver contract", () => {
       rerankTopN: "off",
       authErrors: "legacy",
       truncatedResponses: "legacy",
+      recordedFinishReason: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",

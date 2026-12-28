@@ -30,6 +30,7 @@ Options:
                         cohereOutputDimension=off|honor,
                         rerankTopN=off|limit,
                         authErrors=legacy|native, modelCatalog=legacy|native,
+                        recordedFinishReason=off|keep,
                         developerMessages=off|match, replayedFunctionCalls=off|keep,
                         truncatedResponses=legacy|native, cohereContentStart=legacy|native
                         Overrides individual llm.policy keys (default: the first value of each)

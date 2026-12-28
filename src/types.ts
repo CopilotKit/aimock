@@ -2070,6 +2070,12 @@ export interface AimockPolicy {
    */
   truncatedResponses?: "legacy" | "native";
   /**
+   * Whether record mode saves that the provider's token limit cut a reply off. Default "off"
+   * saves no finish reason, so the recording replays as a complete reply. "keep" saves
+   * `finishReason: "length"`, which replay serves without this option.
+   */
+  recordedFinishReason?: "off" | "keep";
+  /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list
    * when the request sends `anthropic-version`, or `x-api-key` without `Authorization`.

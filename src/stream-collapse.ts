@@ -149,7 +149,10 @@ export interface CollapseResult {
    * `response.usage` override shape before persisting.
    */
   usage?: Record<string, unknown>;
-  /** `"length"` when the provider's token limit cut the reply off; absent for every other reason. */
+  /**
+   * `"length"` when the provider's token limit cut the reply off; absent for every other reason
+   * (internal collapse functions only; the exported ones never set it).
+   */
   finishReason?: "length";
   /**
    * Function calls. An OpenAI Responses `function_call` item's `namespace` is
@@ -521,7 +524,17 @@ function extractSSEData(lines: string[]): string | undefined {
  * {@link collapseOpenAISSEWithResponsesTools}.
  */
 export function collapseOpenAISSE(rawBody: string): CollapseResult {
-  return withoutResponsesToolFields(collapseOpenAISSEWithResponsesTools(rawBody));
+  return withoutFinishReason(
+    withoutResponsesToolFields(collapseOpenAISSEWithResponsesTools(rawBody)),
+  );
+}
+
+/** The result of the exported collapse functions, which do not report a `finishReason`. */
+function withoutFinishReason(collapsed: CollapseResult): CollapseResult {
+  if (collapsed.finishReason === undefined) return collapsed;
+  const result: CollapseResult = { ...collapsed };
+  delete result.finishReason;
+  return result;
 }
 
 /**
@@ -1209,6 +1222,11 @@ export function collapseResponsesJSON(body: Record<string, unknown>): CollapseRe
  * `citations`.
  */
 export function collapseAnthropicSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseAnthropicSSEWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseAnthropicSSE} keeping `finishReason`, for the recorder. */
+export function collapseAnthropicSSEWithFinishReason(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const citations = new CitationRecording("anthropic");
@@ -1503,7 +1521,13 @@ export function responsesGeneratedFile(
   return { mimeType: `image/${format}`, data: item.result };
 }
 
+/** Collapse a Gemini `streamGenerateContent` SSE stream into a single response. */
 export function collapseGeminiSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseGeminiSSEWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseGeminiSSE} keeping `finishReason`, for the recorder. */
+export function collapseGeminiSSEWithFinishReason(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const lines = splitSSEEvents(body);
@@ -1834,6 +1858,11 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
  *   event: content-delta\ndata: {"type":"content-delta","delta":{"message":{"content":{"text":"Hello"}}}}\n\n
  */
 export function collapseCohereSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseCohereSSEWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseCohereSSE} keeping `finishReason`, for the recorder. */
+export function collapseCohereSSEWithFinishReason(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const blocks = splitSSEEvents(body);
@@ -2138,6 +2167,11 @@ function decodeEventStreamFrames(buf: Buffer): {
  *   contentBlockDelta, contentBlockStart, etc.
  */
 export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
+  return withoutFinishReason(collapseBedrockEventStreamWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseBedrockEventStream} keeping `finishReason`, for the recorder. */
+export function collapseBedrockEventStreamWithFinishReason(rawBody: Buffer): CollapseResult {
   // Bound the input under V8's max string length before decoding: `content` /
   // `reasoning` / a tool call's `arguments` accumulate across frames and can
   // never exceed the total decoded bytes, so capping the input buffer bounds
@@ -2702,7 +2736,7 @@ export function collapseStreamingResponse(
     body,
     logger,
   );
-  return collapsed && withoutResponsesToolFields(collapsed);
+  return collapsed && withoutFinishReason(withoutResponsesToolFields(collapsed));
 }
 
 /**
@@ -2729,7 +2763,7 @@ export function collapseStreamingResponseWithResponsesTools(
 
   if (ct.includes("application/vnd.amazon.eventstream")) {
     const buf = typeof body === "string" ? Buffer.from(body, "binary") : body;
-    return complete(collapseBedrockEventStream(buf));
+    return complete(collapseBedrockEventStreamWithFinishReason(buf));
   }
 
   if (ct.includes("application/x-ndjson")) {
@@ -2758,16 +2792,16 @@ export function collapseStreamingResponseWithResponsesTools(
       case "byteplus":
         return complete(collapseOpenAISSEWithResponsesTools(str));
       case "anthropic":
-        return complete(collapseAnthropicSSE(str));
+        return complete(collapseAnthropicSSEWithFinishReason(str));
       case "gemini":
       case "vertexai":
-        return complete(collapseGeminiSSE(str));
+        return complete(collapseGeminiSSEWithFinishReason(str));
       case "gemini-interactions":
         return complete(collapseGeminiInteractionsSSE(str));
       case "cohere":
-        return complete(collapseCohereSSE(str));
+        return complete(collapseCohereSSEWithFinishReason(str));
       case "bedrock":
-        return complete(collapseAnthropicSSE(str));
+        return complete(collapseAnthropicSSEWithFinishReason(str));
       default:
         logger?.warn(
           `[stream-collapse] unknown SSE provider "${providerKey}", falling back to OpenAI SSE format`,

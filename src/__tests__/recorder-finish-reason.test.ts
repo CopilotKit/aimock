@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LLMock } from "../llmock.js";
-import type { FixtureFile, FixtureResponse, RecordProviderKey } from "../types.js";
+import { collapseOpenAISSE, collapseStreamingResponse } from "../stream-collapse.js";
+import type { AimockPolicy, FixtureFile, FixtureResponse, RecordProviderKey } from "../types.js";
 
 const USER = "Write a long story";
 const CLAUDE = "/model/anthropic.claude-sonnet-4-5-v1:0";
@@ -148,7 +149,11 @@ async function ask(mock: LLMock, wire: Wire): Promise<string> {
 }
 
 /** Serve `response` as the provider, record it, and replay the recording offline. */
-async function recordAndReplay(wire: Wire, response: FixtureResponse) {
+async function recordAndReplay(
+  wire: Wire,
+  response: FixtureResponse,
+  policy: AimockPolicy = { recordedFinishReason: "keep" },
+) {
   const fixturePath = mkdtempSync(join(tmpdir(), "aimock-finish-reason-"));
   cleanups.push(() => rmSync(fixturePath, { recursive: true, force: true }));
 
@@ -156,6 +161,7 @@ async function recordAndReplay(wire: Wire, response: FixtureResponse) {
   upstream.on({ userMessage: USER }, response);
   const recorder = await start({
     record: { providers: { [wire.provider]: upstream.url }, fixturePath },
+    policy: { truncatedResponses: "native", ...policy },
   });
   const live = await ask(recorder, wire);
 
@@ -188,6 +194,26 @@ describe("recording a reply cut off by its token limit", () => {
 
     expect(recorded).toMatchObject({ toolCalls: [{ name: "save" }], finishReason: "length" });
     expect(replayed).toContain(wires[name].native);
+  });
+
+  it.each(Object.entries(wires))("%s saves no finish reason by default", async (_, wire) => {
+    const { live, recorded, replayed } = await recordAndReplay(
+      wire,
+      { content: "Once upon a", finishReason: "length" },
+      {},
+    );
+
+    expect(live).toContain(wire.native);
+    expect(recorded).not.toHaveProperty("finishReason");
+    expect(replayed).not.toContain(wire.native);
+  });
+
+  it("is not in the results of the exported collapse functions", () => {
+    const body = 'data: {"choices":[{"delta":{"content":"Once"},"finish_reason":"length"}]}\n\n';
+    expect(collapseOpenAISSE(body)).toEqual({ content: "Once" });
+    expect(collapseStreamingResponse("text/event-stream", "openai", body)).toEqual({
+      content: "Once",
+    });
   });
 
   it.each(Object.entries(wires))("%s adds nothing for a complete reply", async (_, wire) => {
