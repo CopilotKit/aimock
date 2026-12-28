@@ -8,6 +8,7 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
+  | { ok: true; key: "recordedEmbeddings"; value: "first" | "all" }
   | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
   | { ok: true; key: "cohereOutputDimension"; value: "off" | "honor" }
   | { ok: true; key: "cohereReasoning"; value: "text" | "thinking" }
@@ -27,6 +28,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
+  }
+  if (key === "recordedEmbeddings") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "first" || normalized === "all") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "first" or "all".' };
   }
   if (key === "rerankTopN") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -98,6 +106,7 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "recordedEmbeddings") target.recordedEmbeddings = entry.value;
   else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
   else if (entry.key === "cohereReasoning") target.cohereReasoning = entry.value;
@@ -160,6 +169,7 @@ export function resolvePolicy(
   return Object.freeze({
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
+    recordedEmbeddings: request.recordedEmbeddings ?? server.recordedEmbeddings ?? "first",
     ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     cohereOutputDimension: request.cohereOutputDimension ?? server.cohereOutputDimension ?? "off",
     rerankTopN: request.rerankTopN ?? server.rerankTopN ?? "off",

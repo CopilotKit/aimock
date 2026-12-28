@@ -843,6 +843,13 @@ export interface ErrorResponse {
 export interface EmbeddingResponse {
   embedding: number[];
   /**
+   * One vector per input, in input order, with the reply's usage. `/v1/embeddings`
+   * serves it when it holds as many vectors as the request has inputs; otherwise
+   * every input gets `embedding`. The recorder writes it when
+   * `policy.recordedEmbeddings` is "all".
+   */
+  embeddingBatch?: { embeddings: number[][]; usage?: ResponseOverrides["usage"] };
+  /**
    * Exact Cohere integer embeddings keyed by `embedding_types` name, one
    * vector per type (the first text's, like `embedding`). Cohere replay
    * serves these for their keys instead of deriving them from `embedding`.
@@ -2038,6 +2045,12 @@ export type ResponsesToolsMode = "legacy" | "extended";
 export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
+  /**
+   * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
+   * the first vector, which replay repeats for every input. "all" also saves every vector and
+   * the usage in `embeddingBatch`, which replay serves without this option.
+   */
+  recordedEmbeddings?: "first" | "all";
   /**
    * How Ollama `/api/chat` requests read tool call ids. Default "off" numbers the calls
    * `call_0`, `call_1`, ... and gives tool results no id. "keep" uses the ids the client sent

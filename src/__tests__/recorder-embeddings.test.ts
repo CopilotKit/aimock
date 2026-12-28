@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createServer, type ServerInstance } from "../server.js";
 import { loadFixturesFromDir } from "../fixture-loader.js";
-import type { Fixture, RecordProviderKey } from "../types.js";
+import type { AimockPolicy, Fixture, RecordProviderKey } from "../types.js";
 
 type Json = Record<string, unknown>;
 
@@ -62,14 +62,20 @@ const post = (server: ServerInstance, route: string, body: Json) =>
     body: JSON.stringify(body),
   });
 
-async function roundTrip(provider: RecordProviderKey, route: string, request: Json, body: Json) {
+async function roundTrip(
+  provider: RecordProviderKey,
+  route: string,
+  request: Json,
+  body: Json,
+  policy?: AimockPolicy,
+) {
   const fixturePath = fs.mkdtempSync(path.join(os.tmpdir(), "aimock-embeddings-"));
   cleanups.push(() => fs.rmSync(fixturePath, { recursive: true, force: true }));
   const providers = { [provider]: await upstreamReturning(body) };
-  const recorder = await serve([], { record: { providers, fixturePath } });
+  const recorder = await serve([], { record: { providers, fixturePath }, policy });
   const relayed = await post(recorder, route, request);
   expect(relayed.status).toBe(200);
-  await relayed.text();
+  expect(await relayed.text()).toBe(JSON.stringify(body));
 
   const fixtures = loadFixturesFromDir(fixturePath);
   const replayed = await post(await serve(fixtures), route, request);
@@ -87,6 +93,91 @@ describe("recorder: Gemini embedContent", () => {
       expect(await replayed.text()).toBe(JSON.stringify(body));
     });
   }
+});
+
+describe("recorder: OpenAI embeddings", () => {
+  const ROUTE = "/v1/embeddings";
+  const model = "text-embedding-3-small";
+  const vectors = [
+    [0.5, -0.25],
+    [0.125, 1],
+    [-1, 0.75],
+  ];
+  const usage = { prompt_tokens: 7, total_tokens: 7 };
+  const list = (embeddings: unknown[], order = embeddings.map((_, i) => i)) => ({
+    object: "list",
+    data: order.map((index) => ({ object: "embedding", index, embedding: embeddings[index] })),
+    model,
+    usage,
+  });
+  const all: AimockPolicy = { recordedEmbeddings: "all" };
+  const texts = ["a", "b", "c"];
+
+  const batches: Array<[string, Json, Json, number[][]]> = [
+    ["strings", { input: texts }, list(vectors), vectors],
+    ["token arrays", { input: [[1, 2], [3], [4]] }, list(vectors), vectors],
+    ["out-of-order indexes", { input: texts }, list(vectors, [2, 0, 1]), vectors],
+    ["a one-input array", { input: ["a"] }, list([vectors[0]]), [vectors[0]]],
+    ["one token array", { input: [1, 2, 3] }, list([vectors[0]]), [vectors[0]]],
+    ["a string", { input: "a" }, list([vectors[0]]), [vectors[0]]],
+  ];
+  for (const [name, params, body, expected] of batches) {
+    it(`records and replays every vector and the usage for ${name}`, async () => {
+      const request = { model, ...params };
+      const { fixtures, replayed } = await roundTrip("openai", ROUTE, request, body, all);
+
+      expect(fixtures.map((f) => f.response)).toEqual([
+        { embedding: expected[0], embeddingBatch: { embeddings: expected, usage } },
+      ]);
+      expect(await replayed.json()).toEqual(list(expected));
+    });
+
+    it(`keeps the first vector only by default for ${name}`, async () => {
+      const request = { model, ...params };
+      const { fixtures, replayed } = await roundTrip("openai", ROUTE, request, body);
+
+      const first = (body.data as Array<{ embedding: number[] }>)[0].embedding;
+      expect(fixtures.map((f) => f.response)).toEqual([{ embedding: first }]);
+      expect(await replayed.json()).toEqual({
+        ...list(expected.map(() => first)),
+        usage: { prompt_tokens: 0, total_tokens: 0 },
+      });
+    });
+  }
+
+  it("replays base64 vectors as base64 and as floats", async () => {
+    const request = { model, input: texts, encoding_format: "base64" };
+    const body = list(vectors.map(float32Base64));
+    const { fixtures, replayed } = await roundTrip("openai", ROUTE, request, body, all);
+
+    expect(await replayed.json()).toEqual(body);
+    const floats = await post(await serve(fixtures), ROUTE, { model, input: texts });
+    expect(await floats.json()).toEqual(list(vectors));
+  });
+
+  it("records an Azure deployment the same way", async () => {
+    const route = "/openai/deployments/emb/embeddings?api-version=2024-10-21";
+    const request = { model, input: texts };
+    const { replayed } = await roundTrip("azure", route, request, list(vectors), all);
+    expect(await replayed.json()).toEqual(list(vectors));
+  });
+
+  it("records only the first vector when another one is unreadable", async () => {
+    const body = list([vectors[0], "not base64!", vectors[2]]);
+    const request = { model, input: texts };
+    const { fixtures } = await roundTrip("openai", ROUTE, request, body, all);
+    expect(fixtures.map((f) => f.response)).toEqual([{ embedding: vectors[0] }]);
+  });
+
+  it("repeats `embedding` when the batch does not hold one vector per input", async () => {
+    const response = { embedding: [9], embeddingBatch: { embeddings: vectors, usage } };
+    const server = await serve([{ match: { inputText: "a" }, response }]);
+    const replayed = await post(server, ROUTE, { model, input: ["a", "b"] });
+    expect(await replayed.json()).toEqual({
+      ...list([[9], [9]]),
+      usage: { prompt_tokens: 0, total_tokens: 0 },
+    });
+  });
 });
 
 describe("recorder: Cohere v2 embed", () => {

@@ -1500,6 +1500,13 @@ try {
           captures to add this match data.
         </p>
         <p>
+          By default an OpenAI <code>/v1/embeddings</code> recording keeps only the first vector,
+          which replay repeats for every input, and no <code>usage</code>. Record with
+          <code>--policy recordedEmbeddings=all</code> to keep every vector and the
+          <code>usage</code>. Replay does not need the option. See
+          <a href="/embeddings#recording-every-vector">Recording Every Vector</a>.
+        </p>
+        <p>
           Cohere <code>/v2/embed</code> recordings save the <code>float</code> vector as
           <code>embedding</code>, or the decoded floats of a <code>base64</code>-only reply. Integer
           types recorded next to them go in <code>embeddingsByType</code> and replay exactly; see

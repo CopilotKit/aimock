@@ -31,6 +31,7 @@ interface AimockPolicy {
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
+    recordedEmbeddings?: "first" | "all";
     recordedFinishReason?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
@@ -237,6 +238,10 @@ type EmbeddingFixtureOpts = Pick<FixtureOpts, "latency" | "chaos">;
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: {
+        embeddings: number[][];
+        usage?: ResponseOverrides["usage"];
+    };
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];
