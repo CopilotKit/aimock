@@ -29,6 +29,7 @@ interface AimockPolicy {
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
+    recordedFinishReason?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     rerankTopN?: "off" | "limit";

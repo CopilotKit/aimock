@@ -1036,6 +1036,7 @@ export interface AimockPolicy {
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
     ollamaToolCallIds?: "off" | "keep";
+    recordedFinishReason?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     rerankTopN?: "off" | "limit";
@@ -1706,6 +1707,7 @@ export interface CollapseResult {
     // (undocumented)
     droppedChunks?: number;
     files?: FixtureGeneratedFile[];
+    finishReason?: "length";
     // (undocumented)
     firstDroppedSample?: string;
     harmonyNote?: string;
@@ -4870,6 +4872,7 @@ export function proxyAndRecord(req: http$1.IncomingMessage, res: http$1.ServerRe
     logger: Logger;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
+    policy?: AimockPolicy;
     journal?: Journal;
 }, rawBody?: string | Buffer, options?: ProxyOptions): Promise<ProxyOutcome>;
 
