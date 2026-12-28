@@ -1,290 +1,175 @@
 {
-  "lastScan": "2026-12-28T17:01:39.315Z",
+  "generatedAt": "2026-12-28T17:15:28Z",
   "adopters": [
     {
-      "repo": "2dotd/form-filling",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "969981/karakeep",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "AbhiGomra/claw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "ackness/covel",
-      "stars": 0,
+      "repo": "openclaw/openclaw",
+      "stars": 396975,
       "isFork": false,
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "adudley78/credenzo",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "affromero/flight-finder",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "ag-ui-protocol/ag-ui",
-      "stars": 23651,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "agentskillexchange/skills",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "aiappsgbb/kratos-agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "AIstar007/Dynamic_UI_with_Voice_Integration",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "AlanSmithDev/ma-copilotkit",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "alpic-ai/skybridge",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "amjadiqbal/tanstack-ai-rag",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "amo-tech-ai/ipix",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "amoai-tech/contest",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "amoai-tech/ipix-open",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "amoai-tech/ipixai",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "amoai-tech/mde-openbotv2",
-      "stars": 0,
+      "repo": "langgenius/dify",
+      "stars": 163873,
       "isFork": false,
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "andrei-ignat-AI/COS.ai",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "aniruddhaadak80/herclew",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "apache/camel",
-      "stars": 6452,
-      "isFork": false,
-      "channels": [
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "App-netizen-arch/special-octo-chainsaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "appwrite/appwrite",
-      "stars": 59116,
+      "stars": 59531,
       "isFork": false,
       "channels": [
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "Army161/mastra",
-      "stars": 0,
+      "repo": "CherryHQ/cherry-studio",
+      "stars": 54899,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "ComposioHQ/composio",
+      "stars": 31791,
       "isFork": false,
       "channels": [
         "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "atomicstrata/llm-wiki-compiler",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "ayushozha/blackbox-economy",
-      "stars": 0,
+      "repo": "karakeep-app/karakeep",
+      "stars": 31560,
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "azents/azents",
-      "stars": 0,
+      "repo": "mastra-ai/mastra",
+      "stars": 30402,
       "isFork": false,
       "channels": [
-        "container",
+        "package",
+        "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "barockok/slaude",
-      "stars": 0,
+      "repo": "ag-ui-protocol/ag-ui",
+      "stars": 24060,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "MoonshotAI/kimi-code",
+      "stars": 8510,
+      "isFork": false,
+      "channels": [
+        "package"
+      ]
+    },
+    {
+      "repo": "TanStack/ai",
+      "stars": 3456,
       "isFork": false,
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "beardedtim/tuke",
-      "stars": 0,
+      "repo": "Checkmk/checkmk",
+      "stars": 2703,
       "isFork": false,
       "channels": [
-        "container"
-      ],
-      "missedRuns": 0
+        "package"
+      ]
     },
     {
-      "repo": "benomahony/overwatch",
-      "stars": 0,
+      "repo": "Zoo-Code-Org/Zoo-Code",
+      "stars": 2220,
       "isFork": false,
       "channels": [
+        "package",
+        "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "blashira/awesome-llm-apps",
-      "stars": 0,
+      "repo": "SimonSchubert/LinuxCommandLibrary",
+      "stars": 2203,
+      "isFork": false,
+      "channels": [
+        "package",
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "botiverse/oar",
+      "stars": 936,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "liveloveapp/hashbrown",
+      "stars": 740,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "thushan/olla",
+      "stars": 363,
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "mattermost/mattermost-plugin-agents",
+      "stars": 259,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "cacheplane/b4run",
+      "stars": 246,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "cacheplane/threadplane",
+      "stars": 167,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
     },
     {
       "repo": "BodhiSearch/BodhiApp",
@@ -293,901 +178,7 @@
       "channels": [
         "package",
         "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "borealBytes/my-farm-advisor",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "botiverse/oar",
-      "stars": 909,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "brikkoAI/brikko-studio",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "bryanunitek/UniCORE.OpenClaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "bryanunitek/UniSaaS.UniCORE.OpenClaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "cacheplane/angular-agent-framework",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "cacheplane/dawnai",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "cacheplane/threadplane",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "canquedehuiyi-cpu/xiongbao",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "canquedehuiyi-cpu/xiongbaowork",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "CarlosVera81/basalto",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "chaineasy-ai/alice-agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Checkmk/checkmk",
-      "stars": 2686,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "CherryHQ/cherry-studio",
-      "stars": 54668,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "chinhanxt/NaN-EcoNet",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "container",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "cjcrist/notebooklm-lite",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "clyphy/entwinement",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "cndoit18/dsh-forge",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "codespar/codespar-core",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "ComposioHQ/composio",
-      "stars": 31700,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Conte777/mermaid-inline",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "corovcam/Universal-Object-Mapping",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "cortexkit/magic-context",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "cprice-ping/AG-UI-Travel-Agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "currentai-org/alpha",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "damianlevy1987-prog/pi-test",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "daniprol/pyox-agents",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "deb538/AGUI-A2UI-ADK",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "DeclanErice/LLMBasedTripAssistant",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "deepnote/vscode-deepnote",
-      "stars": 48,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Deva-me-AI/genie-openclaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "devSejung/platformclaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "dinwun450/FIFA-World-Cup-2026-App-with-Copilotkit",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "djshababkhan/awesome-llm-apps",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "drexc/Andy-Agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "eliezeraugust0/OpenClaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "EmberAGI/arbitrum-vibekit",
-      "stars": 53,
-      "isFork": false,
-      "channels": [
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "EsrakFahim/my-ag-ui-app",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "evanholmes/megaphone",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "EvoLinkAI/sparse-kernel",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "felipevisu/POC",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "ferro269/awesome-llm-apps-IMPORT-",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "FishRaposo/kiwi-code",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "fulgidus/senso",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "general-intelligence-systems/ag-ui",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "getloopscale/loopzero-sdk",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "GoatInAHat/PaperVizAgent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Gokhulnath/harness-xray",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "GSM2017PMK-OSV/main-trunk",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "hamchowderr/braynee",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "hamchowderr/foreman",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "hamchowderr/mastra-chat-kit",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Hieuej147/job-PhuQuoc",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "hnehlawy-sketch/noxil",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "htl-leo-novedu/novedu-app",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "hyperlocalise/hyperlocalise",
-      "stars": 20,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "IBRAHIM102005/Open_Claw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Innei/haklex",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "iskhakovt/cogmo",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "itsmejay80/keepsake",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "iwamot/welt-samples",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jakubzika/i-love-moms",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jeevithg090/Steward",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jerelvelarde/copilotkit-engineering-map",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jerelvelarde/cpk-pm-demo",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jerelvelarde/functional-copilots",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jerelvelarde/generative-ui-london-hackathon-starter",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jessefreeman/ai-for-dev",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "johnfink8/mise",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jolearningusa/llm-courses",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jpr5/claude-state",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 1
-    },
-    {
-      "repo": "jpr5/waypoint",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 1
-    },
-    {
-      "repo": "Juanqu261/agentic_dev",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "JustYannicc/basalt",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "jvkassi/synelia-bot",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "karakeep-app/karakeep",
-      "stars": 31344,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "KeepOak/Branch-Agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "kevin272/openclaww",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Kishore-Nair/Kestral2.0",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "KMiya84377/techbookfest21-frontend",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "kodjobaah/moda-interact-background",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "kodjobaah/moda-interact-workspace",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "KrishnaAsati16/AI-Financial-Coach-Agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "labri-progress/what-are-they-doing",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "langgenius/dify",
-      "stars": 163468,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "leepokai/Codync",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "lif3ng/copilotkit-docs-cn",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "liuda1999/Quiet-Core-bot",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "liveloveapp/hashbrown",
-      "stars": 738,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "lorcan35/TinkerClaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Love-Gwen2025/openclaw-dev-custom",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "lxdlam/pi-bifrost-provider",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "lzy18001500226/MoSim",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "maceip/zode-agent",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "MadonnaMat/intellivault",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container",
-        "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "marieai/marie-ai",
@@ -1197,28 +188,813 @@
         "package",
         "container",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "mastra-ai/mastra",
-      "stars": 30321,
+      "repo": "orka-agents/orka",
+      "stars": 56,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "EmberAGI/arbitrum-vibekit",
+      "stars": 53,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "deepnote/vscode-deepnote",
+      "stars": 48,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "azents/azents",
+      "stars": 15,
+      "isFork": false,
+      "channels": [
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "souvikinator/fusen",
+      "stars": 6,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "hailanbb/ai-tools",
+      "stars": 4,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "amoai-tech/ipixai",
+      "stars": 1,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "getloopscale/loopzero-sdk",
+      "stars": 1,
       "isFork": false,
       "channels": [
         "package",
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "mattermost/mattermost-plugin-agents",
-      "stars": 259,
+      "repo": "pwwang/smart-cyto",
+      "stars": 1,
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "2710-bhushan/Generative-AI-Projects",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "2dotd/form-filling",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "969981/karakeep",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "Aafff623/github-idea-project",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "AbdAlnaserTech/Awesome-LLM-Apps",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "aiappsgbb/kratos-agent",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "AIstar007/Dynamic_UI_with_Voice_Integration",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "AlanSmithDev/ma-copilotkit",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "alpoxdev/openbot",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "amo-tech-ai/ipix",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "amoai-tech/ipix-open",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package"
+      ]
+    },
+    {
+      "repo": "andrei-ignat-AI/COS.ai",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "answerLoops/answerLoops",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "App-netizen-arch/special-octo-chainsaw",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "argus-code-scanning/argus-codescan-mcp",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "ArlindNocaj/copilot-sdk-ag-ui-frontend-demo",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "ash-5824/meridian",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "atomicstrata/llm-wiki-compiler",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "ayushozha/blackbox-economy",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "baisakib534-hue/opencure",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "bgrgicak/Roomy",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "blashira/awesome-llm-apps",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "canquedehuiyi-cpu/xiongbao",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "canquedehuiyi-cpu/xiongbaowork",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "cberguno/OpenBot",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "chaineasy-ai/alice-agent",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "CharlesHoskinson/dancesWithClaws",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "chinhanxt/NaN-EcoNet",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "container",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "cjcrist/notebooklm-lite",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "cndoit18/dsh-forge",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "code-abdulrehman/agent-skills",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "codespar/codespar-core",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "Conte777/mermaid-inline",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "corbitsdev/workbench",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "corovcam/Universal-Object-Mapping",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "cprice-ping/AG-UI-Travel-Agent",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "currentai-org/alpha",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "damianlevy1987-prog/pi-test",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "daniprol/pyox-agents",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "deb538/AGUI-A2UI-ADK",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "DeclanErice/LLMBasedTripAssistant",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "dinwun450/FIFA-World-Cup-2026-App-with-Copilotkit",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "djshababkhan/awesome-llm-apps",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "EsrakFahim/my-ag-ui-app",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "evanholmes/megaphone",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "felipevisu/POC",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "ferro269/awesome-llm-apps-IMPORT-",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "fulgidus/senso",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "gabrielmoreira/agent-skills-mirror",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "gagan114662/openbot",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "general-intelligence-systems/ag-ui",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "GoatInAHat/toolfactory",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "Gokhulnath/harness-xray",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "hamchowderr/braynee",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "hamchowderr/foreman",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "npx"
+      ]
+    },
+    {
+      "repo": "hamchowderr/mastra-chat-kit",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "hasanshahriar32/npm-supply-chain-research",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "Hieuej147/job-PhuQuoc",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "highflame-ai/codeoid",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "hotlinehq/hotline",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "htl-leo-novedu/novedu-app",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "idarpansharma/Advanced-AI-ML-Projects",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "itsmejay80/keepsake",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "ixtalishgirl/openbot-copilotkit",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "jaggadhaliwal/fenix-os-agenticsquad",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jakubzika/i-love-moms",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jerelvelarde/copilotkit-engineering-map",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jerelvelarde/cpk-pm-demo",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "jerelvelarde/functional-copilots",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "jerelvelarde/generative-ui-london-hackathon-starter",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jessefreeman/ai-for-dev",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container",
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "johnfink8/mise",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jpr5/waypoint",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "Juanqu261/agentic_dev",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "JustYannicc/basalt",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "jvkassi/synelia-bot",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "kendoriddy/plugiq-agentforce",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "KMiya84377/techbookfest21-frontend",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "kodjobaah/moda-interact-background",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "kodjobaah/moda-interact-workspace",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container",
+        "npx"
+      ]
+    },
+    {
+      "repo": "KrishnaAsati16/AI-Financial-Coach-Agent",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "lawrence3699/agent-skills-corpus",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "leepokai/Codync",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "lif3ng/copilotkit-docs-cn",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "container"
+      ]
+    },
+    {
+      "repo": "lxdlam/pi-bifrost-provider",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "MadonnaMat/intellivault",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container",
+        "symbol"
+      ]
+    },
+    {
+      "repo": "mattbutlerengineering/ai-tooling",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
     },
     {
       "repo": "miantiao-me/github-stars",
@@ -1228,35 +1004,23 @@
         "container",
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "miguelbranco80/openclaw-bug-origins",
+      "repo": "michaelslain/bismuth",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "npx"
+      ]
     },
     {
-      "repo": "mittai17/zovyx",
+      "repo": "Montte-erp/montte-nx",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "MoonshotAI/kimi-code",
-      "stars": 8470,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "npx"
+      ]
     },
     {
       "repo": "MriBoyd/ansam-v0.1",
@@ -1264,17 +1028,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "mushfiqP/openclaw-android-assistant-f",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "mxmzb/example-app-web-component",
@@ -1282,8 +1036,16 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "nareinnprs-create/ORBO",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package",
+        "symbol"
+      ]
     },
     {
       "repo": "Near-One/nomadic-ironclaw",
@@ -1291,45 +1053,23 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "nilsenm/siraGPT",
+      "repo": "ngophatneknha/ai-engineering-hub",
       "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "niroopn2005-art/vertex-ai",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "nubjs/build-jail-corpus",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "octelium/octelium",
-      "stars": 4288,
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "Nox-HQ/nox",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
     },
     {
       "repo": "okrbest/okrbest-plugin-agents",
@@ -1337,8 +1077,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "OpenBox-AI/openbox-copilotkit-sdk",
@@ -1346,44 +1085,15 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "openclaw/openclaw",
-      "stars": 396572,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "openstory-so/openstory",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "orka-agents/orka",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "P1R4N351/astroclaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "symbol"
+      ]
     },
     {
       "repo": "Parth-Singla-123/Unified-Chat-Search",
@@ -1391,45 +1101,15 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "patrickbrandao/white-wizard",
+      "repo": "phaseoteam/Phaseo",
       "stars": 0,
       "isFork": false,
       "channels": [
         "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "piepiaspace/effect-tavern",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "symbol"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "pixtuoid/pixtuoid",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "podhmo/llm-wiki-compiler",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "portofcontext/agent-voyager-project",
@@ -1437,18 +1117,15 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "prismalens/prismalens",
+      "repo": "Prasanth595/OpenBot-mirror",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "Pro-GenAI/Agent-RT",
@@ -1457,8 +1134,7 @@
       "channels": [
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "prompt-edu/prompt",
@@ -1466,8 +1142,15 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "pylabharatreddy/Agentic-AI",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
     },
     {
       "repo": "qw457812/copilotkit-langgraph-fastapi",
@@ -1475,19 +1158,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "RandomCodeSpace/unified-agent-manager",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx",
-        "symbol",
-        "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "reclear-io/llmref",
@@ -1497,8 +1168,15 @@
         "container",
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "Reeti05Agarwal/Agentic_AI",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
     },
     {
       "repo": "Remi-537/awesome-llm-apps",
@@ -1506,33 +1184,24 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Rikinshah787/opensource-muse",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "robertziel/busyyaks",
+      "stars": 0,
+      "isFork": false,
       "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
+        "symbol"
+      ]
     },
     {
-      "repo": "rongxinzy/RongxinAI",
+      "repo": "robinbril/lode",
+      "stars": 0,
+      "isFork": false,
       "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
+        "package",
+        "symbol"
+      ]
     },
     {
       "repo": "rophy/opencode-rc",
@@ -1540,17 +1209,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Rubio-Enterprises/.github",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "ruinosus/foundry-assured",
@@ -1558,8 +1217,7 @@
       "isFork": false,
       "channels": [
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "Ruthvik219/AI-Financial-coach-Agent",
@@ -1567,17 +1225,15 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "saadshahd/roundup",
-      "stars": 5,
+      "repo": "salilvnair/daakia",
+      "stars": 0,
       "isFork": false,
       "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "symbol"
+      ]
     },
     {
       "repo": "sarahcodeswell/sarahsbooks",
@@ -1585,28 +1241,7 @@
       "isFork": false,
       "channels": [
         "npx"
-      ],
-      "missedRuns": 1
-    },
-    {
-      "repo": "seek4coherence/Zoo-Code",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "SerotoLabs/tashan",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "Shards-foundation/ShardsOpenBot",
@@ -1615,8 +1250,7 @@
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "sherhanfsl/copilot",
@@ -1627,25 +1261,15 @@
         "container",
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "Shubhamsaboo/awesome-llm-apps",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "sievepub-2000/octocode",
+      "repo": "shuowu/pi-tree",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "npx"
+      ]
     },
     {
       "repo": "signalridge/aisdk-go",
@@ -1654,19 +1278,7 @@
       "channels": [
         "container",
         "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "SimonSchubert/LinuxCommandLibrary",
-      "stars": 2187,
-      "isFork": false,
-      "channels": [
-        "package",
-        "container",
-        "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "singhrahul7988/Jenny-AI-bookmarker",
@@ -1674,16 +1286,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "SkillNerds/xskill",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
+      ]
     },
     {
       "repo": "SouvikJoy/clover-platform",
@@ -1691,43 +1294,32 @@
       "isFork": false,
       "channels": [
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "supabitapp/supaterm",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "supabitapp/supaterm-legacy",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "tanaabased/openclaw-agent-system",
+      "repo": "stefanhoelzl/codehydra",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+        "symbol"
+      ]
     },
     {
-      "repo": "TanStack/ai",
-      "stars": 3443,
+      "repo": "streetsidesoftware/cspell-dicts",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "TayoAki/RPGCRM2",
+      "stars": 0,
       "isFork": false,
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "Teju63/financial-coach-agent",
@@ -1735,44 +1327,40 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "tess-fun/fleetreach",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "testomatio/explorbot",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
-    },
-    {
-      "repo": "thushan/olla",
-      "stars": 356,
-      "isFork": false,
-      "channels": [
-        "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "tomoasleep/claude-code-cloud-monitor",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "ThePlenkov/bro",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "tmoody1973/openbot",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "tomoasleep/ruboty-ai_agent",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
     },
     {
       "repo": "tothedarktowercame/futon0",
@@ -1781,17 +1369,7 @@
       "channels": [
         "container",
         "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "Tuvren/framework",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "Ugbot/london-A2UI",
@@ -1799,8 +1377,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "utpalmv/awesome-llm-apps",
@@ -1808,8 +1385,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "voxslopuli/agentsy",
@@ -1819,28 +1395,31 @@
         "package",
         "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "voxslopuli/opilot",
+      "repo": "wenrizc/AI-Multi-Window-Chat",
       "stars": 0,
       "isFork": false,
       "channels": [
-        "package",
-        "npx"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "W3JDev/hermes-platform",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "Xonars/dev.omalauncher-widgets-another",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "xzyozi/second-brain",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
     },
     {
       "repo": "YashSensei/Kirito-bot",
@@ -1849,8 +1428,7 @@
       "channels": [
         "package",
         "symbol"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "yashthakur1/Karakeep_16",
@@ -1858,8 +1436,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "yashthakur1/karakeepa",
@@ -1867,16 +1444,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "ysansan98/ant-chat",
-      "channels": [
-        "adopter-display"
-      ],
-      "missedRuns": 0,
-      "firstSeen": "2026-12-28T17:01:39.315Z"
+      ]
     },
     {
       "repo": "zain22972/Model_Pulse-",
@@ -1884,17 +1452,7 @@
       "isFork": false,
       "channels": [
         "container"
-      ],
-      "missedRuns": 0
-    },
-    {
-      "repo": "zcuss/zcusclaw",
-      "stars": 0,
-      "isFork": false,
-      "channels": [
-        "package"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
       "repo": "zmnatz/open-webui-plugin-protocol",
@@ -1903,19 +1461,153 @@
       "channels": [
         "container",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
     },
     {
-      "repo": "Zoo-Code-Org/Zoo-Code",
-      "stars": 2202,
+      "repo": "benomahony/overwatch",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "patrickbrandao/white-wizard",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "jpr5/claude-state",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol",
+        "npx"
+      ]
+    },
+    {
+      "repo": "Rubio-Enterprises/.github",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "SerotoLabs/tashan",
+      "stars": 0,
       "isFork": false,
       "channels": [
         "package",
-        "symbol",
         "npx"
-      ],
-      "missedRuns": 0
+      ]
+    },
+    {
+      "repo": "tess-fun/fleetreach",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "beardedtim/tuke",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "hyperlocalise/hyperlocalise",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "saadshahd/roundup",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "package"
+      ]
+    },
+    {
+      "repo": "MoleCP/MoleCP",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "adam65652010/SavedProject",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "cortexkit/cortexkit-e2e",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "fiorelorenzo/vera",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "npx"
+      ]
+    },
+    {
+      "repo": "kutetama/mykeep",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "container"
+      ]
+    },
+    {
+      "repo": "oxums/kild",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "peekayyychu/stock-advisor",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "ueberBrot/purgatory",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
+    },
+    {
+      "repo": "wevalue-consulting/escouade",
+      "stars": 0,
+      "isFork": false,
+      "channels": [
+        "symbol"
+      ]
     }
   ]
 }
