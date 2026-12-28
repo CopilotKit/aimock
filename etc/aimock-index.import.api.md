@@ -1680,7 +1680,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult;
 export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult;
 
 // @public
-export function collapseCohereSSE(rawBody: string, cohereReasoning?: AimockPolicy["cohereReasoning"]): CollapseResult;
+export function collapseCohereSSE(rawBody: string): CollapseResult;
 
 // @public
 export function collapseGeminiInteractionsSSE(rawBody: string): CollapseResult;

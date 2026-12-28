@@ -1819,7 +1819,14 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
  * Format:
  *   event: content-delta\ndata: {"type":"content-delta","delta":{"message":{"content":{"text":"Hello"}}}}\n\n
  */
-export function collapseCohereSSE(
+export function collapseCohereSSE(rawBody: string): CollapseResult {
+  return collapseCohereSSEWithReasoning(rawBody);
+}
+
+/**
+ * @internal {@link collapseCohereSSE} with `policy.cohereReasoning` applied, for the recorder.
+ */
+export function collapseCohereSSEWithReasoning(
   rawBody: string,
   cohereReasoning: AimockPolicy["cohereReasoning"] = "text",
 ): CollapseResult {
@@ -2748,7 +2755,7 @@ export function collapseStreamingResponseWithResponsesTools(
       case "gemini-interactions":
         return complete(collapseGeminiInteractionsSSE(str));
       case "cohere":
-        return complete(collapseCohereSSE(str, cohereReasoning));
+        return complete(collapseCohereSSEWithReasoning(str, cohereReasoning));
       case "bedrock":
         return complete(collapseAnthropicSSE(str));
       default:

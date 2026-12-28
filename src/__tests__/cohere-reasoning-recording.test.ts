@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadFixturesFromDir } from "../fixture-loader.js";
 import { createServer } from "../server.js";
-import { collapseCohereSSE } from "../stream-collapse.js";
+import { collapseCohereSSE, collapseCohereSSEWithReasoning } from "../stream-collapse.js";
 import type { AimockPolicy } from "../types.js";
 
 const MODEL = "command-a-reasoning-08-2025";
@@ -131,6 +131,10 @@ describe("cohereReasoning recording", () => {
   it("keeps the text of a delta that carries both fields", () => {
     const body = sse([part("content-delta", 0, { thinking: THINKING, text: ANSWER })]);
     expect(collapseCohereSSE(body)).toEqual({ content: ANSWER });
-    expect(collapseCohereSSE(body, "thinking")).toEqual({ content: ANSWER, reasoning: THINKING });
+    expect([body].map(collapseCohereSSE)).toEqual([{ content: ANSWER }]);
+    expect(collapseCohereSSEWithReasoning(body, "thinking")).toEqual({
+      content: ANSWER,
+      reasoning: THINKING,
+    });
   });
 });
