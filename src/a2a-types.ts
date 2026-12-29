@@ -18,6 +18,14 @@ export interface A2AMockOptions {
    * reject.
    */
   allowedHosts?: string[];
+  /**
+   * Match `/g` and `/y` message, task and streaming-task patterns from the
+   * start of the text on every request, and leave the caller's `lastIndex`
+   * alone (default: false). When off, `lastIndex` carries over between
+   * requests, so a repeated request can miss. Conversation patterns always
+   * match from the start.
+   */
+  statelessPatterns?: boolean;
 }
 
 export interface A2AAgentDefinition {
