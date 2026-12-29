@@ -11,6 +11,10 @@
 - Opt-in `policy.cohereOutputDimension: "honor"`: embeddings use `output_dimension` (#806)
 - Opt-in `policy.rerankTopN: "limit"`: `/v2/rerank` returns at most `top_n` results (#787, #788)
 
+### Fixed
+
+- A2A message and task patterns with `/g` or `/y` match each request from the start without changing the caller’s `lastIndex`.
+
 ## [1.62.0] - 2026-12-23
 
 ### Added

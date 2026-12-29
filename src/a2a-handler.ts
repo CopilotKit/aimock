@@ -9,7 +9,7 @@ import type {
   A2ATaskState,
 } from "./a2a-types.js";
 import { generateId } from "./helpers.js";
-import { ConversationStore, matchesConversation } from "./a2a-conversation.js";
+import { ConversationStore, matchesConversation as matchPattern } from "./a2a-conversation.js";
 import type { ConversationPatternEntry } from "./a2a-conversation.js";
 
 // ---- Pattern types ----
@@ -53,13 +53,6 @@ function extractText(params: unknown, skipNullParts = false): string {
     .filter((part) => typeof (skipNullParts ? part?.text : part!.text) === "string")
     .map((part) => part!.text as string)
     .join(" ");
-}
-
-function matchPattern(text: string, pattern: string | RegExp): boolean {
-  if (typeof pattern === "string") {
-    return text.includes(pattern);
-  }
-  return pattern.test(text);
 }
 
 export const TERMINAL_STATES: Set<string> = new Set([
@@ -113,11 +106,7 @@ export function createA2AMethods(
   function findMatch(text: string): PatternEntry | null {
     for (const agent of agents.values()) {
       for (const entry of agent.patterns) {
-        if (
-          entry.kind === "conversation"
-            ? matchesConversation(text, entry.pattern)
-            : matchPattern(text, entry.pattern)
-        ) {
+        if (matchPattern(text, entry.pattern)) {
           return entry;
         }
       }
@@ -347,8 +336,10 @@ export function findStreamingMatch(
 ): StreamingTaskPatternEntry | ConversationPatternEntry | null {
   for (const agent of agents.values()) {
     for (const entry of agent.patterns) {
-      if (entry.kind === "conversation" && matchesConversation(text, entry.pattern)) return entry;
-      if (entry.kind === "streamingTask" && matchPattern(text, entry.pattern)) {
+      if (
+        (entry.kind === "conversation" || entry.kind === "streamingTask") &&
+        matchPattern(text, entry.pattern)
+      ) {
         return entry;
       }
     }
