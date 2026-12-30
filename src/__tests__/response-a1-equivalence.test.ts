@@ -57,7 +57,8 @@ describe("A1 source ownership", () => {
     // (thinking-binding.ts), whose strict refusal is journalled like the others. strict: since
     // 1.56.0, the refusal of a tool_result for a server tool's srvtoolu_ id (claude-tool-search.ts),
     // journalled and rendered like the others. samplingRejection: `temperature` with `top_p`
-    // (sampling-params.ts), refused and journalled the same way.
+    // (sampling-params.ts), refused and journalled the same way. upstream: the
+    // `policy.toolResultPairing` check (tool-result-pairing.ts) asks if a miss may be proxied.
     [
       "messages.ts",
       {
@@ -66,9 +67,10 @@ describe("A1 source ownership", () => {
         fixtureMiss: 1,
         reasoningSuppression: 4,
         strict: 1,
+        upstream: 1,
       },
-      14,
-      7,
+      15,
+      8,
     ],
     // bedrock.ts samplingRejection: the same sampling refusal on InvokeModel and Converse
     // (refuseBedrockSampling), rendered and journalled like the thinking refusal.

@@ -720,6 +720,9 @@ describe("A8 complete strict adoption", () => {
       // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
       // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
       const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
+      // `policy.toolResultPairing` (tool-result-pairing.ts) reads whether a miss may go upstream
+      // once and journals its refusal, on Messages.
+      const addedToolResultPairing = file === "messages" ? 2 : 0;
       // Gemini :batchEmbedContents (#795) reads the fixture-miss decision once and journals a
       // strict refusal, like :embedContent.
       const addedBatchEmbed = file === "gemini-embeddings" ? 2 : 0;
@@ -735,6 +738,7 @@ describe("A8 complete strict adoption", () => {
           addedThoughtSignatures +
           addedServerToolResult +
           addedSamplingRejection +
+          addedToolResultPairing +
           addedBatchEmbed,
       );
       for (const statement of node.statements) {

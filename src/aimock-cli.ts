@@ -26,6 +26,7 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
+                        toolResultPairing=off|enforce,
                         recordedEmbeddings=first|all,
                         ollamaToolCallIds=off|keep,
                         cohereOutputDimension=off|honor,

@@ -316,6 +316,67 @@ const instance = await createServer([], {
           of full vendor conformance.
         </p>
 
+        <h2 id="tool-result-pairing-policy">Tool Result Pairing Policy</h2>
+        <p>
+          The Messages API refuses a history whose tool results do not match its tool calls. By
+          default aimock accepts it. Set <code>policy.toolResultPairing</code> to
+          <code>"enforce"</code> to get a 400 from <code>POST /v1/messages</code>, streaming or not.
+          It is independent of strict mode. Config, both CLIs, and
+          <code>X-AIMock-Policy</code> accept the same key; see
+          <a href="/aimock-cli#tool-result-pairing-policy">aimock CLI</a>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Opt in <span class="lang-tag">ts</span></div>
+          <pre><code>import { LLMock } from "@copilotkit/aimock";
+
+const mock = new LLMock({ policy: { toolResultPairing: "enforce" } });</code></pre>
+        </div>
+        <p>
+          The user message after an assistant message with <code>tool_use</code> blocks must hold
+          exactly one <code>tool_result</code> for each call, in any order. aimock refuses:
+        </p>
+        <ul>
+          <li>a call with no result in that message</li>
+          <li>two results for one call in one message</li>
+          <li>a result whose <code>tool_use_id</code> matches no call waiting for a result</li>
+        </ul>
+        <p>
+          The error names the first bad message and every id that is wrong in it. For calls
+          <code>a</code> and <code>b</code> answered by <code>a</code> and <code>a</code>:
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">HTTP 400 <span class="lang-tag">json</span></div>
+          <pre><code>{"type":"error","error":{"type":"invalid_request_error","message":"messages.2: `tool_use` ids were found without `tool_result` blocks immediately after: b; each tool_use must have a single result. Found multiple `tool_result` blocks with id: a"},"request_id":"req_example"}</code></pre>
+        </div>
+        <p>
+          The check runs before fixture matching, and the journal records the 400. These histories
+          are accepted, as Anthropic documents them:
+        </p>
+        <ul>
+          <li>
+            Late results of async tools: after a result with <code>status: "running"</code>, later
+            messages can hold more results for the same call, until a final one.
+          </li>
+          <li>
+            Consecutive messages of one role, which the API combines into one. The index in the
+            error is that of the first one.
+          </li>
+          <li>
+            Server tool calls (<code>server_tool_use</code>, <code>mcp_tool_use</code>) with no
+            result.
+          </li>
+          <li>
+            Results for calls that are not in the request, when <code>thread.type</code> is
+            <code>"continue"</code>.
+          </li>
+        </ul>
+        <p>
+          A final assistant message with unanswered calls, and anything before a
+          <code>compaction</code> block, are not checked. In record or proxy mode with an Anthropic
+          upstream the check is skipped, so the real API's own answer reaches the client. It still
+          runs when strict mode keeps the request from going upstream.
+        </p>
+
         <h2>Unit Test: Text Streaming</h2>
 
         <div class="code-block">
