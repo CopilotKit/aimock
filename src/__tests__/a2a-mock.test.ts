@@ -245,6 +245,43 @@ describe("A2AMock", () => {
       expect(body.result.message.parts[0].text).toBe("matched regex");
     });
 
+    it("carries a global RegExp's lastIndex between requests by default", async () => {
+      a2a = new A2AMock();
+      a2a.registerAgent({ name: "echo" });
+      const pattern = /hello/g;
+      a2a.onMessage("echo", pattern, [{ text: "hi" }]);
+      const url = await a2a.start();
+
+      const message = { role: "ROLE_USER", parts: [{ text: "hello" }] };
+      const seen: Array<[boolean, number]> = [];
+      for (const id of [1, 2, 3]) {
+        const res = await post(url, "/", jsonRpc("SendMessage", { message }, id));
+        seen.push([JSON.parse(res.data).error === undefined, pattern.lastIndex]);
+      }
+      expect(seen).toEqual([
+        [true, 5],
+        [false, 0],
+        [true, 5],
+      ]);
+    });
+
+    it("matches repeated messages with a global RegExp when statelessPatterns is on", async () => {
+      a2a = new A2AMock({ statelessPatterns: true });
+      a2a.registerAgent({ name: "echo" });
+      const pattern = /hello/g;
+      a2a.onMessage("echo", pattern, [{ text: "hi" }]);
+      const url = await a2a.start();
+
+      for (const id of [1, 2]) {
+        const message = { role: "ROLE_USER", messageId: String(id), parts: [{ text: "hello" }] };
+        const res = await post(url, "/", jsonRpc("SendMessage", { message }, id));
+        expect(JSON.parse(res.data)).toMatchObject({
+          result: { message: { parts: [{ text: "hi" }] } },
+        });
+      }
+      expect(pattern.lastIndex).toBe(0);
+    });
+
     it("returns task response with artifacts", async () => {
       a2a = new A2AMock();
       a2a.registerAgent({ name: "task-agent" });
@@ -300,6 +337,38 @@ describe("A2AMock", () => {
   });
 
   describe("SendStreamingMessage", () => {
+    it("uses a sticky RegExp's lastIndex by default", async () => {
+      a2a = new A2AMock();
+      a2a.registerAgent({ name: "stream-agent" });
+      const pattern = /hello/y;
+      pattern.lastIndex = 2;
+      a2a.onStreamingTask("stream-agent", pattern, [
+        { type: "status", state: "TASK_STATE_WORKING" },
+      ]);
+      const url = await a2a.start();
+
+      const message = { role: "ROLE_USER", messageId: "1", parts: [{ text: "hello" }] };
+      const res = await postSSE(url, "/", jsonRpc("SendStreamingMessage", { message }));
+      expect(res.headers["content-type"]).toBe("application/json");
+      expect(pattern.lastIndex).toBe(0);
+    });
+
+    it("leaves a sticky RegExp's lastIndex alone when statelessPatterns is on", async () => {
+      a2a = new A2AMock({ statelessPatterns: true });
+      a2a.registerAgent({ name: "stream-agent" });
+      const pattern = /hello/y;
+      pattern.lastIndex = 2;
+      a2a.onStreamingTask("stream-agent", pattern, [
+        { type: "status", state: "TASK_STATE_WORKING" },
+      ]);
+      const url = await a2a.start();
+
+      const message = { role: "ROLE_USER", messageId: "1", parts: [{ text: "hello" }] };
+      const res = await postSSE(url, "/", jsonRpc("SendStreamingMessage", { message }));
+      expect(res.headers["content-type"]).toBe("text/event-stream");
+      expect(pattern.lastIndex).toBe(2);
+    });
+
     it("returns SSE stream with status and artifact events", async () => {
       a2a = new A2AMock();
       a2a.registerAgent({ name: "stream-agent" });

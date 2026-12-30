@@ -24,13 +24,13 @@ importers:
         specifier: link:../..
         version: link:../..
       '@copilotkit/react-core':
-        specifier: ^1.57.2
+        specifier: 1.57.2
         version: 1.57.2(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(graphql@16.15.0)(micromark-util-types@2.0.3)(micromark@4.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@copilotkit/react-ui':
-        specifier: ^1.57.2
+        specifier: 1.57.2
         version: 1.57.2(@ag-ui/core@0.0.53)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(graphql@16.15.0)(micromark-util-types@2.0.3)(micromark@4.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@copilotkit/runtime':
-        specifier: ^1.57.2
+        specifier: 1.57.2
         version: 1.57.2(@cfworker/json-schema@4.1.9)(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@3.25.76))(@opentelemetry/api@1.10.0)(ws@8.23.4))(@langchain/langgraph-sdk@1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@3.25.76))(@opentelemetry/api@1.10.0)(ws@8.23.4))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@opentelemetry/api@1.10.0)(langchain@1.6.13(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@3.25.76))(@opentelemetry/api@1.10.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@3.25.76))(@opentelemetry/api@1.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(ws@8.23.4))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next:
         specifier: ^15.5.28

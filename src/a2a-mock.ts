@@ -168,8 +168,12 @@ export class A2AMock implements Mountable {
   }
 
   private buildDispatcher() {
-    const methods = createA2AMethods(this.agents, this.tasks, this.conversations, (entry) =>
-      this.streamingTaskHolds.has(entry),
+    const methods = createA2AMethods(
+      this.agents,
+      this.tasks,
+      this.conversations,
+      (entry) => this.streamingTaskHolds.has(entry),
+      this.options.statelessPatterns,
     );
     return createJsonRpcDispatcher({ methods });
   }
@@ -537,7 +541,9 @@ export class A2AMock implements Mountable {
     const text = extractText(params, true);
     const message = params?.message as { taskId?: unknown } | undefined;
     const owned = this.conversations.owns(message?.taskId);
-    const entry = owned ? null : findStreamingMatch(text, this.agents);
+    const entry = owned
+      ? null
+      : findStreamingMatch(text, this.agents, this.options.statelessPatterns);
 
     if (owned || entry?.kind === "conversation") {
       const { response, hold, commit } = this.conversations.sendStreamed(

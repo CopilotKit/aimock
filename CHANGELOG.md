@@ -13,6 +13,12 @@
 - Opt-in `policy.ollamaToolCallIds: "keep"`: Ollama `/api/chat` keeps and pairs tool ids (#803)
 - Opt-in `policy.cohereOutputDimension: "honor"`: embeddings use `output_dimension` (#806)
 - Opt-in `policy.rerankTopN: "limit"`: `/v2/rerank` returns at most `top_n` results (#787, #788)
+- Opt-in `statelessPatterns: true` on `A2AMock`: `/g` and `/y` patterns match every request (#822)
+
+### Tests
+
+- OpenAI drift probes move to `gpt-5.4-mini` and `gpt-realtime-2.1-mini`; test-only (#763)
+- Realtime tool-call drift probe uses a text-plus-tool-call fixture; test-only (#763)
 
 ## [1.62.0] - 2026-12-23
 

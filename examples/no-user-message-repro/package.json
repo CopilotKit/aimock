@@ -13,9 +13,9 @@
   "dependencies": {
     "@ag-ui/client": "^0.0.53",
     "@copilotkit/aimock": "link:../..",
-    "@copilotkit/react-core": "^1.57.2",
-    "@copilotkit/react-ui": "^1.57.2",
-    "@copilotkit/runtime": "^1.57.2",
+    "@copilotkit/react-core": "1.57.2",
+    "@copilotkit/react-ui": "1.57.2",
+    "@copilotkit/runtime": "1.57.2",
     "next": "^15.5.28",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

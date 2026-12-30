@@ -55,9 +55,12 @@ function extractText(params: unknown, skipNullParts = false): string {
     .join(" ");
 }
 
-function matchPattern(text: string, pattern: string | RegExp): boolean {
-  if (typeof pattern === "string") {
-    return text.includes(pattern);
+// Conversations always match from the start. Other RegExp patterns keep the caller's
+// `lastIndex` between requests unless `stateless` is set (`A2AMockOptions.statelessPatterns`).
+function matchEntry(text: string, entry: PatternEntry, stateless: boolean): boolean {
+  const { kind, pattern } = entry;
+  if (stateless || kind === "conversation" || typeof pattern === "string") {
+    return matchesConversation(text, pattern);
   }
   return pattern.test(text);
 }
@@ -109,15 +112,12 @@ export function createA2AMethods(
   tasks: Map<string, A2ATask>,
   conversations = new ConversationStore(tasks),
   isHeld: (entry: StreamingTaskPatternEntry) => boolean = () => false,
+  statelessPatterns = false,
 ): Record<string, MethodHandler> {
   function findMatch(text: string): PatternEntry | null {
     for (const agent of agents.values()) {
       for (const entry of agent.patterns) {
-        if (
-          entry.kind === "conversation"
-            ? matchesConversation(text, entry.pattern)
-            : matchPattern(text, entry.pattern)
-        ) {
+        if (matchEntry(text, entry, statelessPatterns)) {
           return entry;
         }
       }
@@ -243,7 +243,7 @@ export function createA2AMethods(
       const text = extractText(params, true);
       const message = (params as { message?: { taskId?: unknown } } | undefined)?.message;
       if (conversations.owns(message?.taskId)) return conversations.send(params, id, text);
-      const streaming = findStreamingMatch(text, agents);
+      const streaming = findStreamingMatch(text, agents, statelessPatterns);
       if (streaming?.kind === "conversation") {
         return conversations.send(params, id, text, streaming);
       }
@@ -344,11 +344,14 @@ export function createA2AMethods(
 export function findStreamingMatch(
   text: string,
   agents: Map<string, { def: A2AAgentDefinition; patterns: PatternEntry[] }>,
+  statelessPatterns = false,
 ): StreamingTaskPatternEntry | ConversationPatternEntry | null {
   for (const agent of agents.values()) {
     for (const entry of agent.patterns) {
-      if (entry.kind === "conversation" && matchesConversation(text, entry.pattern)) return entry;
-      if (entry.kind === "streamingTask" && matchPattern(text, entry.pattern)) {
+      if (
+        (entry.kind === "conversation" || entry.kind === "streamingTask") &&
+        matchEntry(text, entry, statelessPatterns)
+      ) {
         return entry;
       }
     }

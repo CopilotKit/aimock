@@ -2,7 +2,7 @@
  * OpenAI Realtime API WebSocket drift tests.
  *
  * Three-way comparison: SDK types x real API (WS) x aimock output (WS).
- * Updated for GA protocol — uses gpt-realtime-mini and GA event names.
+ * Updated for GA protocol — uses OPENAI_REALTIME_PROBE_MODEL and GA event names.
  */
 
 import { connect as connectSocket } from "node:net";
@@ -14,8 +14,14 @@ import type { ServerInstance } from "../../server.js";
 import { extractShape, compareSSESequences, formatDriftReport } from "./schema.js";
 import { openaiRealtimeTextEventShapes, openaiRealtimeToolCallEventShapes } from "./sdk-shapes.js";
 import { openaiRealtimeWS } from "./ws-providers.js";
+import { OPENAI_REALTIME_PROBE_MODEL } from "./probe-models.js";
 import { detectOpenAIVoiceModelDrift } from "./voice-models.js";
-import { startDriftServer, stopDriftServer, collectMockWSMessages } from "./helpers.js";
+import {
+  startDriftServer,
+  startOpenAIRealtimeDriftServer,
+  stopDriftServer,
+  collectMockWSMessages,
+} from "./helpers.js";
 import { connectWebSocket } from "../ws-test-client.js";
 
 // ---------------------------------------------------------------------------
@@ -23,6 +29,7 @@ import { connectWebSocket } from "../ws-test-client.js";
 // ---------------------------------------------------------------------------
 
 let instance: ServerInstance;
+let realtimeInstance: ServerInstance;
 // The known-models canary — the entire reason this suite exists — fetches the
 // model list via GET /v1/models, which returns ALL models for ANY valid OpenAI
 // key regardless of realtime access. So it uses OPENAI_API_KEY (the credential
@@ -49,10 +56,12 @@ const OPENAI_REALTIME_CREDENTIAL = OPENAI_REALTIME_KEY ?? OPENAI_API_KEY;
 
 beforeAll(async () => {
   instance = await startDriftServer();
+  realtimeInstance = await startOpenAIRealtimeDriftServer();
 });
 
 afterAll(async () => {
   await stopDriftServer(instance);
+  await stopDriftServer(realtimeInstance);
 });
 
 // ---------------------------------------------------------------------------
@@ -227,8 +236,10 @@ describe.skipIf(!OPENAI_API_KEY)("OpenAI Realtime API drift", () => {
     // Real API — GA mode
     const realResult = await openaiRealtimeWS(config, "Weather in Paris", tools);
 
-    // Mock — replicate the Realtime protocol sequence
-    const mockWs = await connectWebSocket(instance.url, "/v1/realtime");
+    // Mock — replicate the Realtime protocol sequence. The Realtime server's
+    // fixture answers with text AND the tool call, the turn the live API sends
+    // (see REALTIME_TOOL_FIXTURE).
+    const mockWs = await connectWebSocket(realtimeInstance.url, "/v1/realtime");
 
     // session.created
     const sessionCreatedMsgs = await mockWs.waitForMessages(1);
@@ -676,7 +687,7 @@ describe("Realtime K5 modeled contract", () => {
     console.log(
       "Realtime K5 native",
       JSON.stringify({
-        model: "gpt-realtime-mini",
+        model: OPENAI_REALTIME_PROBE_MODEL,
         max_output_tokens: 32,
         disposition,
         events: result.rawMessages,

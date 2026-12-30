@@ -1,6 +1,9 @@
 packages:
   - "."
 
+# This folder is its own workspace, so the root .npmrc does not reach it.
+minimumReleaseAge: 1440
+
 # Overrides live here, not in package.json, so every pnpm version
 # (including tools like Renovate) applies them when it rebuilds the lockfile.
 overrides:
