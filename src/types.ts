@@ -2050,6 +2050,12 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
+   * Whether Anthropic `/v1/messages` checks that tool results match tool calls. Default "off"
+   * accepts any history. "enforce" answers a missing, duplicate or unknown `tool_result` with
+   * Anthropic's 400 before fixture matching. Independent of strict.
+   */
+  toolResultPairing?: "off" | "enforce";
+  /**
    * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
    * the first vector, which replay repeats for every input. "all" also saves every vector and
    * the usage in `embeddingBatch`, which replay serves without this option.

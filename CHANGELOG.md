@@ -4,6 +4,7 @@
 
 ### Added
 
+- Opt-in `policy.toolResultPairing: "enforce"`: 400 for unpaired Anthropic tool results (#829)
 - Opt-in `policy.recordedEmbeddings: "all"`: records every OpenAI embedding vector and usage (#817)
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
 - Opt-in `policy.truncatedResponses: "native"`: cut turns end in `response.incomplete` (#810)
