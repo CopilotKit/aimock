@@ -3,28 +3,36 @@
 /**
  * Changelog Radar
  *
- * Fetches the OpenAI API changelog, filters for entries relevant to aimock's
- * provider surface, and outputs a JSON report of new entries since the last run.
+ * Reads the OpenAI API changelog, picks the recent entries relevant to aimock's
+ * provider surface, and writes a GitHub issue body for the ones not yet reported.
  *
- * On first run (no cursor file), sets the cursor to today and reports nothing.
- * If parsing fails, logs a warning and exits 0 (never fails the workflow).
+ * There is no cursor. Every run looks at the last LOOKBACK_DAYS days and skips
+ * entries whose marker is already in an issue this job opened, so the issues
+ * themselves are the memory: nothing can be evicted, and an entry whose issue
+ * was never created is simply picked up again by the next run.
  *
  * Usage:
- *   npx tsx scripts/changelog-radar.ts
+ *   npx tsx scripts/changelog-radar.ts <reported-issues-file> <issue-body-file>
  *
- * Output (stdout): JSON report when new entries found, empty otherwise.
- * Side effect: updates .changelog-radar-cursor with the latest entry date.
+ * <reported-issues-file> holds the bodies of the issues opened so far.
+ * <issue-body-file> is written, and `count`/`since` are set in $GITHUB_OUTPUT,
+ * only when there is something new. Exits 1 if the changelog cannot be read.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
-const CHANGELOG_URL = "https://platform.openai.com/docs/changelog";
-const CURSOR_FILE = resolve(import.meta.dirname ?? ".", "../.changelog-radar-cursor");
+const CHANGELOG_PAGE = "https://developers.openai.com/api/docs/changelog";
+// The page's official Markdown version; entry dates are headings there.
+const CHANGELOG_URL = process.env.CHANGELOG_URL ?? `${CHANGELOG_PAGE}.md`;
+const LOOKBACK_DAYS = 14;
+const TITLE_LENGTH = 160;
 
 const SURFACE_KEYWORDS = [
   "realtime",
@@ -37,118 +45,138 @@ const SURFACE_KEYWORDS = [
   "transcription",
   "images",
   "moderation",
-  "models",
+  "model",
   "deprecat",
   "breaking",
   "websocket",
 ];
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-interface ChangelogEntry {
+export interface ChangelogEntry {
   date: string;
   title: string;
-  url: string;
   keywords: string[];
-}
-
-interface RadarReport {
-  newEntries: ChangelogEntry[];
-  since: string;
+  marker: string;
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function readCursor(): string | null {
-  if (!existsSync(CURSOR_FILE)) return null;
-  const raw = readFileSync(CURSOR_FILE, "utf-8").trim();
-  // Validate it looks like a date
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  return null;
+function toDate(year: string, month: string, day: string): string | null {
+  const parsed = new Date(Date.UTC(Number(year), MONTHS.indexOf(month), Number(day)));
+  const iso = parsed.toISOString().slice(0, 10);
+  return iso.endsWith(`-${day.padStart(2, "0")}`) ? iso : null;
 }
 
-function writeCursor(date: string): void {
-  writeFileSync(CURSOR_FILE, date + "\n", "utf-8");
+/** Page text is untrusted: keep link text only, and nothing that can leave a code span or table cell. */
+function plainText(markdown: string): string {
+  return markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[`|\\]/g, "")
+    .replace(/[\s\p{C}]+/gu, " ")
+    .trim();
 }
 
-function matchKeywords(text: string): string[] {
-  const lower = text.toLowerCase();
-  return SURFACE_KEYWORDS.filter((kw) => lower.includes(kw));
+function toEntry(date: string, lines: string[]): ChangelogEntry {
+  // First paragraph is "Feature · Model: … · API: …"; the text follows it.
+  const paragraphs = lines
+    .join("\n")
+    .split(/\n\s*\n/)
+    .map(plainText)
+    .filter(Boolean);
+  const text = paragraphs.join(" ");
+  const title = Array.from(paragraphs[1] ?? paragraphs[0] ?? "(no text)")
+    .slice(0, TITLE_LENGTH)
+    .join("");
+  const hash = createHash("sha256").update(title).digest("hex").slice(0, 16);
+  return {
+    date,
+    title,
+    keywords: SURFACE_KEYWORDS.filter((kw) => text.toLowerCase().includes(kw)),
+    marker: `<!-- changelog-radar:${date}:${hash} -->`,
+  };
 }
 
 /**
- * Parse changelog entries from the HTML page.
- *
- * The OpenAI changelog page uses a structured format with date headings and
- * entry titles. We look for common patterns:
- *   - Date strings like "January 15, 2025" or "2025-01-15"
- *   - Heading-like elements following dates
- *
- * This is intentionally loose — we'd rather over-match than miss entries.
+ * Parse the "## Changelog" section, where entries sit under `### December, 2026`
+ * and `#### Dec 21` headings. Only those headings date an entry: dates inside
+ * the text (model shutdown dates, for example) do not. Throws when the layout
+ * is not the expected one, so that a changed page cannot look like "no news".
  */
-function parseEntries(html: string): ChangelogEntry[] {
+export function parseEntries(markdown: string, today: string): ChangelogEntry[] {
+  const lines = markdown.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^## Changelog\s*$/.test(l));
+  if (start === -1) throw new Error('No "## Changelog" section — page format may have changed');
+
   const entries: ChangelogEntry[] = [];
+  let year: string | null = null;
+  let date: string | null = null;
+  let body: string[] = [];
+  let inFence = false;
 
-  // Strategy 1: Look for date patterns followed by content blocks.
-  // OpenAI's changelog typically has entries with dates in heading elements.
-  // Match patterns like: <h2>January 15, 2025</h2> or date attributes
-  const dateContentPattern =
-    /(?:<h[23][^>]*>|<time[^>]*>|<div[^>]*date[^>]*>)\s*([A-Z][a-z]+ \d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})\s*(?:<\/h[23]>|<\/time>|<\/div>)/gi;
+  const flush = (): void => {
+    if (date && date > today) console.warn(`Ignoring entry with future date ${date}`);
+    else if (date) entries.push(toEntry(date, body));
+    date = null;
+    body = [];
+  };
 
-  // Also try: entries as list items or article elements with dates
-  const entryPattern =
-    /(\d{4}-\d{2}-\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*\d{4})[^<]*<[^>]*>([^<]{5,200})/gi;
-
-  // Strategy 2: Broader pattern — grab anything that looks like a dated entry
-  const broadPattern =
-    /((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})[\s\S]{0,500}?(?:<[hH][1-6][^>]*>|<a[^>]*>|<strong>|<b>)\s*([^<]{5,200})/g;
-
-  const seen = new Set<string>();
-
-  for (const pattern of [dateContentPattern, entryPattern, broadPattern]) {
-    let match;
-    while ((match = pattern.exec(html)) !== null) {
-      const rawDate = match[1]!.trim();
-      const title = (match[2] ?? "").replace(/<[^>]+>/g, "").trim();
-
-      // Normalize date to YYYY-MM-DD
-      const normalizedDate = normalizeDate(rawDate);
-      if (!normalizedDate) continue;
-
-      const key = `${normalizedDate}:${title.slice(0, 80)}`;
-      if (seen.has(key) || !title) continue;
-      seen.add(key);
-
-      entries.push({
-        date: normalizedDate,
-        title,
-        url: `${CHANGELOG_URL}#${normalizedDate}`,
-        keywords: [],
-      });
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*```/.test(line)) inFence = !inFence;
+    if (inFence || !/^#{2,4} /.test(line)) {
+      body.push(line);
+      continue;
     }
+    flush();
+    if (line.startsWith("## ")) break;
+    if (line.startsWith("### ")) {
+      year = /^### [A-Z][a-z]+,? (\d{4})\s*$/.exec(line)?.[1] ?? null;
+      if (!year) throw new Error(`Unrecognized month heading: ${JSON.stringify(line)}`);
+      continue;
+    }
+    const day = /^#### ([A-Z][a-z]{2}) (\d{1,2})\s*$/.exec(line);
+    date = year && day && MONTHS.includes(day[1]!) ? toDate(year, day[1]!, day[2]!) : null;
+    if (!date) throw new Error(`Unrecognized entry heading: ${JSON.stringify(line)}`);
   }
+  flush();
 
-  // Sort newest first
-  entries.sort((a, b) => b.date.localeCompare(a.date));
+  if (entries.length === 0) throw new Error("No changelog entries parsed");
   return entries;
 }
 
-function normalizeDate(raw: string): string | null {
-  // Already YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+/** Relevant entries inside the look-back window that no earlier issue contains. */
+export function selectNew(
+  entries: ChangelogEntry[],
+  since: string,
+  reported: string,
+): ChangelogEntry[] {
+  return entries.filter(
+    (e) => e.date >= since && e.keywords.length > 0 && !reported.includes(e.marker),
+  );
+}
 
-  // "Month DD, YYYY" or "Month DD YYYY"
-  const parsed = new Date(raw);
-  if (isNaN(parsed.getTime())) return null;
-
-  const y = parsed.getFullYear();
-  const m = String(parsed.getMonth() + 1).padStart(2, "0");
-  const d = String(parsed.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+export function renderIssue(entries: ChangelogEntry[], since: string): string {
+  return [
+    `The changelog radar found **${entries.length}** API changelog entries since ${since} that may affect aimock's provider surface.`,
+    "",
+    "| Date | Entry | Keywords |",
+    "|------|-------|----------|",
+    ...entries.map((e) => `| ${e.date} | \`${e.title}\` | ${e.keywords.join(", ")} |`),
+    "",
+    "**Action required:** Review these entries for new models, endpoints, deprecations, or breaking changes that may need aimock updates.",
+    "",
+    `Source: ${CHANGELOG_PAGE}`,
+    "",
+    "<!-- The markers below stop these entries from being reported again. -->",
+    ...entries.map((e) => e.marker),
+    "",
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -156,80 +184,38 @@ function normalizeDate(raw: string): string | null {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  // Fetch the changelog page
-  let html: string;
-  try {
-    const resp = await fetch(CHANGELOG_URL, {
-      headers: { "User-Agent": "aimock-changelog-radar/1.0" },
-    });
-    if (!resp.ok) {
-      console.warn(`Changelog fetch failed: ${resp.status} ${resp.statusText}`);
-      process.exit(0);
-    }
-    html = await resp.text();
-  } catch (err) {
-    console.warn(`Changelog fetch error: ${err}`);
-    process.exit(0);
+  const [reportedFile, bodyFile] = process.argv.slice(2);
+  if (!reportedFile || !bodyFile) {
+    throw new Error("Usage: changelog-radar.ts <reported-issues-file> <issue-body-file>");
   }
+  const reported = readFileSync(reportedFile, "utf-8");
 
-  // Parse entries
-  const allEntries = parseEntries(html);
-  if (allEntries.length === 0) {
-    console.warn("No changelog entries parsed — format may have changed");
-    process.exit(0);
+  const resp = await fetch(CHANGELOG_URL, {
+    headers: { "User-Agent": "aimock-changelog-radar/1.0" },
+  });
+  if (!resp.ok) throw new Error(`Changelog fetch failed: ${resp.status} ${resp.statusText}`);
+
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const since = new Date(now - LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+
+  const entries = parseEntries(await resp.text(), today);
+  const fresh = selectNew(entries, since, reported);
+  console.log(
+    `Parsed ${entries.length} entries, newest ${entries[0]!.date}; ${fresh.length} unreported since ${since}.`,
+  );
+  if (fresh.length === 0) return;
+
+  for (const e of fresh) console.log(`  ${e.date} ${e.title}`);
+  writeFileSync(bodyFile, renderIssue(fresh, since), "utf-8");
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `count=${fresh.length}\nsince=${since}\n`);
   }
-
-  // Read cursor
-  const cursor = readCursor();
-  const today = new Date().toISOString().slice(0, 10);
-
-  // First run: set cursor and exit
-  if (!cursor) {
-    const newestDate = allEntries[0]?.date ?? today;
-    writeCursor(newestDate);
-    console.log(`First run — cursor set to ${newestDate}. No entries to report.`);
-    process.exit(0);
-  }
-
-  // Filter to entries newer than cursor
-  const newEntries = allEntries.filter((e) => e.date > cursor);
-
-  if (newEntries.length === 0) {
-    console.log(`No new entries since ${cursor}.`);
-    process.exit(0);
-  }
-
-  // Filter for surface-relevant entries
-  const relevant: ChangelogEntry[] = [];
-  for (const entry of newEntries) {
-    const kw = matchKeywords(`${entry.title} ${entry.url}`);
-    if (kw.length > 0) {
-      entry.keywords = kw;
-      relevant.push(entry);
-    }
-  }
-
-  // Update cursor to newest entry
-  const newestDate = newEntries[0]?.date ?? today;
-  writeCursor(newestDate);
-
-  if (relevant.length === 0) {
-    console.log(
-      `${newEntries.length} new entries since ${cursor}, but none matched surface keywords.`,
-    );
-    process.exit(0);
-  }
-
-  // Output report
-  const report: RadarReport = {
-    newEntries: relevant,
-    since: cursor,
-  };
-
-  console.log(JSON.stringify(report, null, 2));
 }
 
-main().catch((err) => {
-  console.warn(`Unhandled error: ${err}`);
-  process.exit(0);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error("Changelog radar failed:", err);
+    process.exit(1);
+  });
+}
