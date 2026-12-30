@@ -173,6 +173,7 @@ export interface A2AMockOptions {
     host?: string;
     // (undocumented)
     port?: number;
+    statelessPatterns?: boolean;
 }
 
 // @public (undocumented)

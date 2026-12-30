@@ -143,6 +143,20 @@ a2a.onTask(<span class="str">"agent"</span>, <span class="str">"compute"</span>,
   { parts: [{ text: <span class="str">"42"</span> }], name: <span class="str">"result"</span> },
 ]);</code></pre>
         </div>
+        <p>
+          A RegExp with the <code>g</code> or <code>y</code> flag keeps its
+          <code>lastIndex</code> between requests, so a repeated request can miss. To match message,
+          task and streaming-task patterns from the start on every request and leave
+          <code>lastIndex</code> alone, pass <code>statelessPatterns: true</code> to the constructor
+          (default <code>false</code>). Conversation patterns always match from the start. Config
+          files only take string patterns, so they do not need this option.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">
+            Stateless patterns <span class="lang-tag">typescript</span>
+          </div>
+          <pre><code><span class="kw">const</span> a2a = <span class="kw">new</span> A2AMock({ statelessPatterns: <span class="kw">true</span> });</code></pre>
+        </div>
 
         <h2>Streaming Tasks</h2>
         <p>Simulate streaming responses with SSE events:</p>
