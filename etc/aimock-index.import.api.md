@@ -4735,17 +4735,17 @@ interface OllamaMessage {
     // (undocumented)
     role: "system" | "user" | "assistant" | "tool";
     // (undocumented)
-    tool_call_id?: string;
+    tool_call_id?: unknown;
     // (undocumented)
     tool_calls?: Array<{
-        id?: string;
+        id?: unknown;
         function: {
             name: string;
             arguments: unknown;
         };
     }>;
     // (undocumented)
-    tool_name?: string;
+    tool_name?: unknown;
 }
 
 // @public (undocumented)

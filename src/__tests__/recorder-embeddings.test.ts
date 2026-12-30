@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createServer, type ServerInstance } from "../server.js";
 import { loadFixturesFromDir } from "../fixture-loader.js";
-import type { AimockPolicy, Fixture, RecordProviderKey } from "../types.js";
+import type { AimockPolicy, EmbeddingResponse, Fixture, RecordProviderKey } from "../types.js";
 
 type Json = Record<string, unknown>;
 
@@ -169,12 +169,26 @@ describe("recorder: OpenAI embeddings", () => {
     expect(fixtures.map((f) => f.response)).toEqual([{ embedding: vectors[0] }]);
   });
 
-  it("repeats `embedding` when the batch does not hold one vector per input", async () => {
-    const response = { embedding: [9], embeddingBatch: { embeddings: vectors, usage } };
+  const two = vectors.slice(0, 2);
+  it.each<[string, unknown]>([
+    ["is a string", "note"],
+    ["is null", null],
+    ["is an array", two],
+    ["has no vectors", { usage }],
+    ["has too many vectors", { embeddings: vectors, usage }],
+    ["has too few vectors", { embeddings: [vectors[0]], usage }],
+    ["has a string for a vector", { embeddings: [vectors[0], "ab"] }],
+    ["has a non-number in a vector", { embeddings: [vectors[0], [1, "2"]] }],
+    ["has a vector of another length", { embeddings: [vectors[0], [1]] }],
+    ["has a usage that is not an object", { embeddings: two, usage: 2 }],
+    ["has a usage count that is not a number", { embeddings: two, usage: { prompt_tokens: "7" } }],
+  ])("repeats `embedding` when the batch %s", async (_name, embeddingBatch) => {
+    const response = { embedding: [9, 8], embeddingBatch } as EmbeddingResponse;
     const server = await serve([{ match: { inputText: "a" }, response }]);
     const replayed = await post(server, ROUTE, { model, input: ["a", "b"] });
+    expect(replayed.status).toBe(200);
     expect(await replayed.json()).toEqual({
-      ...list([[9], [9]]),
+      ...list([response.embedding, response.embedding]),
       usage: { prompt_tokens: 0, total_tokens: 0 },
     });
   });

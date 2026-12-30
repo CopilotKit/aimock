@@ -7,11 +7,14 @@
  */
 
 import type * as http from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { setEmbeddingRequest } from "./embedding-request.js";
 import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
+import { sanitizeUsage } from "./response/usage/fields.js";
 import type {
   ChatCompletionRequest,
+  EmbeddingResponse,
   Fixture,
   HandlerDefaults,
   RecordProviderKey,
@@ -68,6 +71,28 @@ function serializeEmbeddingBody(body: object, encodingFormat: unknown): string {
       embedding: encodeFloat32Base64(item.embedding as number[]),
     })),
   });
+}
+
+/**
+ * The fixture's `embeddingBatch` when it holds one vector per input, each as
+ * long as `embedding`, and any `usage` is one the recorder could write. Earlier
+ * releases ignored the key, so any other value is ignored, not an error.
+ */
+function usableEmbeddingBatch(
+  response: EmbeddingResponse,
+  inputCount: number,
+): EmbeddingResponse["embeddingBatch"] {
+  const batch: unknown = response.embeddingBatch;
+  if (!isJsonObject(batch)) return undefined;
+  const { embeddings, usage } = batch;
+  const isVector = (v: unknown) =>
+    Array.isArray(v) && v.length === response.embedding.length && v.every(Number.isFinite);
+  if (!Array.isArray(embeddings) || embeddings.length !== inputCount) return undefined;
+  if (!embeddings.every(isVector)) return undefined;
+  if (usage !== undefined && !isDeepStrictEqual(sanitizeUsage(usage) ?? {}, usage)) {
+    return undefined;
+  }
+  return response.embeddingBatch;
 }
 
 // ─── Request handler ───────────────────────────────────────────────────────
@@ -282,11 +307,7 @@ export async function handleEmbeddings(
         body: syntheticReq,
         response: { status: 200, fixture },
       });
-      // A batch that does not hold one vector per input cannot be paired with them.
-      const batch =
-        response.embeddingBatch?.embeddings?.length === inputs.length
-          ? response.embeddingBatch
-          : undefined;
+      const batch = usableEmbeddingBatch(response, inputs.length);
       const embeddings = batch?.embeddings ?? inputs.map(() => [...response.embedding]);
       const list = buildEmbeddingResponse(embeddings, embeddingReq.model);
       const body = { ...list, usage: { ...list.usage, ...batch?.usage } };

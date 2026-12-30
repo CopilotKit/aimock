@@ -145,7 +145,8 @@
 
         <p>
           Replay needs no option: <code>/v1/embeddings</code> serves
-          <code>embeddingBatch</code> when it holds one vector per input. Otherwise every input gets
+          <code>embeddingBatch</code> when it holds one vector per input, each as long as
+          <code>embedding</code>. Otherwise it is ignored and every input gets
           <code>embedding</code>. Fixtures recorded without the option replay as before, so record
           them again to get every vector. This covers every provider recorded through
           <code>/v1/embeddings</code>, including Azure deployments, and base64 replies are saved as

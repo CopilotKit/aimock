@@ -1599,26 +1599,6 @@ export function validateFixtures(
             break; // one error is enough
           }
         }
-        const batch: unknown = response.embeddingBatch;
-        if (batch !== undefined) {
-          const vectors = isPlainObject(batch) ? batch.embeddings : undefined;
-          const isVector = (v: unknown) => Array.isArray(v) && v.every(Number.isFinite);
-          if (!Array.isArray(vectors) || !vectors.every(isVector)) {
-            results.push({
-              severity: "error",
-              fixtureIndex: i,
-              message: "embeddingBatch.embeddings must be an array of number arrays",
-            });
-          }
-          const usage = isPlainObject(batch) ? batch.usage : undefined;
-          if (usage !== undefined && !isPlainObject(usage)) {
-            results.push({
-              severity: "error",
-              fixtureIndex: i,
-              message: "embeddingBatch.usage must be an object",
-            });
-          }
-        }
         const byType: unknown = response.embeddingsByType;
         if (byType !== undefined && !isPlainObject(byType)) {
           results.push({

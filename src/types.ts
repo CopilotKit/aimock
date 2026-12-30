@@ -844,8 +844,9 @@ export interface EmbeddingResponse {
   embedding: number[];
   /**
    * One vector per input, in input order, with the reply's usage. `/v1/embeddings`
-   * serves it when it holds as many vectors as the request has inputs; otherwise
-   * every input gets `embedding`. The recorder writes it when
+   * serves it when it holds as many vectors as the request has inputs, each as
+   * long as `embedding`; otherwise every input gets `embedding`, and a malformed
+   * value is ignored. The recorder writes it when
    * `policy.recordedEmbeddings` is "all".
    */
   embeddingBatch?: { embeddings: number[][]; usage?: ResponseOverrides["usage"] };
