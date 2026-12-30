@@ -20,6 +20,12 @@
   },
   "packageRules": [
     {
+      "description": "A person reviews and merges every Renovate PR, and new releases wait 3 days before a PR is opened. Overrides the shared preset. Renovate does not apply the wait to security fixes or lockFileMaintenance.",
+      "matchPackageNames": ["*"],
+      "automerge": false,
+      "minimumReleaseAge": "3 days"
+    },
+    {
       "description": "npm is enabled only for weekly lockFileMaintenance (refresh lockfiles within existing semver ranges). Disable every other npm update type so Renovate opens no version-bump PRs.",
       "matchManagers": ["npm"],
       "matchUpdateTypes": [
