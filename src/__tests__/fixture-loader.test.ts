@@ -1731,6 +1731,18 @@ describe("validateFixtures", () => {
     );
   });
 
+  // Replay ignores a malformed embeddingBatch, so a fixture carrying one still loads.
+  it.each([
+    [{ embeddings: [[0.1], [0.2]], usage: { prompt_tokens: 2 } }],
+    [{ embeddings: [[0.1], "x"] }],
+    [{ embeddings: [[0.1]], usage: 2 }],
+    ["note"],
+    [null],
+  ])("accepts any embeddingBatch: %j", (embeddingBatch) => {
+    const fixtures = [makeFixture({ response: { embedding: [0.1], embeddingBatch } as never })];
+    expect(validateFixtures(fixtures)).toEqual([]);
+  });
+
   it("accepts embeddingsByType with integer vectors", () => {
     const fixtures = [
       makeFixture({

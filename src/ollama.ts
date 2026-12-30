@@ -80,10 +80,12 @@ import { serveRawResponse } from "./response/raw.js";
 interface OllamaMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
-  tool_calls?: Array<{ id?: string; function: { name: string; arguments: unknown } }>;
+  // The ids and tool_name are `unknown` so callers of the exported
+  // ollamaToCompletionRequest may pass any value, as before they were read.
+  tool_calls?: Array<{ id?: unknown; function: { name: string; arguments: unknown } }>;
   images?: string[];
-  tool_name?: string;
-  tool_call_id?: string;
+  tool_name?: unknown;
+  tool_call_id?: unknown;
 }
 
 interface OllamaToolDef {
@@ -194,7 +196,7 @@ function resolveToolResultIds(messages: OllamaMessage[]): Map<OllamaMessage, str
   return ids;
 }
 
-function ollamaToolCallId(tc: { id?: string }, index: number): string {
+function ollamaToolCallId(tc: { id?: unknown }, index: number): string {
   return nonEmptyString(tc.id) ?? `call_${index}`;
 }
 

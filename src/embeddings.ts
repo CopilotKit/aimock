@@ -7,14 +7,18 @@
  */
 
 import type * as http from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { setEmbeddingRequest } from "./embedding-request.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
+import { sanitizeUsage } from "./response/usage/fields.js";
 import type {
   ChatCompletionRequest,
+  EmbeddingResponse,
   Fixture,
   HandlerDefaults,
   RecordProviderKey,
+  ResponseOverrides,
 } from "./types.js";
 import {
   isEmbeddingResponse,
@@ -68,6 +72,26 @@ function serializeEmbeddingBody(body: object, encodingFormat: unknown): string {
       embedding: encodeFloat32Base64(item.embedding as number[]),
     })),
   });
+}
+
+/**
+ * The fixture's `embeddingBatch` when it holds one vector per input, each as
+ * long as `embedding`, and any `usage` is one the recorder could write. Earlier
+ * releases ignored the key, so any other value is ignored, not an error.
+ */
+function usableEmbeddingBatch(
+  response: EmbeddingResponse,
+  inputCount: number,
+): { embeddings: number[][]; usage?: ResponseOverrides["usage"] } | undefined {
+  if (!isJsonObject(response.embeddingBatch)) return undefined;
+  const { embeddings, usage } = response.embeddingBatch;
+  const isVector = (v: unknown): v is number[] =>
+    Array.isArray(v) && v.length === response.embedding.length && v.every(Number.isFinite);
+  if (!Array.isArray(embeddings) || embeddings.length !== inputCount) return undefined;
+  if (!embeddings.every(isVector)) return undefined;
+  const cleanUsage = sanitizeUsage(usage);
+  if (usage !== undefined && !isDeepStrictEqual(cleanUsage ?? {}, usage)) return undefined;
+  return { embeddings, usage: cleanUsage };
 }
 
 // ─── Request handler ───────────────────────────────────────────────────────
@@ -282,8 +306,10 @@ export async function handleEmbeddings(
         body: syntheticReq,
         response: { status: 200, fixture },
       });
-      const embeddings = inputs.map(() => [...response.embedding]);
-      const body = buildEmbeddingResponse(embeddings, embeddingReq.model);
+      const batch = usableEmbeddingBatch(response, inputs.length);
+      const embeddings = batch?.embeddings ?? inputs.map(() => [...response.embedding]);
+      const list = buildEmbeddingResponse(embeddings, embeddingReq.model);
+      const body = { ...list, usage: { ...list.usage, ...batch?.usage } };
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(serializeEmbeddingBody(body, embeddingReq.encoding_format));
       return;
@@ -352,6 +378,7 @@ export async function handleEmbeddings(
       fixtures,
       defaults,
       raw,
+      { recordedEmbeddings: resolvePolicy(defaults, req.headers).recordedEmbeddings },
     );
     if (outcome === "handled_by_hook") return;
     if (outcome !== "not_configured") {

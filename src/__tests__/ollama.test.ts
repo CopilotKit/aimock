@@ -2189,6 +2189,23 @@ describe("ollamaToCompletionRequest (tool result ids)", () => {
     ).toEqual([undefined, undefined]);
   });
 
+  // 1.62.0 accepted any value here, so this must also keep compiling (pnpm typecheck).
+  it.each([null as string | null, 1])("accepts and ignores a non-string id: %j", (id) => {
+    const messages = [
+      {
+        role: "assistant" as const,
+        content: "",
+        tool_calls: [{ id, function: { name: "get_weather", arguments: {} } }],
+      },
+      { role: "tool" as const, content: "70", tool_name: id, tool_call_id: id },
+    ];
+    const request = { model: "llama3", messages };
+    const byDefault = ollamaToCompletionRequest(request);
+    expect(byDefault.messages[0].tool_calls![0].id).toBe("call_0");
+    expect(byDefault.messages[1]).toEqual({ role: "tool", content: "70" });
+    expect(ollamaChatToCompletionRequest(request, "keep").messages).toEqual(byDefault.messages);
+  });
+
   it("policy.ollamaToolCallIds serves a toolCallId fixture on /api/chat", async () => {
     instance = await createServer([
       { match: { toolCallId: "call_nyc" }, response: { content: "70 in NYC" } },

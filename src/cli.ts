@@ -84,6 +84,8 @@ Options:
       --responses-tools <mode>  OpenAI Responses tool handling: legacy (default) or extended (namespaced and
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
+                            recordedEmbeddings=first|all (default: first; all records every vector
+                            and the usage of OpenAI /v1/embeddings replies),
                             ollamaToolCallIds=off|keep (default: off; keep uses the tool call ids sent
                             to Ollama /api/chat and pairs tool results with their calls),
                             cohereOutputDimension=off|honor (default: off; honor gives generated Cohere
@@ -93,13 +95,17 @@ Options:
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),
+                            recordedFinishReason=off|keep (default: off; keep records finishReason
+                            "length" for replies cut off by the provider's token limit),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage
                             fixtures read Chat Completions developer messages),
                             replayedFunctionCalls=off|keep (default: off; keep reads function_call
                             steps sent back to Gemini Interactions as assistant tool calls),
                             cohereContentStart=legacy|native (default: legacy; native adds an empty
-                            text field to Cohere content-start events)
+                            text field to Cohere content-start events),
+                            cohereReasoning=text|thinking (default: text; thinking replays reasoning
+                            as Cohere thinking blocks and records them into the fixture)
       --journal-max <n>     Max request entries retained in memory (default: 1000, 0 = unbounded)
       --journal-body-cap <bytes>  Max size of each request body a journal entry keeps; bigger ones
                             are kept as a truncation marker (default: 65536, 0 = keep whole)

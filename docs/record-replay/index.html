@@ -1218,6 +1218,21 @@ try {
           instead.
         </p>
 
+        <h2 id="recording-cut-off-replies">Recording Cut-off Replies</h2>
+        <p>
+          By default a recording does not say that the provider's token limit cut a reply off, and
+          replay ends it as a complete reply. Set
+          <code>policy.recordedFinishReason: "keep"</code> (CLI
+          <code>--policy recordedFinishReason=keep</code>, or request header
+          <code>X-AIMock-Policy: recordedFinishReason=keep</code>) while recording to save
+          <code>"finishReason": "length"</code> when the provider sends
+          <code>finish_reason: "length"</code>, <code>stop_reason: "max_tokens"</code> and so on.
+          Replay then ends the reply the same way, with or without the option. On the Responses API,
+          set <code>policy.truncatedResponses: "native"</code> to also get OpenAI's
+          <code>response.incomplete</code> event and its reason. Other finish reasons are not
+          recorded, and neither is the reason of an Ollama or Gemini Interactions reply.
+        </p>
+
         <h2>Header Forwarding</h2>
         <p>
           Live forwards only the selected Authorization header, as described in
@@ -1483,6 +1498,13 @@ try {
           batches from strings with the same joined text, different widths, and other embedding
           operations, both while recording and after loading the saved file. Re-record older
           captures to add this match data.
+        </p>
+        <p>
+          By default an OpenAI <code>/v1/embeddings</code> recording keeps only the first vector,
+          which replay repeats for every input, and no <code>usage</code>. Record with
+          <code>--policy recordedEmbeddings=all</code> to keep every vector and the
+          <code>usage</code>. Replay does not need the option. See
+          <a href="/embeddings#recording-every-vector">Recording Every Vector</a>.
         </p>
         <p>
           Cohere <code>/v2/embed</code> recordings save the <code>float</code> vector as

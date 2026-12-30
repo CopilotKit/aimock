@@ -5,7 +5,9 @@ import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import type {
+  AimockPolicy,
   ChatCompletionRequest,
+  EmbeddingResponse,
   Fixture,
   FixtureMatch,
   FixtureResponse,
@@ -56,6 +58,7 @@ import {
   slugifyTestId,
   slugifyContext,
   hasMintedRequestId,
+  isEmbeddingResponse,
   isPlainObject,
   decodeFloat32Base64,
   COHERE_INTEGER_EMBEDDING_TYPES,
@@ -63,6 +66,8 @@ import {
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { holdRecordedError, nextErrorSequenceIndex } from "./recorded-errors.js";
+import { captureFinishReason } from "./response/finish.js";
+import { resolvePolicy } from "./response/policy.js";
 import { captureUsage } from "./response/usage/recording.js";
 import { recordedToolSearches } from "./claude-tool-search.js";
 import { renderError } from "./response/errors.js";
@@ -376,6 +381,8 @@ export interface ProxyCapturedResponse {
 }
 
 export interface ProxyOptions {
+  /** `policy.recordedEmbeddings` of an OpenAI `/v1/embeddings` request. */
+  recordedEmbeddings?: "first" | "all";
   /**
    * Called after the upstream response has been captured and recorded, but
    * before the relay to the client. Contract when the hook returns `true`:
@@ -402,6 +409,7 @@ export interface ProxyOptions {
    * still returns `"relayed"`.
    */
   onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
+  cohereReasoning?: AimockPolicy["cohereReasoning"];
 }
 
 /**
@@ -679,6 +687,7 @@ export async function proxyAndRecord(
     logger: Logger;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
+    policy?: AimockPolicy;
     /** With a journal, an upstream-gate denial is journaled here ("handled_by_hook"). */
     journal?: Journal;
   },
@@ -940,11 +949,16 @@ export async function proxyAndRecord(
     providerKey,
     isBinaryStream ? rawBuffer : upstreamBody,
     defaults.logger,
+    options?.cohereReasoning,
   );
   const collapsed =
     collapsedRaw && defaults.responsesTools !== "extended"
       ? withoutResponsesToolFields(collapsedRaw)
       : collapsedRaw;
+
+  // Read only for a reply that was cut off.
+  const keepFinishReason = () =>
+    resolvePolicy(defaults, req.headers).recordedFinishReason === "keep";
 
   let fixtureResponse: FixtureResponse;
 
@@ -1169,6 +1183,9 @@ export async function proxyAndRecord(
     ) {
       fixtureResponse = { ...fixtureResponse, files: collapsed.files };
     }
+    if (collapsed.finishReason && keepFinishReason()) {
+      fixtureResponse = withFinishReason(fixtureResponse, collapsed.finishReason);
+    }
     // A cited turn is the shape above plus its citations, which ride on the
     // ordered `blocks` (or on `responsesBlocks`, which the custom-tool branch
     // above already took). Uncited turns never enter here.
@@ -1235,7 +1252,12 @@ export async function proxyAndRecord(
         request,
         { provider: providerKey, contentType: ctString, operation: request._endpointType },
         defaults.responsesTools,
+        options?.cohereReasoning,
       );
+      const finishReason = captureFinishReason(parsedResponse);
+      if (finishReason && keepFinishReason()) {
+        fixtureResponse = withFinishReason(fixtureResponse, finishReason);
+      }
     }
     // A provider's JSON error on an LLM wire is recorded as the provider sent
     // it: a raw fixture replays its status and its own error body as is
@@ -1248,6 +1270,9 @@ export async function proxyAndRecord(
         : undefined;
     if (errorWire) {
       fixtureResponse = { raw: { wire: errorWire, status: upstreamStatus, json: parsedResponse } };
+    }
+    if (options?.recordedEmbeddings === "all" && isEmbeddingResponse(fixtureResponse)) {
+      fixtureResponse = withEmbeddingBatch(fixtureResponse, parsedResponse, defaults.logger);
     }
   }
 
@@ -1987,6 +2012,48 @@ export function sanitizeRecordedUsage(raw: unknown): ResponseOverrides["usage"] 
   return captureUsage({ family: "final", stage: "final", observation: raw });
 }
 
+/** Adds the recorded finish reason to a text or tool-call response, so a cut-off reply replays as one. */
+function withFinishReason(response: FixtureResponse, finishReason?: "length"): FixtureResponse {
+  const isTurn = "content" in response || "toolCalls" in response;
+  // An audio response can carry text and tool calls too, but no finish reason.
+  if (!finishReason || !isTurn || "audio" in response) return response;
+  return { ...response, finishReason };
+}
+
+/**
+ * Add every vector of an OpenAI embeddings list, and its usage, to the recorded
+ * response. Vectors follow `data[].index` when the indexes are exactly 0..n-1,
+ * else the order of the list. A list with an unreadable vector stays as recorded.
+ */
+function withEmbeddingBatch(
+  response: EmbeddingResponse,
+  parsed: unknown,
+  logger: Logger,
+): EmbeddingResponse {
+  const { data, usage: rawUsage } = parsed as { data?: unknown; usage?: unknown };
+  if (!Array.isArray(data)) return response;
+  const items = data as Array<{ index?: unknown; embedding?: unknown } | null>;
+  const byIndex = items.map((_, i) => items.find((item) => item?.index === i));
+  const ordered = byIndex.every((item) => item !== undefined) ? byIndex : items;
+
+  const embeddings: number[][] = [];
+  for (const [i, item] of ordered.entries()) {
+    const raw = item?.embedding;
+    const vector = typeof raw === "string" ? decodeFloat32Base64(raw) : raw;
+    if (!Array.isArray(vector) || !vector.every(Number.isFinite)) {
+      logger.warn(`Could not read embedding ${i} of ${items.length}, recording only the first`);
+      return response;
+    }
+    embeddings.push(vector as number[]);
+  }
+  const usage = sanitizeRecordedUsage(rawUsage);
+  return {
+    ...response,
+    embedding: embeddings[0],
+    embeddingBatch: { embeddings, ...(usage && { usage }) },
+  };
+}
+
 /**
  * Detect the response format from the parsed upstream JSON and convert
  * it into an aimock FixtureResponse.
@@ -1998,6 +2065,7 @@ function buildFixtureResponse(
   request?: ChatCompletionRequest,
   captureContext: { provider?: RecordProviderKey; contentType?: string; operation?: string } = {},
   responsesTools?: ResponsesToolsMode,
+  cohereReasoning?: AimockPolicy["cohereReasoning"],
 ): FixtureResponse {
   if (parsed === null || parsed === undefined) {
     // Raw / unparseable response — save as error
@@ -2714,6 +2782,14 @@ function buildFixtureResponse(
       .map((b) => String(b.text ?? ""))
       .join("");
     const hasContent = joinedText.length > 0;
+    const reasoning =
+      cohereReasoning === "thinking"
+        ? contentBlocks
+            .filter((b) => b.type === "thinking" && typeof b.thinking === "string")
+            .map((b) => String(b.thinking))
+            .join("")
+        : "";
+    const reasoningSpread = reasoning ? { reasoning } : {};
     const toolCallBlocks = contentBlocks.filter((b) => b.type === "tool_call");
 
     // Also check message-level tool_calls (Cohere v2 puts tool calls here, not in content blocks)
@@ -2735,9 +2811,9 @@ function buildFixtureResponse(
         ...(b.id ? { id: String(b.id) } : {}),
       }));
       if (hasContent) {
-        return { ...usageSpread, content: joinedText, toolCalls };
+        return { ...usageSpread, content: joinedText, toolCalls, ...reasoningSpread };
       }
-      return { ...usageSpread, toolCalls };
+      return { ...usageSpread, toolCalls, ...reasoningSpread };
     }
     if (msgToolCalls.length > 0) {
       const toolCalls: ToolCall[] = msgToolCalls.map((tc) => {
@@ -2756,18 +2832,18 @@ function buildFixtureResponse(
         };
       });
       if (hasContent) {
-        return { ...usageSpread, content: joinedText, toolCalls };
+        return { ...usageSpread, content: joinedText, toolCalls, ...reasoningSpread };
       }
-      return { ...usageSpread, toolCalls };
+      return { ...usageSpread, toolCalls, ...reasoningSpread };
     }
     if (hasContent) {
-      return { ...usageSpread, content: joinedText };
+      return { ...usageSpread, content: joinedText, ...reasoningSpread };
     }
     // Recognized Cohere v2 shape (finish_reason + message.content array) with
     // no text and no tool calls. Own the empty turn here and return an
     // empty-content fixture rather than falling through to the Ollama branch
     // below, which would re-handle `message.content` and mis-route it.
-    return { ...usageSpread, content: "" };
+    return { ...usageSpread, content: "", ...reasoningSpread };
   }
 
   // Ollama: { message: { content: "...", tool_calls: [...] } }

@@ -843,6 +843,17 @@ export interface ErrorResponse {
 export interface EmbeddingResponse {
   embedding: number[];
   /**
+   * One vector per input, in input order, with the reply's usage. `/v1/embeddings`
+   * serves it when it holds as many vectors as the request has inputs, each as
+   * long as `embedding`; otherwise every input gets `embedding`, and a malformed
+   * value is ignored. The recorder writes it when
+   * `policy.recordedEmbeddings` is "all".
+   *
+   * Shape: `{ embeddings: number[][]; usage?: { prompt_tokens, total_tokens } }`.
+   * It is `unknown` because earlier releases accepted any value under this key.
+   */
+  embeddingBatch?: unknown;
+  /**
    * Exact Cohere integer embeddings keyed by `embedding_types` name, one
    * vector per type (the first text's, like `embedding`). Cohere replay
    * serves these for their keys instead of deriving them from `embedding`.
@@ -2039,6 +2050,12 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
+   * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
+   * the first vector, which replay repeats for every input. "all" also saves every vector and
+   * the usage in `embeddingBatch`, which replay serves without this option.
+   */
+  recordedEmbeddings?: "first" | "all";
+  /**
    * How Ollama `/api/chat` requests read tool call ids. Default "off" numbers the calls
    * `call_0`, `call_1`, ... and gives tool results no id. "keep" uses the ids the client sent
    * and pairs each result with its call by `tool_call_id` or `tool_name`, so `match.toolCallId` works.
@@ -2070,6 +2087,12 @@ export interface AimockPolicy {
    */
   truncatedResponses?: "legacy" | "native";
   /**
+   * Whether record mode saves that the provider's token limit cut a reply off. Default "off"
+   * saves no finish reason, so the recording replays as a complete reply. "keep" saves
+   * `finishReason: "length"`, which replay serves without this option.
+   */
+  recordedFinishReason?: "off" | "keep";
+  /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list
    * when the request sends `anthropic-version`, or `x-api-key` without `Authorization`.
@@ -2093,6 +2116,7 @@ export interface AimockPolicy {
    * `{"type":"text"}`. "native" adds the empty `text` field that Cohere sends.
    */
   cohereContentStart?: "legacy" | "native";
+  cohereReasoning?: "text" | "thinking";
 }
 
 export interface MockServerOptions {
