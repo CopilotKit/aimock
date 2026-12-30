@@ -183,7 +183,8 @@ describe("recorder: OpenAI embeddings", () => {
     ["has a usage that is not an object", { embeddings: two, usage: 2 }],
     ["has a usage count that is not a number", { embeddings: two, usage: { prompt_tokens: "7" } }],
   ])("repeats `embedding` when the batch %s", async (_name, embeddingBatch) => {
-    const response = { embedding: [9, 8], embeddingBatch } as EmbeddingResponse;
+    // No cast: 1.62.0 code with any value under this key must keep compiling.
+    const response: EmbeddingResponse = { embedding: [9, 8], embeddingBatch };
     const server = await serve([{ match: { inputText: "a" }, response }]);
     const replayed = await post(server, ROUTE, { model, input: ["a", "b"] });
     expect(replayed.status).toBe(200);

@@ -848,8 +848,11 @@ export interface EmbeddingResponse {
    * long as `embedding`; otherwise every input gets `embedding`, and a malformed
    * value is ignored. The recorder writes it when
    * `policy.recordedEmbeddings` is "all".
+   *
+   * Shape: `{ embeddings: number[][]; usage?: { prompt_tokens, total_tokens } }`.
+   * It is `unknown` because earlier releases accepted any value under this key.
    */
-  embeddingBatch?: { embeddings: number[][]; usage?: ResponseOverrides["usage"] };
+  embeddingBatch?: unknown;
   /**
    * Exact Cohere integer embeddings keyed by `embedding_types` name, one
    * vector per type (the first text's, like `embedding`). Cohere replay

@@ -18,6 +18,7 @@ import type {
   Fixture,
   HandlerDefaults,
   RecordProviderKey,
+  ResponseOverrides,
 } from "./types.js";
 import {
   isEmbeddingResponse,
@@ -81,18 +82,16 @@ function serializeEmbeddingBody(body: object, encodingFormat: unknown): string {
 function usableEmbeddingBatch(
   response: EmbeddingResponse,
   inputCount: number,
-): EmbeddingResponse["embeddingBatch"] {
-  const batch: unknown = response.embeddingBatch;
-  if (!isJsonObject(batch)) return undefined;
-  const { embeddings, usage } = batch;
-  const isVector = (v: unknown) =>
+): { embeddings: number[][]; usage?: ResponseOverrides["usage"] } | undefined {
+  if (!isJsonObject(response.embeddingBatch)) return undefined;
+  const { embeddings, usage } = response.embeddingBatch;
+  const isVector = (v: unknown): v is number[] =>
     Array.isArray(v) && v.length === response.embedding.length && v.every(Number.isFinite);
   if (!Array.isArray(embeddings) || embeddings.length !== inputCount) return undefined;
   if (!embeddings.every(isVector)) return undefined;
-  if (usage !== undefined && !isDeepStrictEqual(sanitizeUsage(usage) ?? {}, usage)) {
-    return undefined;
-  }
-  return response.embeddingBatch;
+  const cleanUsage = sanitizeUsage(usage);
+  if (usage !== undefined && !isDeepStrictEqual(cleanUsage ?? {}, usage)) return undefined;
+  return { embeddings, usage: cleanUsage };
 }
 
 // ─── Request handler ───────────────────────────────────────────────────────

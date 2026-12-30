@@ -194,10 +194,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
-    embeddingBatch?: {
-        embeddings: number[][];
-        usage?: ResponseOverrides["usage"];
-    };
+    embeddingBatch?: unknown;
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];
