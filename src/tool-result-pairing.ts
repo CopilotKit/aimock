@@ -137,7 +137,11 @@ function converseMessageAsClaude(message: unknown) {
     ? message.content.filter((b) => isJsonObject(b))
     : [];
   const content = blocks.map((block): Record<string, unknown> => {
-    if (isJsonObject(block.toolUse)) return { type: "tool_use", id: block.toolUse.toolUseId };
+    if (isJsonObject(block.toolUse)) {
+      // Bedrock runs a tool of type "server_tool_use" itself: no result from the client.
+      const type = block.toolUse.type === "server_tool_use" ? "server_tool_use" : "tool_use";
+      return { type, id: block.toolUse.toolUseId };
+    }
     if (isJsonObject(block.toolResult)) {
       return { type: "tool_result", tool_use_id: block.toolResult.toolUseId };
     }

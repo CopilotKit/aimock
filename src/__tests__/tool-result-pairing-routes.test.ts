@@ -186,6 +186,28 @@ describe("policy.toolResultPairing, per-provider rules", () => {
     expect(await res.json()).toEqual({ message });
   });
 
+  it("expects no client result on Converse for a tool that Bedrock runs itself", async () => {
+    const mock = await start();
+    const serverTool = [
+      { toolUse: { toolUseId: "s", name: "nova_grounding", input: {}, type: "server_tool_use" } },
+      { toolResult: { toolUseId: "s", content: [{ text: "r" }] } },
+    ];
+    const history = (calls: string[], reply: string[]) => ({
+      messages: [
+        { role: "user", content: [{ text: "go" }] },
+        { role: "assistant", content: [...serverTool, ...calls.map(converseBlock)] },
+        { role: "user", content: reply.map(converseBlock) },
+      ],
+    });
+    for (const route of [CONVERSE, CONVERSE_STREAM]) {
+      const send = (calls: string[], reply: string[]) =>
+        post(mock, { ...route, body: () => history(calls, reply) }, []);
+      expect((await send(["call:a"], ["result:a"])).status).toBe(200);
+      expect((await send([], ["next"])).status).toBe(200);
+      expect((await send(["call:a", "call:b"], ["result:a"])).status).toBe(400);
+    }
+  });
+
   it("applies Converse's own check to every model, and Claude's check to Claude only", async () => {
     const mock = await start();
     const nova = { ...CONVERSE, path: "/model/amazon.nova-micro-v1:0/converse" };
