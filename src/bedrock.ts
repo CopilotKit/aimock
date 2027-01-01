@@ -20,7 +20,7 @@
 import type * as http from "node:http";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import type {
   ChatCompletionRequest,
   ChatMessage,
@@ -82,6 +82,10 @@ import {
 } from "./thinking-binding.js";
 import { mapAnthropicFinish } from "./response/finish.js";
 import { samplingParamsViolation } from "./sampling-params.js";
+import {
+  converseToolResultPairingViolation,
+  toolResultPairingViolation,
+} from "./tool-result-pairing.js";
 import {
   resolve as resolveAnthropicUsage,
   render as renderAnthropicUsage,
@@ -481,6 +485,53 @@ export function refuseBedrockSampling(
   return true;
 }
 
+/**
+ * `policy.toolResultPairing` (tool-result-pairing.ts) on InvokeModel and Converse, streaming or not:
+ * unpaired tool results get Bedrock's 400 ValidationException. Not when a fixture miss would be
+ * proxied to Bedrock: there Bedrock is the judge. Answers whether it refused.
+ */
+export function refuseUnpairedToolResults(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  request: { messages: readonly unknown[] },
+  modelId: string,
+  wire: "bedrock" | "bedrock-converse",
+  path: string,
+  journal: Journal,
+  defaults: HandlerDefaults,
+): boolean {
+  if (resolvePolicy(defaults, req.headers).toolResultPairing !== "enforce") return false;
+  if (
+    defaults.record?.providers.bedrock &&
+    resolveRequestDecisions(defaults.strict, req.headers).upstream
+  ) {
+    return false;
+  }
+  const message =
+    wire === "bedrock"
+      ? toolResultPairingViolation(request)
+      : converseToolResultPairingViolation(request.messages, modelId);
+  if (message === undefined) return false;
+  defaults.logger.error(`TOOL RESULTS: ${message}`);
+  journal.add({
+    method: req.method ?? "POST",
+    path,
+    headers: flattenHeaders(req.headers),
+    body: null,
+    requestBody: request,
+    response: {
+      status: 400,
+      fixture: null,
+      source: "internal",
+      ...strictOverrideField(defaults.strict, req.headers),
+    },
+  });
+  const refusal = renderError(wire, "thinking", { message });
+  for (const [name, value] of Object.entries(refusal.headers ?? {})) res.setHeader(name, value);
+  writeErrorResponse(res, 400, refusal.body);
+  return true;
+}
+
 export async function handleBedrock(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -572,6 +623,16 @@ export async function handleBedrock(
   }
 
   if (
+    refuseUnpairedToolResults(
+      req,
+      res,
+      bedrockReq,
+      modelId,
+      "bedrock",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseBedrockSampling(
       req,
       res,
@@ -1631,6 +1692,16 @@ export async function handleBedrockStream(
   }
 
   if (
+    refuseUnpairedToolResults(
+      req,
+      res,
+      bedrockReq,
+      modelId,
+      "bedrock",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseBedrockSampling(
       req,
       res,

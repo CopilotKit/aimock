@@ -2050,9 +2050,10 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
-   * Whether Anthropic `/v1/messages` checks that tool results match tool calls. Default "off"
-   * accepts any history. "enforce" answers a missing, duplicate or unknown `tool_result` with
-   * Anthropic's 400 before fixture matching. Independent of strict.
+   * Whether Anthropic `/v1/messages` and its `count_tokens`, and Bedrock InvokeModel and Converse
+   * (streaming or not) check that tool results match tool calls. Default "off" accepts any
+   * history. "enforce" answers a missing, duplicate or unknown tool result with the provider's
+   * 400 before fixture matching. Independent of strict.
    */
   toolResultPairing?: "off" | "enforce";
   /**

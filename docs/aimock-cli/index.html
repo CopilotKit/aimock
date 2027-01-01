@@ -363,12 +363,14 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
         <h3 id="tool-result-pairing-policy">Tool Result Pairing Policy</h3>
         <p>
           The policy key <code>toolResultPairing</code> selects whether Anthropic
-          <code>/v1/messages</code> checks that tool results match tool calls. The default,
-          <code>off</code>, accepts any history. Set <code>enforce</code> (for example
-          <code>--policy toolResultPairing=enforce</code>) to answer a missing, duplicate, or
-          unknown <code>tool_result</code> with a 400. See
-          <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a>. The same input
-          sources, precedence, and invalid-entry rules apply.
+          <code>/v1/messages</code> and <code>/v1/messages/count_tokens</code>, and Bedrock
+          <code>invoke</code> and <code>converse</code> with their streaming forms, check that tool
+          results match tool calls. The default, <code>off</code>, accepts any history. Set
+          <code>enforce</code> (for example <code>--policy toolResultPairing=enforce</code>) to
+          answer a missing, duplicate, or unknown tool result with the provider's 400. See
+          <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a> and
+          <a href="/aws-bedrock#tool-result-pairing-policy">AWS Bedrock</a>. The same input sources,
+          precedence, and invalid-entry rules apply.
         </p>
 
         <h3 id="ollama-tool-call-ids-policy">Ollama Tool Call Ids Policy</h3>

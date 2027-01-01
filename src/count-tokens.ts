@@ -3,11 +3,12 @@ import { claudeToCompletionRequest } from "./messages.js";
 import { geminiToCompletionRequest, normalizeGeminiRequest } from "./gemini.js";
 import { flattenHeaders, isJsonObject, resolveRequestId } from "./helpers.js";
 import type { Journal } from "./journal.js";
-import type { ChatCompletionRequest, HandlerDefaults } from "./types.js";
+import type { ChatCompletionRequest, HandlerDefaults, JournalEntry } from "./types.js";
 import { renderError } from "./response/errors.js";
-import { resolvePolicy } from "./response/policy.js";
+import { resolvePolicy, strictOverrideField } from "./response/policy.js";
 import { missingRequiredHeader } from "./response/profiles.js";
 import { estimateRequestPromptTokens } from "./response/usage/estimate.js";
+import { toolResultPairingViolation } from "./tool-result-pairing.js";
 
 type ClaudeRequest = Parameters<typeof claudeToCompletionRequest>[0];
 type GeminiRequest = Parameters<typeof geminiToCompletionRequest>[0];
@@ -83,13 +84,18 @@ export function handleCountTokens(
   setCorsHeaders: (res: http.ServerResponse) => void,
 ): void {
   setCorsHeaders(res);
-  const reject = (message: string, requestId?: string): void => {
+  const reject = (
+    message: string,
+    requestId?: string,
+    entry?: Pick<JournalEntry, "requestBody" | "response">,
+  ): void => {
     journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "?",
       headers: flattenHeaders(req.headers),
       body: null,
       response: { status: 400, fixture: null, source: "internal" },
+      ...entry,
     });
     const rendered = google
       ? renderError("gemini", "fixture", { message, bodyCode: 400, status: "INVALID_ARGUMENT" })
@@ -172,6 +178,27 @@ export function handleCountTokens(
       reject("systemInstruction text must not be an object or array");
       return;
     }
+  }
+  // `policy.toolResultPairing`, as on /v1/messages. A count never goes upstream, so it always applies.
+  const pairingViolation =
+    !google && policy.toolResultPairing === "enforce"
+      ? toolResultPairingViolation({ ...body, messages: body.messages as unknown[] })
+      : undefined;
+  if (pairingViolation) {
+    const { id: requestId } = resolveRequestId(req.headers);
+    req.headers["x-request-id"] = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    defaults.logger.error(`TOOL RESULTS: ${pairingViolation}`);
+    reject(pairingViolation, requestId, {
+      requestBody: body,
+      response: {
+        status: 400,
+        fixture: null,
+        source: "internal",
+        ...strictOverrideField(defaults.strict, req.headers),
+      },
+    });
+    return;
   }
   // The guards above validate the fields consumed by the existing converters.
   const converted: ChatCompletionRequest = google

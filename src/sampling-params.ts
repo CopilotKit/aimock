@@ -43,7 +43,7 @@ export const TEMPERATURE_WITH_TOP_P_MESSAGE =
 const BEDROCK_TEMPERATURE_WITH_TOP_P_MESSAGE = `${TEMPERATURE_WITH_TOP_P_MESSAGE} Please use only one.`;
 
 /** Converse wraps the model's own validation message in this prefix. */
-const CONVERSE_PREFIX = "The model returned the following errors: ";
+export const CONVERSE_PREFIX = "The model returned the following errors: ";
 
 export function deprecatedSamplingMessage(param: "temperature" | "top_p" | "top_k"): string {
   return `\`${param}\` is deprecated for this model.`;

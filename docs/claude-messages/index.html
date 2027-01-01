@@ -320,9 +320,10 @@ const instance = await createServer([], {
         <p>
           The Messages API refuses a history whose tool results do not match its tool calls. By
           default aimock accepts it. Set <code>policy.toolResultPairing</code> to
-          <code>"enforce"</code> to get a 400 from <code>POST /v1/messages</code>, streaming or not.
-          It is independent of strict mode. Config, both CLIs, and
-          <code>X-AIMock-Policy</code> accept the same key; see
+          <code>"enforce"</code> to get a 400 from <code>POST /v1/messages</code>, streaming or not,
+          and from <code>POST /v1/messages/count_tokens</code>. The key also covers
+          <a href="/aws-bedrock#tool-result-pairing-policy">AWS Bedrock</a>. It is independent of
+          strict mode. Config, both CLIs, and <code>X-AIMock-Policy</code> accept the same key; see
           <a href="/aimock-cli#tool-result-pairing-policy">aimock CLI</a>.
         </p>
         <div class="code-block">

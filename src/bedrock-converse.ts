@@ -61,7 +61,7 @@ import { serveRawResponse } from "./response/raw.js";
 import { applyChaosAsync } from "./chaos.js";
 import { proxyAndRecord } from "./recorder.js";
 import { reasoningArtifactsOf } from "./bedrock-reasoning.js";
-import { refuseBedrockSampling } from "./bedrock.js";
+import { refuseBedrockSampling, refuseUnpairedToolResults } from "./bedrock.js";
 import { converseSamplingParams } from "./sampling-params.js";
 import { planMisbehavior, recordMisbehaviorOutcome, type MisbehaviorPlan } from "./misbehavior.js";
 import {
@@ -1175,6 +1175,16 @@ export async function handleConverse(
   }
 
   if (
+    refuseUnpairedToolResults(
+      req,
+      res,
+      converseReq,
+      modelId,
+      "bedrock-converse",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseBedrockSampling(
       req,
       res,
@@ -1692,6 +1702,16 @@ export async function handleConverseStream(
   }
 
   if (
+    refuseUnpairedToolResults(
+      req,
+      res,
+      converseReq,
+      modelId,
+      "bedrock-converse",
+      urlPath,
+      journal,
+      defaults,
+    ) ||
     refuseBedrockSampling(
       req,
       res,
