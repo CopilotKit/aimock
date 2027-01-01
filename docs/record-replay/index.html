@@ -1055,6 +1055,11 @@ try {
           or without the option. The fixture answers streaming requests only. Errors inside
           Bedrock's binary streams are not recorded.
         </p>
+        <p>
+          With <code>keep</code>, the fixture holds every event of the failed stream as the provider
+          sent it, without redaction. OpenAI Responses events can repeat the request's instructions,
+          tools, and metadata, so check these fixtures for private data before you commit them.
+        </p>
 
         <h2>Stream Collapsing</h2>
         <p>
