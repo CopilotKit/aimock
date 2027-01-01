@@ -2056,6 +2056,12 @@ export interface AimockPolicy {
    */
   toolResultPairing?: "off" | "enforce";
   /**
+   * Whether Anthropic `/v1/messages` limits `cache_control` blocks. Default "off" accepts any
+   * number. "enforce" answers more than 4 in `tools`, `system` and `messages` with Anthropic's
+   * 400 before fixture matching. Independent of strict.
+   */
+  cacheControlLimit?: "off" | "enforce";
+  /**
    * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
    * the first vector, which replay repeats for every input. "all" also saves every vector and
    * the usage in `embeddingBatch`, which replay serves without this option.

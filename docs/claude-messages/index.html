@@ -377,6 +377,46 @@ const mock = new LLMock({ policy: { toolResultPairing: "enforce" } });</code></p
           runs when strict mode keeps the request from going upstream.
         </p>
 
+        <h2 id="cache-control-limit-policy">Cache Control Limit Policy</h2>
+        <p>
+          The Messages API accepts at most 4 blocks with <code>cache_control</code> in a request. By
+          default aimock accepts any number. Set <code>policy.cacheControlLimit</code> to
+          <code>"enforce"</code> to get a 400 from <code>POST /v1/messages</code>, streaming or not.
+          It is independent of strict mode. Config, both CLIs, and
+          <code>X-AIMock-Policy</code> accept the same key; see
+          <a href="/aimock-cli#cache-control-limit-policy">aimock CLI</a>.
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">Opt in <span class="lang-tag">ts</span></div>
+          <pre><code>import { LLMock } from "@copilotkit/aimock";
+
+const mock = new LLMock({ policy: { cacheControlLimit: "enforce" } });</code></pre>
+        </div>
+        <p>aimock counts these together:</p>
+        <ul>
+          <li>
+            blocks in <code>tools</code>, <code>system</code>, and <code>messages</code>, including
+            blocks inside a <code>tool_result</code>
+          </li>
+          <li>
+            a top-level <code>cache_control</code> (automatic caching), unless the last cacheable
+            block has its own
+          </li>
+        </ul>
+        <p>
+          It does not count <code>cache_control: null</code>, marks inside a document or search
+          result, or messages before a <code>compaction</code> block. The check runs before fixture
+          matching, and the journal records the 400:
+        </p>
+        <div class="code-block">
+          <div class="code-block-header">HTTP 400 <span class="lang-tag">json</span></div>
+          <pre><code>{"type":"error","error":{"type":"invalid_request_error","message":"A maximum of 4 blocks with cache_control may be provided. Found 5."},"request_id":"req_example"}</code></pre>
+        </div>
+        <p>
+          In record or proxy mode with an Anthropic upstream, the check is skipped and the real API
+          decides, unless strict mode stops the proxy.
+        </p>
+
         <h2>Unit Test: Text Streaming</h2>
 
         <div class="code-block">

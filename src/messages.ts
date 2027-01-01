@@ -80,6 +80,7 @@ import {
 } from "./thinking-binding.js";
 import { samplingParamsViolation } from "./sampling-params.js";
 import { toolResultPairingViolation } from "./tool-result-pairing.js";
+import { cacheControlLimitViolation } from "./cache-control-limit.js";
 
 /**
  * The blocks a reply serves ahead of its own thinking block (recorded `redacted_thinking`, then
@@ -1747,21 +1748,27 @@ export async function handleMessages(
     return;
   }
 
-  // `policy.toolResultPairing`: refuse unpaired tool results as the API does. Not when a fixture miss
-  // would be proxied to Anthropic: there the real API is the judge.
-  const pairingViolation =
-    policy.toolResultPairing === "enforce" &&
+  // `policy.toolResultPairing` and `policy.cacheControlLimit`: refuse unpaired tool results and too
+  // many `cache_control` blocks as the API does. Not when a fixture miss would be proxied to
+  // Anthropic: there the real API is the judge.
+  const checksPairing = policy.toolResultPairing === "enforce";
+  const checksCacheControl = policy.cacheControlLimit === "enforce";
+  const judgedHere =
+    (checksPairing || checksCacheControl) &&
     !(
       defaults.record?.providers.anthropic &&
       resolveRequestDecisions(defaults.strict, req.headers).upstream
-    )
-      ? toolResultPairingViolation(claudeReq)
-      : undefined;
-  if (pairingViolation) {
+    );
+  const pairingViolation =
+    judgedHere && checksPairing ? toolResultPairingViolation(claudeReq) : undefined;
+  const policyViolation =
+    pairingViolation ??
+    (judgedHere && checksCacheControl ? cacheControlLimitViolation(claudeReq) : undefined);
+  if (policyViolation) {
     const { id: requestId } = resolveRequestId(req.headers);
     req.headers["x-request-id"] = requestId;
     res.setHeader("X-Request-Id", requestId);
-    logger.error(`TOOL RESULTS: ${pairingViolation}`);
+    logger.error(`${pairingViolation ? "TOOL RESULTS" : "CACHE CONTROL"}: ${policyViolation}`);
     journal.add({
       method: req.method ?? "POST",
       path: req.url ?? "/v1/messages",
@@ -1777,7 +1784,7 @@ export async function handleMessages(
     writeErrorResponse(
       res,
       400,
-      renderError("messages", "thinking", { message: pairingViolation, requestId }).body,
+      renderError("messages", "thinking", { message: policyViolation, requestId }).body,
     );
     return;
   }

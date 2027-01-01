@@ -27,6 +27,7 @@ Options:
                         extended (overrides llm.responsesTools)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce,
                         toolResultPairing=off|enforce,
+                        cacheControlLimit=off|enforce,
                         recordedEmbeddings=first|all,
                         ollamaToolCallIds=off|keep,
                         cohereOutputDimension=off|honor,
