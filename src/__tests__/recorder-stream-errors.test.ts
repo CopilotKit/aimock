@@ -318,6 +318,43 @@ describe("recording a provider error inside a stream", () => {
     expect(await ask(replay, wire)).toBe(wire.failed);
   });
 
+  it("closes the provider's stream when the client leaves at the error", async () => {
+    const wire = wires["Claude Messages"];
+    let upstreamClosed = false;
+    // A provider that never ends its stream: the pings keep the idle timeout from firing.
+    const server = http.createServer((req, res) => {
+      req.resume();
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(wire.failed);
+      const pings = setInterval(() => res.write(": ping\n\n"), 20);
+      res.on("close", () => {
+        clearInterval(pings);
+        upstreamClosed = true;
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(resolve));
+    });
+    const { port } = server.address() as { port: number };
+    const { mock, fixturePath } = await recorder(wire, `http://127.0.0.1:${port}`, KEEP);
+
+    const abort = new AbortController();
+    const res = await request(mock, wire, { signal: abort.signal });
+    const reader = res.body!.getReader();
+    let seen = "";
+    while (!seen.includes(wire.error)) {
+      seen += new TextDecoder().decode((await reader.read()).value);
+    }
+    abort.abort();
+
+    await expect.poll(() => upstreamClosed, { timeout: 2000 }).toBe(true);
+    await expect.poll(() => readdirSync(fixturePath).length).toBe(1);
+    const replay = await start({ strict: true }, fixturePath);
+    expect(await ask(replay, wire)).toBe(wire.failed);
+  });
+
   it("replays an untyped error frame on the Claude wire as an error event", async () => {
     const wire = wires["Claude Messages"];
     const bare = { error: { message: "Timed out waiting for the generation to start." } };

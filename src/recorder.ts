@@ -1638,6 +1638,7 @@ function makeUpstreamRequest(
         // A terminal can be legacy `[DONE]` or typed `transcript.text.done`.
         // Either means a client close before upstream `res.end` is complete.
         let sawDone = false;
+        let sawRecordedError = false;
         if (isProgressiveStream && clientRes && !clientRes.headersSent) {
           const relayHeaders: Record<string, string> = {
             "Cache-Control": "no-cache, no-transform",
@@ -1665,6 +1666,11 @@ function makeUpstreamRequest(
                 frameTimestamps.length = 0;
                 frameBuffer = "";
                 binaryFrameBuffer = Buffer.alloc(0);
+              } else if (sawRecordedError) {
+                // The provider failed and nobody reads on: record what arrived
+                // and close upstream, which may never end the stream itself.
+                onUpstreamEnd();
+                req.destroy();
               }
               // If sawDone is true: client closed after consuming a terminal
               // frame. The upstream is logically complete; let it run to
@@ -1808,7 +1814,8 @@ function makeUpstreamRequest(
                 frameTimestamps.push(Date.now());
                 // Track typed and legacy terminal frames so the client-close
                 // handler can distinguish a complete stream from an abort.
-                if (isTerminalSSEFrame(frame) || isRecordedError?.(frame)) sawDone = true;
+                if (isRecordedError?.(frame)) sawRecordedError = true;
+                if (sawRecordedError || isTerminalSSEFrame(frame)) sawDone = true;
               }
             }
             // Last part stays in buffer (may be incomplete). Skip when the
@@ -1872,9 +1879,7 @@ function makeUpstreamRequest(
             }
           }
         };
-        res.on("data", onUpstreamData);
-        res.on("error", reject);
-        res.on("end", () => {
+        const onUpstreamEnd = () => {
           if (res.socket) res.setTimeout(0);
           // Flush remaining text frame buffer — captures the last frame if
           // the stream ended without a trailing delimiter. Binary EventStream
@@ -1931,7 +1936,10 @@ function makeUpstreamRequest(
             hardCeilingExceeded,
             sawDone,
           });
-        });
+        };
+        res.on("data", onUpstreamData);
+        res.on("error", reject);
+        res.on("end", onUpstreamEnd);
       },
     );
     req.on("timeout", () => {
