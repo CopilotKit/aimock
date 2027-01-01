@@ -1040,6 +1040,22 @@ try {
           <code>AGUIMock</code> replays it with that status and body.
         </p>
 
+        <h3 id="recording-stream-errors">Errors Inside a Stream</h3>
+        <p>
+          A provider can also fail after it has answered <code>200</code> and started to stream:
+          Claude's <code>overloaded_error</code> event, OpenAI's <code>error</code> and
+          <code>response.failed</code> events, Gemini's <code>503</code> frame. By default a
+          recording keeps what came before the error and replays it as a complete reply, also to a
+          retry while recording. Set <code>policy.recordedStreamErrors: "keep"</code> (CLI
+          <code>--policy recordedStreamErrors=keep</code>, or request header
+          <code>X-AIMock-Policy: recordedStreamErrors=keep</code>) while recording to treat it as
+          any other provider error: the stream is saved with its error as a
+          <a href="/raw-passthrough">raw fixture</a> with the next <code>match.sequenceIndex</code>,
+          and a retry goes to the provider. Replay then sends the partial reply and the error, with
+          or without the option. The fixture answers streaming requests only. Errors inside
+          Bedrock's binary streams are not recorded.
+        </p>
+
         <h2>Stream Collapsing</h2>
         <p>
           When the upstream provider returns a streaming response, aimock collapses it into a
