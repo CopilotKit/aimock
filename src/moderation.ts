@@ -7,7 +7,7 @@
  */
 
 import type * as http from "node:http";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import {
   flattenHeaders,
@@ -172,11 +172,15 @@ export async function handleModeration(
   const requestedModel =
     typeof body.model === "string" && body.model.length > 0 ? body.model : DEFAULT_MODERATION_MODEL;
 
-  // The real API moderates each string of an array input on its own and
-  // returns one result per string, in order. An array of multimodal parts
-  // (text and images) is a single input with a single result.
+  // By default an array is joined into one input with one result. With
+  // `policy.moderationArrayInput` "each", every string of an array of strings is
+  // its own input with its own result, in order, like the real API. An array of
+  // multimodal parts (text and images) is a single input either way.
   const texts =
-    Array.isArray(rawInput) && rawInput.length > 0 && rawInput.every((el) => typeof el === "string")
+    Array.isArray(rawInput) &&
+    rawInput.length > 0 &&
+    rawInput.every((el) => typeof el === "string") &&
+    resolvePolicy(defaults, req.headers).moderationArrayInput === "each"
       ? (rawInput as string[])
       : [inputText];
 

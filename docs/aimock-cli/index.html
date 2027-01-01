@@ -391,6 +391,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           same input sources, precedence, and invalid-entry rules apply.
         </p>
 
+        <h3 id="moderation-array-input-policy">Moderation Array Input Policy</h3>
+        <p>
+          The policy key <code>moderationArrayInput</code> selects how
+          <code>/v1/moderations</code> reads an array of strings. The default, <code>joined</code>,
+          joins them with spaces and returns one result. Set <code>each</code> (for example
+          <code>--policy moderationArrayInput=each</code>) to return one result per string. See
+          <a href="/moderation#array-input">Moderation</a>. The same input sources, precedence, and
+          invalid-entry rules apply.
+        </p>
+
         <h3 id="cohere-output-dimension-policy">Cohere Output Dimension Policy</h3>
         <p>
           The policy key <code>cohereOutputDimension</code> selects whether embeddings that aimock
@@ -760,8 +770,9 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
                 <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
                 <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
                 <code>cohereReasoning=text</code>, <code>ollamaToolCallIds=off</code>,
-                <code>cohereOutputDimension=off</code>, <code>rerankTopN=off</code>, and
-                <code>recordedEmbeddings=first</code>
+                <code>cohereOutputDimension=off</code>, <code>rerankTopN=off</code>,
+                <code>recordedEmbeddings=first</code>, and
+                <code>moderationArrayInput=joined</code>
               </td>
               <td>
                 Repeatable policy override. See
