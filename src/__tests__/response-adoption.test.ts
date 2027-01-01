@@ -720,6 +720,9 @@ describe("A8 complete strict adoption", () => {
       // The sampling-parameter check (sampling-params.ts) reads its decision once and journals a
       // strict refusal, on Messages and, through refuseBedrockSampling, on InvokeModel and Converse.
       const addedSamplingRejection = file === "messages" || file === "bedrock" ? 2 : 0;
+      // `policy.toolResultPairing` (tool-result-pairing.ts) reads whether a miss may go upstream
+      // once and journals its refusal, on Messages.
+      const addedToolResultPairing = file === "messages" ? 2 : 0;
       // Gemini :batchEmbedContents (#795) reads the fixture-miss decision once and journals a
       // strict refusal, like :embedContent.
       const addedBatchEmbed = file === "gemini-embeddings" ? 2 : 0;
@@ -735,6 +738,7 @@ describe("A8 complete strict adoption", () => {
           addedThoughtSignatures +
           addedServerToolResult +
           addedSamplingRejection +
+          addedToolResultPairing +
           addedBatchEmbed,
       );
       for (const statement of node.statements) {
@@ -1523,15 +1527,32 @@ describe("W7 recording adoption", () => {
     expect(calls(scope, capture())).toHaveLength(0);
   });
 
+  it.each([
+    ["collapseAnthropicSSE", "collapseAnthropicSSEWithFinishReason"],
+    ["collapseGeminiSSE", "collapseGeminiSSEWithFinishReason"],
+    ["collapseCohereSSE", "collapseCohereSSEWithFinishReason"],
+    ["collapseBedrockEventStream", "collapseBedrockEventStreamWithFinishReason"],
+  ])("%s keeps its published signature and delegates to %s", (wrapper, implementation) => {
+    const scope = named("src/stream-collapse.ts", wrapper);
+    expect((scope as ts.FunctionDeclaration).parameters).toHaveLength(1);
+    expect(
+      calls(scope, declaredSymbol(named("src/stream-collapse.ts", implementation))),
+    ).toHaveLength(1);
+    expect(
+      calls(scope, declaredSymbol(named("src/stream-collapse.ts", "withoutFinishReason"))),
+    ).toHaveLength(1);
+    expect(calls(scope, capture())).toHaveLength(0);
+  });
+
   it("rejects local capture merging and final sanitation loops in the named readers", () => {
     const duplicates: string[] = [];
     for (const name of [
       "collapseOpenAISSEWithResponsesTools",
-      "collapseAnthropicSSE",
-      "collapseGeminiSSE",
+      "collapseAnthropicSSEWithFinishReason",
+      "collapseGeminiSSEWithFinishReason",
       "collapseOllamaNDJSON",
-      "collapseCohereSSE",
-      "collapseBedrockEventStream",
+      "collapseCohereSSEWithFinishReason",
+      "collapseBedrockEventStreamWithFinishReason",
       "collapseGeminiInteractionsSSE",
     ]) {
       const scope = named("src/stream-collapse.ts", name);
@@ -1602,12 +1623,12 @@ describe("W7 recording adoption", () => {
   it.each([
     // Chat usage frames, transcript usage, and the Responses terminal event.
     ["collapseOpenAISSEWithResponsesTools", 3],
-    ["collapseAnthropicSSE", 1],
+    ["collapseAnthropicSSEWithFinishReason", 1],
     ["collapseResponsesJSON", 1],
-    ["collapseGeminiSSE", 1],
+    ["collapseGeminiSSEWithFinishReason", 1],
     ["collapseOllamaNDJSON", 1],
-    ["collapseCohereSSE", 1],
-    ["collapseBedrockEventStream", 1],
+    ["collapseCohereSSEWithFinishReason", 1],
+    ["collapseBedrockEventStreamWithFinishReason", 1],
     ["collapseGeminiInteractionsSSE", 1],
     ["collapseStreamingResponseWithResponsesTools", 1],
   ] as const)("%s delegates every stream/collapsed usage reader", (name, count) => {
@@ -1672,14 +1693,14 @@ describe("W7 recording adoption", () => {
       return unalias(checker.getSymbolAtLocation(inner.expression));
     });
     const expectedRoutes = [
-      "collapseBedrockEventStream",
+      "collapseBedrockEventStreamWithFinishReason",
       "collapseOllamaNDJSON",
       "collapseOpenAISSEWithResponsesTools",
-      "collapseAnthropicSSE",
-      "collapseGeminiSSE",
+      "collapseAnthropicSSEWithFinishReason",
+      "collapseGeminiSSEWithFinishReason",
       "collapseGeminiInteractionsSSE",
-      "collapseCohereSSE",
-      "collapseAnthropicSSE",
+      "collapseCohereSSEWithFinishReason",
+      "collapseAnthropicSSEWithFinishReason",
       "collapseOpenAISSEWithResponsesTools",
     ];
     expectedRoutes.forEach((name, index) => {

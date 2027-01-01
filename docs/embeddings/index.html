@@ -122,6 +122,49 @@
           empty outer array (<code>[]</code>) produces an empty data list. These forms remain
           accepted with an explicit model, alongside string batches and token arrays.
         </p>
+        <h2 id="recording-every-vector">Recording Every Vector</h2>
+        <p>
+          By default, record mode saves only the first vector of an OpenAI
+          <code>/v1/embeddings</code> reply. Replay repeats it for every input and reports zero
+          <code>usage</code>. Set <code>policy.recordedEmbeddings: "all"</code> (CLI
+          <code>--policy recordedEmbeddings=all</code>, or request header
+          <code>X-AIMock-Policy: recordedEmbeddings=all</code>) while recording to save every
+          vector, in input order, and the reply's <code>usage</code> in <code>embeddingBatch</code>:
+        </p>
+
+        <div class="code-block">
+          <div class="code-block-header">recorded response <span class="lang-tag">json</span></div>
+          <pre><code>{
+  <span class="key">"embedding"</span>: [<span class="num">0.1</span>, <span class="num">0.2</span>],
+  <span class="key">"embeddingBatch"</span>: {
+    <span class="key">"embeddings"</span>: [[<span class="num">0.1</span>, <span class="num">0.2</span>], [<span class="num">0.3</span>, <span class="num">0.4</span>]],
+    <span class="key">"usage"</span>: { <span class="key">"prompt_tokens"</span>: <span class="num">5</span>, <span class="key">"total_tokens"</span>: <span class="num">5</span> }
+  }
+}</code></pre>
+        </div>
+
+        <p>
+          Replay needs no option: <code>/v1/embeddings</code> serves
+          <code>embeddingBatch</code> when it holds one vector per input, each as long as
+          <code>embedding</code>. Otherwise it is ignored and every input gets
+          <code>embedding</code>. Fixtures recorded without the option replay as before, so record
+          them again to get every vector. This covers every provider recorded through
+          <code>/v1/embeddings</code>, including Azure deployments, and base64 replies are saved as
+          floats. If a vector in the reply cannot be read, aimock logs a warning and saves only the
+          first. Cohere and Ollama endpoints ignore this option.
+        </p>
+
+        <h2 id="cohere-output-dimension">Cohere Output Dimension</h2>
+        <p>
+          Without a matching fixture, Cohere <code>/v2/embed</code> returns generated vectors of
+          1024 values and ignores <code>output_dimension</code>. Set
+          <code>policy.cohereOutputDimension: "honor"</code> (CLI
+          <code>--policy cohereOutputDimension=honor</code>, or request header
+          <code>X-AIMock-Policy: cohereOutputDimension=honor</code>) to generate 256, 512, 768,
+          1024, 1536 or 2048 values as requested. Any other value still gives 1024, and fixture
+          vectors are always served as they are.
+        </p>
+
         <h2 id="cohere-embedding-types">Cohere Embedding Types</h2>
         <p>
           For Cohere embedding output, <code>embedding_types</code> must be an array of strings.

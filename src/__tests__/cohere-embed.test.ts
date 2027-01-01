@@ -88,6 +88,52 @@ describe("Cohere /v2/embed", () => {
     }
   });
 
+  it.each([
+    ["embed-v4.0", 256],
+    ["embed-v4.0", 1536],
+    ["embed-v5.0-fast", 768],
+    ["embed-v5.0-pro", 2048],
+  ] as const)("honor: %s fallback vectors use output_dimension (%i)", async (model, width) => {
+    const request = {
+      model,
+      texts: ["one", "two"],
+      input_type: "search_document",
+      output_dimension: width,
+      embedding_types: ["float", "int8", "binary", "base64"],
+    };
+    instance = await createServer([]);
+    const byDefault = await post(`${instance.url}/v2/embed`, request);
+    expect(JSON.parse(byDefault.body).embeddings.float[0]).toHaveLength(1024);
+    await new Promise<void>((resolve) => instance!.server.close(() => resolve()));
+
+    instance = await createServer([], { policy: { cohereOutputDimension: "honor" } });
+    const res = await post(`${instance.url}/v2/embed`, request);
+
+    expect(res.status).toBe(200);
+    const { embeddings } = JSON.parse(res.body);
+    expect(embeddings.float).toHaveLength(2);
+    for (const i of [0, 1]) {
+      expect(embeddings.float[i]).toHaveLength(width);
+      expect(embeddings.int8[i]).toHaveLength(width);
+      expect(embeddings.binary[i]).toHaveLength(width / 8);
+      expect(Buffer.from(embeddings.base64[i], "base64")).toHaveLength(width * 4);
+    }
+  });
+
+  it("keeps fixture vectors intact when output_dimension is set", async () => {
+    instance = await createServer(
+      [{ match: { inputText: "hello" }, response: { embedding: [0.1, 0.2] } }],
+      { policy: { cohereOutputDimension: "honor" } },
+    );
+    const res = await post(`${instance.url}/v2/embed`, {
+      model: "embed-v4.0",
+      texts: ["hello"],
+      input_type: "search_query",
+      output_dimension: 512,
+    });
+    expect(JSON.parse(res.body).embeddings.float).toEqual([[0.1, 0.2]]);
+  });
+
   it("deterministic fallback produces same embeddings for same input", async () => {
     instance = await createServer([]);
 

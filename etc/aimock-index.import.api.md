@@ -173,6 +173,7 @@ export interface A2AMockOptions {
     host?: string;
     // (undocumented)
     port?: number;
+    statelessPatterns?: boolean;
 }
 
 // @public (undocumented)
@@ -1031,9 +1032,20 @@ export class AimockFakesReportError extends Error {
 // @public (undocumented)
 export interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cohereContentStart?: "legacy" | "native";
+    cohereOutputDimension?: "off" | "honor";
+    // (undocumented)
+    cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
+    recordedEmbeddings?: "first" | "all";
+    recordedFinishReason?: "off" | "keep";
+    replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
+    rerankTopN?: "off" | "limit";
+    toolResultPairing?: "off" | "enforce";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public
@@ -1700,6 +1712,7 @@ export interface CollapseResult {
     // (undocumented)
     droppedChunks?: number;
     files?: FixtureGeneratedFile[];
+    finishReason?: "length";
     // (undocumented)
     firstDroppedSample?: string;
     harmonyNote?: string;
@@ -1953,6 +1966,7 @@ export type EmbeddingFixtureOpts = Pick<FixtureOpts, "latency" | "chaos">;
 export interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: unknown;
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];
@@ -2844,6 +2858,7 @@ interface HandlerDefaults {
 export function handleRerank(req: http$1.IncomingMessage, res: http$1.ServerResponse, raw: string, fixtures: RerankFixture[], journal: Journal, defaults: {
     logger: Logger;
     strict?: boolean;
+    policy?: AimockPolicy;
 }, setCorsHeaders: (res: http$1.ServerResponse) => void): Promise<void>;
 
 // @public
@@ -4718,12 +4733,17 @@ interface OllamaMessage {
     // (undocumented)
     role: "system" | "user" | "assistant" | "tool";
     // (undocumented)
+    tool_call_id?: unknown;
+    // (undocumented)
     tool_calls?: Array<{
+        id?: unknown;
         function: {
             name: string;
             arguments: unknown;
         };
     }>;
+    // (undocumented)
+    tool_name?: unknown;
 }
 
 // @public (undocumented)
@@ -4858,6 +4878,7 @@ export function proxyAndRecord(req: http$1.IncomingMessage, res: http$1.ServerRe
     logger: Logger;
     requestTransform?: (req: ChatCompletionRequest) => ChatCompletionRequest;
     responsesTools?: ResponsesToolsMode;
+    policy?: AimockPolicy;
     journal?: Journal;
 }, rawBody?: string | Buffer, options?: ProxyOptions): Promise<ProxyOutcome>;
 
@@ -4877,7 +4898,10 @@ interface ProxyCapturedResponse {
 // @public (undocumented)
 interface ProxyOptions {
     beforeWriteResponse?: (response: ProxyCapturedResponse) => boolean | Promise<boolean>;
+    // (undocumented)
+    cohereReasoning?: AimockPolicy["cohereReasoning"];
     onHookBypassed?: (reason: "sse_streamed" | "ndjson_streamed" | "binary_streamed") => void;
+    recordedEmbeddings?: "first" | "all";
 }
 
 // @public

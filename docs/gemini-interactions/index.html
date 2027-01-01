@@ -176,6 +176,18 @@
           full conversation history.
         </p>
 
+        <h3 id="stateless-replay">Stateless Replay</h3>
+        <p>
+          A stateless client sends the returned steps back in <code>input</code>, with the function
+          results. By default aimock ignores the top-level <code>function_call</code> steps, so a
+          turn that held only a function call does not raise <code>turnIndex</code>. Set
+          <code>policy.replayedFunctionCalls: "keep"</code> (CLI
+          <code>--policy replayedFunctionCalls=keep</code>, or request header
+          <code>X-AIMock-Policy: replayedFunctionCalls=keep</code>) to read them as one assistant
+          turn. The option changes <code>turnIndex</code> and the whole-request hash of these
+          requests, so record again the fixtures that match on either.
+        </p>
+
         <h2>Fixture Matching</h2>
         <p>
           Fixtures use the same <code>match</code> object as all other providers. The most common

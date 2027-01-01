@@ -664,6 +664,14 @@ body::before {
   .nav-links a:not(.gh-link) {
     display: none;
   }
+  /* Wide tables and code scroll inside themselves, not the page. */
+  .docs-content table {
+    display: block;
+    overflow-x: auto;
+  }
+  .docs-content pre {
+    overflow-x: auto;
+  }
   .comparison-table {
     font-size: 0.78rem;
   }

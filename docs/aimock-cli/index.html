@@ -360,6 +360,56 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           routes, the shared model-path caveat, and the rejection body.
         </p>
 
+        <h3 id="tool-result-pairing-policy">Tool Result Pairing Policy</h3>
+        <p>
+          The policy key <code>toolResultPairing</code> selects whether Anthropic
+          <code>/v1/messages</code> checks that tool results match tool calls. The default,
+          <code>off</code>, accepts any history. Set <code>enforce</code> (for example
+          <code>--policy toolResultPairing=enforce</code>) to answer a missing, duplicate, or
+          unknown <code>tool_result</code> with a 400. See
+          <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a>. The same input
+          sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="ollama-tool-call-ids-policy">Ollama Tool Call Ids Policy</h3>
+        <p>
+          The policy key <code>ollamaToolCallIds</code> selects how Ollama
+          <code>/api/chat</code> requests read tool call ids. The default, <code>off</code>, numbers
+          the calls and gives tool results no id. Set <code>keep</code> (for example
+          <code>--policy ollamaToolCallIds=keep</code>) to use the ids that the client sent. See
+          <a href="/ollama#tool-call-ids">Ollama</a>. The same input sources, precedence, and
+          invalid-entry rules apply.
+        </p>
+
+        <h3 id="recorded-embeddings-policy">Recorded Embeddings Policy</h3>
+        <p>
+          The policy key <code>recordedEmbeddings</code> selects what record mode saves from an
+          OpenAI <code>/v1/embeddings</code> reply. The default, <code>first</code>, saves only the
+          first vector. Set <code>all</code> (for example
+          <code>--policy recordedEmbeddings=all</code>) to save every vector and the reply's
+          <code>usage</code>. See <a href="/embeddings#recording-every-vector">Embeddings</a>. The
+          same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="cohere-output-dimension-policy">Cohere Output Dimension Policy</h3>
+        <p>
+          The policy key <code>cohereOutputDimension</code> selects whether embeddings that aimock
+          generates for Cohere <code>/v2/embed</code> follow <code>output_dimension</code>. The
+          default, <code>off</code>, always generates 1024 values. Set <code>honor</code> (for
+          example <code>--policy cohereOutputDimension=honor</code>) to generate the requested
+          width. See <a href="/embeddings#cohere-output-dimension">Embeddings</a>. The same input
+          sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="rerank-top-n-policy">Rerank top_n Policy</h3>
+        <p>
+          The policy key <code>rerankTopN</code> selects whether <code>/v2/rerank</code> applies the
+          <code>top_n</code> of the request. The default, <code>off</code>, returns every fixture
+          result. Set <code>limit</code> (for example <code>--policy rerankTopN=limit</code>) to
+          return at most <code>top_n</code> results. See <a href="/rerank#top-n">Rerank</a>. The
+          same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3 id="auth-error-policy">Auth Error Body Policy</h3>
         <p>
           The policy key <code>authErrors</code> selects the status and body for rejected inbound
@@ -385,6 +435,28 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           and invalid-entry rules apply.
         </p>
 
+        <h3 id="truncated-responses-policy">Truncated Responses Policy</h3>
+        <p>
+          The policy key <code>truncatedResponses</code> selects how the OpenAI Responses API ends a
+          fixture turn with <code>finishReason: "length"</code>. The default, <code>legacy</code>,
+          ends the stream on <code>response.completed</code>. Set <code>native</code> (for example
+          <code>--policy truncatedResponses=native</code>) to end it on
+          <code>response.incomplete</code>, as OpenAI does. See
+          <a href="/responses-api#truncated-turns">OpenAI Responses API</a>. The same input sources,
+          precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="recorded-finish-reason-policy">Recorded Finish Reason Policy</h3>
+        <p>
+          The policy key <code>recordedFinishReason</code> selects whether record mode saves that
+          the provider's token limit cut a reply off. The default, <code>off</code>, saves no finish
+          reason, so the recording replays as a complete reply. Set <code>keep</code> (for example
+          <code>--policy recordedFinishReason=keep</code>) to save
+          <code>finishReason: "length"</code>. See
+          <a href="/record-replay#recording-cut-off-replies">Record &amp; Replay</a>. The same input
+          sources, precedence, and invalid-entry rules apply.
+        </p>
+
         <h3 id="model-catalog-policy">Model Catalog Policy</h3>
         <p>
           The policy key <code>modelCatalog</code> selects the body format of the shared
@@ -396,6 +468,37 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           <code>GET /v1/models/{id}</code> selects its format from the request headers and does not
           use this key. See <a href="/claude-messages#model-catalog">Claude Messages</a> for the
           catalog format. The same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="replayed-function-calls-policy">Replayed Function Calls Policy</h3>
+        <p>
+          The policy key <code>replayedFunctionCalls</code> selects whether Gemini Interactions
+          requests keep the top-level <code>function_call</code> steps that a stateless client sends
+          back. The default, <code>off</code>, ignores them. Set <code>keep</code> (for example
+          <code>--policy replayedFunctionCalls=keep</code>) to read them as assistant tool calls.
+          See <a href="/gemini-interactions#stateless-replay">Gemini Interactions</a>. The same
+          input sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="cohere-content-start-policy">Cohere Content Start Policy</h3>
+        <p>
+          The policy key <code>cohereContentStart</code> selects the
+          <code>content-start</code> event of a streamed Cohere v2 chat. The default,
+          <code>legacy</code>, sends no <code>text</code> field. Set <code>native</code> (for
+          example <code>--policy cohereContentStart=native</code>) to add the empty
+          <code>text</code> field that Cohere sends. See <a href="/cohere#content-start">Cohere</a>.
+          The same input sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="cohere-reasoning-policy">Cohere Reasoning Policy</h3>
+        <p>
+          The policy key <code>cohereReasoning</code> selects how a Cohere v2 chat carries a
+          fixture's <code>reasoning</code>. The default, <code>text</code>, sends it as a
+          <code>text</code> block before the answer. Set <code>thinking</code> (for example
+          <code>--policy cohereReasoning=thinking</code>) to send it as a
+          <code>thinking</code> block, and to record Cohere's <code>thinking</code> into the
+          fixture's <code>reasoning</code>. See <a href="/cohere#reasoning">Cohere</a>. The same
+          input sources, precedence, and invalid-entry rules apply.
         </p>
 
         <h3>Recording Config (<code>llm.record</code>)</h3>
@@ -652,8 +755,13 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>authErrors=legacy</code>, <code>modelCatalog=legacy</code>, and
-                <code>developerMessages=off</code>
+                <code>toolResultPairing=off</code>, <code>authErrors=legacy</code>,
+                <code>truncatedResponses=legacy</code>, <code>recordedFinishReason=off</code>,
+                <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
+                <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
+                <code>cohereReasoning=text</code>, <code>ollamaToolCallIds=off</code>,
+                <code>cohereOutputDimension=off</code>, <code>rerankTopN=off</code>, and
+                <code>recordedEmbeddings=first</code>
               </td>
               <td>
                 Repeatable policy override. See

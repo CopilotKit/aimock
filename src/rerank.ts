@@ -7,7 +7,8 @@
  */
 
 import type * as http from "node:http";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import type { AimockPolicy } from "./types.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import {
   flattenHeaders,
@@ -41,15 +42,15 @@ export async function handleRerank(
   raw: string,
   fixtures: RerankFixture[],
   journal: Journal,
-  defaults: { logger: Logger; strict?: boolean },
+  defaults: { logger: Logger; strict?: boolean; policy?: AimockPolicy },
   setCorsHeaders: (res: http.ServerResponse) => void,
 ): Promise<void> {
   const { logger } = defaults;
   setCorsHeaders(res);
 
-  let body: { query?: unknown; model?: string };
+  let body: { query?: unknown; model?: string; top_n?: unknown };
   try {
-    body = JSON.parse(raw) as { query?: unknown; model?: string };
+    body = JSON.parse(raw) as { query?: unknown; model?: string; top_n?: unknown };
   } catch (parseErr) {
     const detail = parseErr instanceof Error ? parseErr.message : "unknown";
     journal.add({
@@ -114,6 +115,14 @@ export async function handleRerank(
     return;
   }
   const query = normalizedQuery;
+  const topN = body.top_n;
+  const limit =
+    typeof topN === "number" &&
+    Number.isInteger(topN) &&
+    topN > 0 &&
+    resolvePolicy(defaults, req.headers).rerankTopN === "limit"
+      ? topN
+      : undefined;
 
   // Find first matching fixture
   let matchedResults: RerankResult[] = [];
@@ -163,7 +172,7 @@ export async function handleRerank(
   }
 
   // Build response (Cohere rerank v2 format: index + relevance_score only)
-  const results = matchedResults.map((r) => ({
+  const results = matchedResults.slice(0, limit).map((r) => ({
     index: r.index,
     relevance_score: r.relevance_score,
   }));

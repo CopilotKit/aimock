@@ -79,6 +79,7 @@ import {
   withInputTransformations,
 } from "./thinking-binding.js";
 import { samplingParamsViolation } from "./sampling-params.js";
+import { toolResultPairingViolation } from "./tool-result-pairing.js";
 
 /**
  * The blocks a reply serves ahead of its own thinking block (recorded `redacted_thinking`, then
@@ -1742,6 +1743,41 @@ export async function handleMessages(
         message: messagesError,
         type: "invalid_request_error",
       }).body,
+    );
+    return;
+  }
+
+  // `policy.toolResultPairing`: refuse unpaired tool results as the API does. Not when a fixture miss
+  // would be proxied to Anthropic: there the real API is the judge.
+  const pairingViolation =
+    policy.toolResultPairing === "enforce" &&
+    !(
+      defaults.record?.providers.anthropic &&
+      resolveRequestDecisions(defaults.strict, req.headers).upstream
+    )
+      ? toolResultPairingViolation(claudeReq)
+      : undefined;
+  if (pairingViolation) {
+    const { id: requestId } = resolveRequestId(req.headers);
+    req.headers["x-request-id"] = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    logger.error(`TOOL RESULTS: ${pairingViolation}`);
+    journal.add({
+      method: req.method ?? "POST",
+      path: req.url ?? "/v1/messages",
+      headers: flattenHeaders(req.headers),
+      body: null,
+      response: {
+        status: 400,
+        fixture: null,
+        source: "internal",
+        ...strictOverrideField(defaults.strict, req.headers),
+      },
+    });
+    writeErrorResponse(
+      res,
+      400,
+      renderError("messages", "thinking", { message: pairingViolation, requestId }).body,
     );
     return;
   }

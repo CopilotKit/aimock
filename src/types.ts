@@ -843,6 +843,17 @@ export interface ErrorResponse {
 export interface EmbeddingResponse {
   embedding: number[];
   /**
+   * One vector per input, in input order, with the reply's usage. `/v1/embeddings`
+   * serves it when it holds as many vectors as the request has inputs, each as
+   * long as `embedding`; otherwise every input gets `embedding`, and a malformed
+   * value is ignored. The recorder writes it when
+   * `policy.recordedEmbeddings` is "all".
+   *
+   * Shape: `{ embeddings: number[][]; usage?: { prompt_tokens, total_tokens } }`.
+   * It is `unknown` because earlier releases accepted any value under this key.
+   */
+  embeddingBatch?: unknown;
+  /**
    * Exact Cohere integer embeddings keyed by `embedding_types` name, one
    * vector per type (the first text's, like `embedding`). Cohere replay
    * serves these for their keys instead of deriving them from `embedding`.
@@ -2039,12 +2050,54 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
+   * Whether Anthropic `/v1/messages` checks that tool results match tool calls. Default "off"
+   * accepts any history. "enforce" answers a missing, duplicate or unknown `tool_result` with
+   * Anthropic's 400 before fixture matching. Independent of strict.
+   */
+  toolResultPairing?: "off" | "enforce";
+  /**
+   * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
+   * the first vector, which replay repeats for every input. "all" also saves every vector and
+   * the usage in `embeddingBatch`, which replay serves without this option.
+   */
+  recordedEmbeddings?: "first" | "all";
+  /**
+   * How Ollama `/api/chat` requests read tool call ids. Default "off" numbers the calls
+   * `call_0`, `call_1`, ... and gives tool results no id. "keep" uses the ids the client sent
+   * and pairs each result with its call by `tool_call_id` or `tool_name`, so `match.toolCallId` works.
+   */
+  ollamaToolCallIds?: "off" | "keep";
+  /**
+   * Whether Cohere `/v2/embed` vectors that aimock generates follow `output_dimension`.
+   * Default "off" always generates 1024 values. "honor" generates 256, 512, 768, 1024, 1536
+   * or 2048 values as requested. Fixture vectors never change.
+   */
+  cohereOutputDimension?: "off" | "honor";
+  /**
+   * Whether `/v2/rerank` applies the request's `top_n`. Default "off" returns every fixture
+   * result. "limit" returns at most `top_n` results when it is a positive integer, and ignores
+   * any other value.
+   */
+  rerankTopN?: "off" | "limit";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and
    * Gemini/Vertex routes. WebSocket upgrade rejections always use the legacy body.
    */
   authErrors?: "legacy" | "native";
+  /**
+   * How the OpenAI Responses API ends a fixture turn with `finishReason: "length"`.
+   * Default "legacy" ends the stream on `response.completed` with status "incomplete".
+   * "native" ends it on `response.incomplete` and adds `incomplete_details`, as OpenAI does.
+   */
+  truncatedResponses?: "legacy" | "native";
+  /**
+   * Whether record mode saves that the provider's token limit cut a reply off. Default "off"
+   * saves no finish reason, so the recording replays as a complete reply. "keep" saves
+   * `finishReason: "length"`, which replay serves without this option.
+   */
+  recordedFinishReason?: "off" | "keep";
   /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list
@@ -2058,6 +2111,18 @@ export interface AimockPolicy {
    * joins `system` and `developer` text in request order.
    */
   developerMessages?: "off" | "match";
+  /**
+   * Whether Gemini Interactions requests keep the top-level `function_call` steps a
+   * stateless client sends back. Default "off" ignores them. "keep" reads them as
+   * assistant tool calls, so they count as a turn and are part of the request hash.
+   */
+  replayedFunctionCalls?: "off" | "keep";
+  /**
+   * The `content-start` event of a streamed Cohere v2 chat. Default "legacy" sends
+   * `{"type":"text"}`. "native" adds the empty `text` field that Cohere sends.
+   */
+  cohereContentStart?: "legacy" | "native";
+  cohereReasoning?: "text" | "thinking";
 }
 
 export interface MockServerOptions {

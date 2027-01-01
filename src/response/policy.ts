@@ -8,22 +8,81 @@ export function parsePolicyEntry(
   value: unknown,
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
-  | { ok: true; key: "authErrors" | "modelCatalog"; value: "legacy" | "native" }
+  | { ok: true; key: "toolResultPairing"; value: "off" | "enforce" }
+  | { ok: true; key: "recordedEmbeddings"; value: "first" | "all" }
+  | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
+  | { ok: true; key: "cohereOutputDimension"; value: "off" | "honor" }
+  | { ok: true; key: "cohereReasoning"; value: "text" | "thinking" }
+  | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
+  | {
+      ok: true;
+      key: "authErrors" | "modelCatalog" | "truncatedResponses" | "cohereContentStart";
+      value: "legacy" | "native";
+    }
+  | { ok: true; key: "recordedFinishReason"; value: "off" | "keep" }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
+  | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
-  if (key === "requiredHeaders") {
+  if (key === "requiredHeaders" || key === "toolResultPairing") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "off" || normalized === "enforce") {
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "enforce".' };
   }
-  if (key === "authErrors" || key === "modelCatalog") {
+  if (key === "recordedEmbeddings") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "first" || normalized === "all") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "first" or "all".' };
+  }
+  if (key === "rerankTopN") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "limit") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "limit".' };
+  }
+  if (key === "cohereOutputDimension") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "honor") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "honor".' };
+  }
+  if (key === "cohereReasoning") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "text" || normalized === "thinking") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "text" or "thinking".' };
+  }
+  if (key === "ollamaToolCallIds") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
+  }
+  if (
+    key === "authErrors" ||
+    key === "modelCatalog" ||
+    key === "truncatedResponses" ||
+    key === "cohereContentStart"
+  ) {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "legacy" || normalized === "native") {
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "legacy" or "native".' };
+  }
+  if (key === "recordedFinishReason") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
   }
   if (key === "developerMessages") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -31,6 +90,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "match".' };
+  }
+  if (key === "replayedFunctionCalls") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "off" || normalized === "keep") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "off" or "keep".' };
   }
   return { ok: false, reason: "unknown policy key." };
 }
@@ -41,7 +107,15 @@ export function assignPolicyEntry(
   entry: Exclude<ReturnType<typeof parsePolicyEntry>, { ok: false }>,
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
+  else if (entry.key === "toolResultPairing") target.toolResultPairing = entry.value;
+  else if (entry.key === "recordedEmbeddings") target.recordedEmbeddings = entry.value;
+  else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
+  else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
+  else if (entry.key === "cohereReasoning") target.cohereReasoning = entry.value;
+  else if (entry.key === "rerankTopN") target.rerankTopN = entry.value;
+  else if (entry.key === "recordedFinishReason") target.recordedFinishReason = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
+  else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
 }
 
@@ -87,7 +161,7 @@ export function parsePolicyHeader(
 
 /** Resolve from the direct-handler input, preserving the independent legacy strict bit. */
 export function resolvePolicy(
-  defaults: HandlerDefaults,
+  defaults: Pick<HandlerDefaults, "logger" | "strict" | "policy">,
   rawHeaders?: IncomingHttpHeaders,
   warn: (message: string) => void = (message) => defaults.logger.warn(message),
 ) {
@@ -97,9 +171,19 @@ export function resolvePolicy(
   return Object.freeze({
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
+    toolResultPairing: request.toolResultPairing ?? server.toolResultPairing ?? "off",
+    recordedEmbeddings: request.recordedEmbeddings ?? server.recordedEmbeddings ?? "first",
+    ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
+    cohereOutputDimension: request.cohereOutputDimension ?? server.cohereOutputDimension ?? "off",
+    rerankTopN: request.rerankTopN ?? server.rerankTopN ?? "off",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
+    truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
+    recordedFinishReason: request.recordedFinishReason ?? server.recordedFinishReason ?? "off",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
+    replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",
+    cohereContentStart: request.cohereContentStart ?? server.cohereContentStart ?? "legacy",
+    cohereReasoning: request.cohereReasoning ?? server.cohereReasoning ?? "text",
   });
 }
 

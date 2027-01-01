@@ -24,9 +24,20 @@ export interface AimockHandle {
 // @public (undocumented)
 interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cohereContentStart?: "legacy" | "native";
+    cohereOutputDimension?: "off" | "honor";
+    // (undocumented)
+    cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    ollamaToolCallIds?: "off" | "keep";
+    recordedEmbeddings?: "first" | "all";
+    recordedFinishReason?: "off" | "keep";
+    replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
+    rerankTopN?: "off" | "limit";
+    toolResultPairing?: "off" | "enforce";
+    truncatedResponses?: "legacy" | "native";
 }
 
 // @public (undocumented)
@@ -228,6 +239,7 @@ type EmbeddingFixtureOpts = Pick<FixtureOpts, "latency" | "chaos">;
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: unknown;
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];

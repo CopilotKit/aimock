@@ -82,6 +82,10 @@
             are case-insensitive substring matches, RegExp patterns are tested as-is
           </li>
           <li>First matching fixture wins, so register specific patterns before catch-alls</li>
+          <li>
+            By default <code>top_n</code> is ignored and every fixture result is returned; see
+            <a href="#top-n">Limit results with top_n</a>
+          </li>
           <li>Unmatched queries return an empty <code>results</code> array</li>
           <li>
             Under strict mode (<code>--strict</code>, or <code>X-AIMock-Strict: true</code> on the
@@ -90,6 +94,14 @@
           </li>
           <li>An array <code>query</code> is joined with spaces for matching</li>
         </ul>
+
+        <h2 id="top-n">Limit results with top_n</h2>
+        <p>
+          Set <code>policy.rerankTopN: "limit"</code> (CLI <code>--policy rerankTopN=limit</code>,
+          or request header <code>X-AIMock-Policy: rerankTopN=limit</code>) to return at most
+          <code>top_n</code> results, in fixture order. A <code>top_n</code> that is not a positive
+          integer is ignored, and a limit larger than the fixture returns all of its results.
+        </p>
 
         <h2>Unit Test: Rerank Fixture</h2>
 

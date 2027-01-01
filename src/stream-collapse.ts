@@ -8,8 +8,10 @@
  */
 
 import { crc32 } from "node:zlib";
+import { captureFinishReason } from "./response/finish.js";
 import { captureUsage } from "./response/usage/recording.js";
 import type {
+  AimockPolicy,
   CustomToolCall,
   FixtureBlock,
   FixtureGeneratedFile,
@@ -148,6 +150,11 @@ export interface CollapseResult {
    * `response.usage` override shape before persisting.
    */
   usage?: Record<string, unknown>;
+  /**
+   * `"length"` when the provider's token limit cut the reply off; absent for every other reason
+   * (internal collapse functions only; the exported ones never set it).
+   */
+  finishReason?: "length";
   /**
    * Function calls. An OpenAI Responses `function_call` item's `namespace` is
    * kept on its entry (internal {@link collapseOpenAISSEWithResponsesTools} only).
@@ -518,7 +525,17 @@ function extractSSEData(lines: string[]): string | undefined {
  * {@link collapseOpenAISSEWithResponsesTools}.
  */
 export function collapseOpenAISSE(rawBody: string): CollapseResult {
-  return withoutResponsesToolFields(collapseOpenAISSEWithResponsesTools(rawBody));
+  return withoutFinishReason(
+    withoutResponsesToolFields(collapseOpenAISSEWithResponsesTools(rawBody)),
+  );
+}
+
+/** The result of the exported collapse functions, which do not report a `finishReason`. */
+function withoutFinishReason(collapsed: CollapseResult): CollapseResult {
+  if (collapsed.finishReason === undefined) return collapsed;
+  const result: CollapseResult = { ...collapsed };
+  delete result.finishReason;
+  return result;
 }
 
 /**
@@ -581,6 +598,7 @@ export function collapseOpenAISSEWithResponsesTools(
   const files: FixtureGeneratedFile[] = [];
   // Provider-reported usage from the stream's final usage frame (#368).
   let usage: Record<string, unknown> | undefined;
+  let finishReason: "length" | undefined;
   let droppedChunks = 0;
   let firstDroppedSample: string | undefined;
   let harmonyUnparsed = false;
@@ -628,6 +646,7 @@ export function collapseOpenAISSEWithResponsesTools(
     }
 
     citations.responsesEvent(parsed);
+    finishReason = captureFinishReason(parsed, finishReason);
 
     // Responses API reasoning events
     if (parsed.type === "transcript.text.delta" && typeof parsed.delta === "string") {
@@ -1095,6 +1114,7 @@ export function collapseOpenAISSEWithResponsesTools(
         ...(webSearchQueries.length > 0 ? { webSearches: webSearchQueries } : {}),
         // Provider-reported usage parity with the text-only return branch (#368).
         ...(usage ? { usage } : {}),
+        ...(finishReason ? { finishReason } : {}),
         ...(droppedChunks > 0 ? { droppedChunks } : {}),
         ...(firstDroppedSample ? { firstDroppedSample } : {}),
         ...(harmonyUnparsed ? { harmonyUnparsed: true } : {}),
@@ -1122,6 +1142,7 @@ export function collapseOpenAISSEWithResponsesTools(
       ...(reasoning ? { reasoning } : {}),
       ...(webSearchQueries.length > 0 ? { webSearches: webSearchQueries } : {}),
       ...(usage ? { usage } : {}),
+      ...(finishReason ? { finishReason } : {}),
       ...(droppedChunks > 0 ? { droppedChunks } : {}),
       ...(firstDroppedSample ? { firstDroppedSample } : {}),
       ...(harmonyUnparsed ? { harmonyUnparsed: true } : {}),
@@ -1202,11 +1223,17 @@ export function collapseResponsesJSON(body: Record<string, unknown>): CollapseRe
  * `citations`.
  */
 export function collapseAnthropicSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseAnthropicSSEWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseAnthropicSSE} keeping `finishReason`, for the recorder. */
+export function collapseAnthropicSSEWithFinishReason(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const citations = new CitationRecording("anthropic");
   const blocks = splitSSEEvents(body);
   let usage: Record<string, unknown> | undefined;
+  let finishReason: "length" | undefined;
   let content = "";
   let reasoning = "";
   // Real cryptographic signature captured from a `signature_delta`; stays
@@ -1288,6 +1315,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
       }
     }
 
+    finishReason = captureFinishReason(parsed, finishReason);
     usage = captureUsage({
       provider: "anthropic",
       contentType: "text/event-stream",
@@ -1426,6 +1454,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
       }));
     return citations.attach({
       ...(usage ? { usage } : {}),
+      ...(finishReason ? { finishReason } : {}),
       ...(orderedBlocks ? { blocks: orderedBlocks } : {}),
       ...(content ? { content } : {}),
       toolCalls: orderedBlocks ? orderedToolCalls : indexSortedToolCalls,
@@ -1441,6 +1470,7 @@ export function collapseAnthropicSSE(rawBody: string): CollapseResult {
 
   return citations.attach({
     ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
     content,
     ...(reasoning ? { reasoning } : {}),
     ...(reasoningSignature ? { reasoningSignature } : {}),
@@ -1492,11 +1522,18 @@ export function responsesGeneratedFile(
   return { mimeType: `image/${format}`, data: item.result };
 }
 
+/** Collapse a Gemini `streamGenerateContent` SSE stream into a single response. */
 export function collapseGeminiSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseGeminiSSEWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseGeminiSSE} keeping `finishReason`, for the recorder. */
+export function collapseGeminiSSEWithFinishReason(rawBody: string): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const lines = splitSSEEvents(body);
   let usage: Record<string, unknown> | undefined;
+  let finishReason: "length" | undefined;
   let content = "";
   let reasoning = "";
   let droppedChunks = 0;
@@ -1526,6 +1563,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
       continue;
     }
 
+    finishReason = captureFinishReason(parsed, finishReason);
     usage = captureUsage({
       provider: "gemini",
       contentType: "text/event-stream",
@@ -1626,6 +1664,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
     const blocks = buildOrderedBlocks(orderAtoms);
     return {
       ...(usage ? { usage } : {}),
+      ...(finishReason ? { finishReason } : {}),
       ...(blocks ? { blocks } : {}),
       ...(content ? { content } : {}),
       toolCalls: normalizedToolCalls,
@@ -1639,6 +1678,7 @@ export function collapseGeminiSSE(rawBody: string): CollapseResult {
 
   return {
     ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
     content,
     ...filesSpread,
     ...(reasoning ? { reasoning } : {}),
@@ -1819,10 +1859,22 @@ export function collapseOllamaNDJSON(rawBody: string): CollapseResult {
  *   event: content-delta\ndata: {"type":"content-delta","delta":{"message":{"content":{"text":"Hello"}}}}\n\n
  */
 export function collapseCohereSSE(rawBody: string): CollapseResult {
+  return withoutFinishReason(collapseCohereSSEWithFinishReason(rawBody));
+}
+
+/**
+ * @internal {@link collapseCohereSSE} keeping `finishReason` and with
+ * `policy.cohereReasoning` applied, for the recorder.
+ */
+export function collapseCohereSSEWithFinishReason(
+  rawBody: string,
+  cohereReasoning: AimockPolicy["cohereReasoning"] = "text",
+): CollapseResult {
   const inputTruncated = isCollapseInputTruncated(rawBody);
   const body = guardCollapseBody(rawBody);
   const blocks = splitSSEEvents(body);
   let usage: Record<string, unknown> | undefined;
+  let finishReason: "length" | undefined;
   let content = "";
   // Reasoning text assembled from `thinking` content-delta blocks. Cohere's
   // reasoning models stream a `content.type === "thinking"` block carrying a
@@ -1869,6 +1921,7 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
       continue;
     }
 
+    finishReason = captureFinishReason(parsed, finishReason);
     usage = captureUsage({
       provider: "cohere",
       contentType: "text/event-stream",
@@ -1883,9 +1936,10 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
       const delta = parsed.delta as Record<string, unknown> | undefined;
       const message = delta?.message as Record<string, unknown> | undefined;
       const contentObj = message?.content as Record<string, unknown> | undefined;
-      if (contentObj && contentObj.type === "thinking" && typeof contentObj.thinking === "string") {
-        reasoning += contentObj.thinking;
-      } else if (contentObj && typeof contentObj.text === "string") {
+      const thinking = typeof contentObj?.thinking === "string" ? contentObj.thinking : undefined;
+      const typedThinking = contentObj?.type === "thinking" && thinking !== undefined;
+      if (typedThinking || cohereReasoning === "thinking") reasoning += thinking ?? "";
+      if (!typedThinking && typeof contentObj?.text === "string") {
         content += contentObj.text;
         // Reasoning (`thinking`) is intentionally NOT pushed as an order atom —
         // it is not a block channel (mirrors the other collapsers).
@@ -1982,6 +2036,7 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
       }));
     return {
       ...(usage ? { usage } : {}),
+      ...(finishReason ? { finishReason } : {}),
       ...(orderedBlocks ? { blocks: orderedBlocks } : {}),
       ...(content ? { content } : {}),
       toolCalls: orderedBlocks ? orderedToolCalls : indexSortedToolCalls,
@@ -1994,6 +2049,7 @@ export function collapseCohereSSE(rawBody: string): CollapseResult {
 
   return {
     ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
     content,
     ...(reasoning ? { reasoning } : {}),
     ...(droppedChunks > 0 ? { droppedChunks } : {}),
@@ -2119,6 +2175,11 @@ function decodeEventStreamFrames(buf: Buffer): {
  *   contentBlockDelta, contentBlockStart, etc.
  */
 export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
+  return withoutFinishReason(collapseBedrockEventStreamWithFinishReason(rawBody));
+}
+
+/** @internal {@link collapseBedrockEventStream} keeping `finishReason`, for the recorder. */
+export function collapseBedrockEventStreamWithFinishReason(rawBody: Buffer): CollapseResult {
   // Bound the input under V8's max string length before decoding: `content` /
   // `reasoning` / a tool call's `arguments` accumulate across frames and can
   // never exceed the total decoded bytes, so capping the input buffer bounds
@@ -2131,6 +2192,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
   const { frames, truncated: frameTruncated } = decodeEventStreamFrames(body);
   const truncated = frameTruncated || inputTruncated;
   let usage: Record<string, unknown> | undefined;
+  let finishReason: "length" | undefined;
   let content = "";
   // Reasoning text assembled from Converse `reasoningContent.text` deltas. The
   // Bedrock Converse stream interleaves a `delta.reasoningContent` block carrying
@@ -2217,6 +2279,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
       continue;
     }
 
+    finishReason = captureFinishReason(parsed, finishReason);
     usage = captureUsage({
       provider: "bedrock",
       contentType: "application/vnd.amazon.eventstream",
@@ -2419,6 +2482,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
       }));
     return {
       ...(usage ? { usage } : {}),
+      ...(finishReason ? { finishReason } : {}),
       ...(orderedBlocks ? { blocks: orderedBlocks } : {}),
       // A tool-bearing turn that ALSO streamed text previously DROPPED `content`
       // here. Spread it when present so the interleaved blocks are persistable
@@ -2437,6 +2501,7 @@ export function collapseBedrockEventStream(rawBody: Buffer): CollapseResult {
 
   return {
     ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
     content,
     ...(reasoning ? { reasoning } : {}),
     ...(reasoningSignature ? { reasoningSignature } : {}),
@@ -2679,7 +2744,7 @@ export function collapseStreamingResponse(
     body,
     logger,
   );
-  return collapsed && withoutResponsesToolFields(collapsed);
+  return collapsed && withoutFinishReason(withoutResponsesToolFields(collapsed));
 }
 
 /**
@@ -2691,6 +2756,7 @@ export function collapseStreamingResponseWithResponsesTools(
   providerKey: RecordProviderKey,
   body: string | Buffer,
   logger?: Logger,
+  cohereReasoning?: AimockPolicy["cohereReasoning"],
 ): CollapseResult | null {
   const ct = contentType.toLowerCase();
   const complete = (result: CollapseResult): CollapseResult => {
@@ -2706,7 +2772,7 @@ export function collapseStreamingResponseWithResponsesTools(
 
   if (ct.includes("application/vnd.amazon.eventstream")) {
     const buf = typeof body === "string" ? Buffer.from(body, "binary") : body;
-    return complete(collapseBedrockEventStream(buf));
+    return complete(collapseBedrockEventStreamWithFinishReason(buf));
   }
 
   if (ct.includes("application/x-ndjson")) {
@@ -2735,16 +2801,16 @@ export function collapseStreamingResponseWithResponsesTools(
       case "byteplus":
         return complete(collapseOpenAISSEWithResponsesTools(str));
       case "anthropic":
-        return complete(collapseAnthropicSSE(str));
+        return complete(collapseAnthropicSSEWithFinishReason(str));
       case "gemini":
       case "vertexai":
-        return complete(collapseGeminiSSE(str));
+        return complete(collapseGeminiSSEWithFinishReason(str));
       case "gemini-interactions":
         return complete(collapseGeminiInteractionsSSE(str));
       case "cohere":
-        return complete(collapseCohereSSE(str));
+        return complete(collapseCohereSSEWithFinishReason(str, cohereReasoning));
       case "bedrock":
-        return complete(collapseAnthropicSSE(str));
+        return complete(collapseAnthropicSSEWithFinishReason(str));
       default:
         logger?.warn(
           `[stream-collapse] unknown SSE provider "${providerKey}", falling back to OpenAI SSE format`,

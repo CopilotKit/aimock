@@ -446,6 +446,49 @@ describe("POST /v2/chat (streaming text)", () => {
     expect(content.type).toBe("text");
     expect(Object.keys(content)).toEqual(["type"]);
   });
+
+  const toolCall = { name: "lookup", arguments: '{"q":"test"}' };
+  it.each<{ name: string; response: Fixture["response"]; starts: number }>([
+    { name: "text", response: { content: "Hi" }, starts: 1 },
+    { name: "empty text", response: { content: "" }, starts: 1 },
+    { name: "reasoning and text", response: { content: "Hi", reasoning: "Hmm" }, starts: 2 },
+    {
+      name: "reasoning and tool calls",
+      response: { toolCalls: [toolCall], reasoning: "Hmm" },
+      starts: 1,
+    },
+    {
+      name: "reasoning, text and tool calls",
+      response: { content: "Hi", toolCalls: [toolCall], reasoning: "Hmm" },
+      starts: 2,
+    },
+    {
+      name: "ordered blocks",
+      response: {
+        blocks: [
+          { type: "text", text: "Hi" },
+          { type: "toolCall", ...toolCall },
+          { type: "text", text: "Bye" },
+        ],
+      },
+      starts: 2,
+    },
+  ])("native content-start carries an empty text field: $name", async ({ response, starts }) => {
+    instance = await createServer([{ match: { userMessage: "start-shape" }, response }], {
+      policy: { cohereContentStart: "native" },
+    });
+    const res = await post(`${instance.url}/v2/chat`, {
+      model: "command-r-plus",
+      messages: [{ role: "user", content: "start-shape" }],
+      stream: true,
+    });
+
+    expect(res.status).toBe(200);
+    const contentStarts = parseSSEEvents(res.body).filter((e) => e.event === "content-start");
+    expect(contentStarts.map((e) => e.data.delta)).toEqual(
+      Array.from({ length: starts }, () => ({ message: { content: { type: "text", text: "" } } })),
+    );
+  });
 });
 
 // ─── Integration tests: POST /v2/chat (streaming tool calls) ────────────────

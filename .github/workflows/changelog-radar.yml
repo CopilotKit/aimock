@@ -29,48 +29,29 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # The issues this job opened are its memory of what was already reported.
+      # Only the bot's own issues count, so nobody else can hide an entry.
+      - name: Load already reported entries
+        run: |
+          gh issue list --state all --label drift --limit 200 --json author,body \
+            --jq '.[] | select(.author.login == "app/github-actions") | .body' \
+            > "$RUNNER_TEMP/radar-reported.md"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Fails when the changelog cannot be fetched or parsed.
       - name: Run changelog radar
         id: radar
-        run: |
-          OUTPUT=$(npx tsx scripts/changelog-radar.ts 2>&1)
-          echo "$OUTPUT"
-
-          # Check if output is valid JSON (means new entries found)
-          if echo "$OUTPUT" | jq -e '.newEntries | length > 0' >/dev/null 2>&1; then
-            echo "found=true" >> $GITHUB_OUTPUT
-
-            COUNT=$(echo "$OUTPUT" | jq -r '.newEntries | length')
-            SINCE=$(echo "$OUTPUT" | jq -r '.since')
-            echo "count=$COUNT" >> $GITHUB_OUTPUT
-            echo "since=$SINCE" >> $GITHUB_OUTPUT
-
-            # Build issue body
-            BODY="The changelog radar detected **${COUNT}** new API changelog entries since ${SINCE} that may affect aimock's provider surface.\n\n"
-            BODY+="| Date | Title | Keywords |\n|------|-------|----------|\n"
-
-            while IFS= read -r line; do
-              DATE=$(echo "$line" | jq -r '.date')
-              TITLE=$(echo "$line" | jq -r '.title')
-              URL=$(echo "$line" | jq -r '.url')
-              KW=$(echo "$line" | jq -r '.keywords | join(", ")')
-              BODY+="| ${DATE} | [${TITLE}](${URL}) | ${KW} |\n"
-            done < <(echo "$OUTPUT" | jq -c '.newEntries[]')
-
-            BODY+="\n\n**Action required:** Review these entries for new models, endpoints, deprecations, or breaking changes that may need aimock updates.\n"
-            BODY+="\nSource: ${CHANGELOG_URL:-https://platform.openai.com/docs/changelog}"
-
-            # Write body to file for gh issue create
-            echo -e "$BODY" > /tmp/radar-issue-body.md
-          else
-            echo "found=false" >> $GITHUB_OUTPUT
-          fi
+        run: npx tsx scripts/changelog-radar.ts "$RUNNER_TEMP/radar-reported.md" "$RUNNER_TEMP/radar-issue-body.md"
 
       - name: Create GitHub issue
-        if: steps.radar.outputs.found == 'true'
+        if: steps.radar.outputs.count
         run: |
           gh issue create \
-            --title "API changelog: ${{ steps.radar.outputs.count }} new entries since ${{ steps.radar.outputs.since }}" \
-            --body-file /tmp/radar-issue-body.md \
+            --title "API changelog: $COUNT new entries since $SINCE" \
+            --body-file "$RUNNER_TEMP/radar-issue-body.md" \
             --label drift
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COUNT: ${{ steps.radar.outputs.count }}
+          SINCE: ${{ steps.radar.outputs.since }}

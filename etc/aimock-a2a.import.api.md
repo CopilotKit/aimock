@@ -126,6 +126,7 @@ export interface A2AMockOptions {
     host?: string;
     // (undocumented)
     port?: number;
+    statelessPatterns?: boolean;
 }
 
 // @public (undocumented)
@@ -362,6 +363,7 @@ interface DeliveryLifecycle {
 interface EmbeddingResponse {
     // (undocumented)
     embedding: number[];
+    embeddingBatch?: unknown;
     embeddingsByType?: {
         int8?: number[];
         uint8?: number[];

@@ -4,6 +4,7 @@ import type { Fixture } from "../types.js";
 import { createServer, type ServerInstance } from "../server.js";
 import {
   geminiInteractionsToCompletionRequest,
+  interactionsToCompletionRequest,
   resetInteractionCounter,
   resetEventIdCounter,
   buildInteractionsTextResponse,
@@ -833,6 +834,45 @@ describe("geminiInteractionsToCompletionRequest", () => {
     expect(result.messages[0].tool_calls![0].id).toBe("call_x");
   });
 
+  it("keeps parallel function_call steps in one assistant turn on stateless replay", () => {
+    const input = [
+      { type: "user_input", content: [{ type: "text", text: "Weather?" }] },
+      { type: "thought", signature: "sig" },
+      { type: "function_call", id: "c1", name: "weather", arguments: { city: "London" } },
+      { type: "function_call", id: "c2", name: "weather", arguments: { city: "Paris" } },
+      { type: "function_result", call_id: "c1", name: "weather", result: "22 C" },
+      { type: "function_result", call_id: "c2", name: "weather", result: "24 C" },
+    ];
+    // By default the steps are ignored, as in 1.62.0.
+    expect(geminiInteractionsToCompletionRequest({ store: false, input }).messages).toEqual([
+      { role: "user", content: "Weather?" },
+      { role: "tool", tool_call_id: "c1", content: "22 C" },
+      { role: "tool", tool_call_id: "c2", content: "24 C" },
+    ]);
+    const { messages } = interactionsToCompletionRequest({ store: false, input }, "keep");
+    expect(messages).toEqual([
+      { role: "user", content: "Weather?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "c1",
+            type: "function",
+            function: { name: "weather", arguments: '{"city":"London"}' },
+          },
+          {
+            id: "c2",
+            type: "function",
+            function: { name: "weather", arguments: '{"city":"Paris"}' },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "c1", content: "22 C" },
+      { role: "tool", tool_call_id: "c2", content: "24 C" },
+    ]);
+  });
+
   it("converts a multi-step Step[] agent loop in order", () => {
     const result = geminiInteractionsToCompletionRequest({
       model: "gemini-2.5-flash",
@@ -1336,6 +1376,31 @@ describe("Gemini Interactions — non-streaming", () => {
     expect(body.steps).toEqual([
       { type: "model_output", content: [{ type: "text", text: "Hi there!" }] },
     ]);
+  });
+
+  it("policy.replayedFunctionCalls selects the turn of a replayed function_call step", async () => {
+    instance = await createServer([
+      { match: { turnIndex: 0 }, response: { toolCalls: [{ name: "lookup", arguments: "{}" }] } },
+      { match: { turnIndex: 1 }, response: { content: "Done" } },
+    ]);
+    const url = `${instance.url}/v1beta/interactions`;
+    const input = [{ type: "user_input", content: [{ type: "text", text: "look up" }] }];
+    const first = await post(url, { store: false, stream: false, input });
+    const [call] = JSON.parse(first.body).steps;
+    expect(call.type).toBe("function_call");
+    const result = { type: "function_result", call_id: call.id, name: call.name, result: "42" };
+    const replay = { store: false, stream: false, input: [...input, call, result] };
+    const byDefault = await post(url, replay);
+    expect(JSON.parse(byDefault.body).steps[0].type).toBe("function_call");
+    const kept = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-aimock-policy": "replayedFunctionCalls=keep",
+      },
+      body: JSON.stringify(replay),
+    });
+    expect((await kept.json()).output_text).toBe("Done");
   });
 
   it("handles sequenceIndex for multi-turn", async () => {

@@ -80,7 +80,7 @@ import { proxyAndRecord } from "./recorder.js";
 import { planMisbehavior, recordMisbehaviorOutcome } from "./misbehavior.js";
 import { render as renderResponsesUsage } from "./response/usage/codecs/responses.js";
 import { mapResponsesFinish } from "./response/finish.js";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import { serveRawResponse } from "./response/raw.js";
 import { recordedReasoning } from "./response/recorded-reasoning.js";
@@ -631,6 +631,40 @@ function responsesStatus(finishReason: string | undefined, defaultStatus: string
   return mapResponsesFinish(finishReason);
 }
 
+function responsesOutcome(
+  finishReason: string | undefined,
+  incompleteReason?: "max_output_tokens" | "content_filter",
+): { status: string; incomplete_details?: { reason: string } } {
+  if (!incompleteReason) return { status: responsesStatus(finishReason, "completed") };
+  return { status: "incomplete", incomplete_details: { reason: incompleteReason } };
+}
+
+function terminalResponseEvent(
+  response: ReturnType<typeof responsesOutcome> & Record<string, unknown>,
+): ResponsesSSEEvent {
+  const type = response.incomplete_details ? "response.incomplete" : "response.completed";
+  return { type, response };
+}
+
+/** A body cut short by `finishReason: "length"`, with OpenAI's `incomplete_details`. */
+function nativeTruncatedBody<T extends object>(body: T): T {
+  if (!("status" in body) || body.status !== "incomplete" || "incomplete_details" in body) {
+    return body;
+  }
+  return { ...body, incomplete_details: { reason: "max_output_tokens" } };
+}
+
+/** Stream events under {@link AimockPolicy.truncatedResponses} "native". */
+export function nativeTruncatedEvents(events: ResponsesSSEEvent[]): ResponsesSSEEvent[] {
+  return events.map((event) =>
+    event.type === "response.completed"
+      ? terminalResponseEvent(
+          nativeTruncatedBody(event.response as Parameters<typeof terminalResponseEvent>[0]),
+        )
+      : event,
+  );
+}
+
 function responseId(): string {
   return generateId("resp");
 }
@@ -692,18 +726,17 @@ export function buildTextStreamEvents(
   );
   events.push(...msgEvents);
 
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, msgItem],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -885,19 +918,17 @@ export function toolCallStreamEvents(
     fcOutputItems.push(item);
   }
 
-  // response.completed
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, ...fcOutputItems],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -1786,7 +1817,7 @@ function buildResponseEnvelope(
     object: "response",
     created_at: overrides?.created ?? Math.floor(Date.now() / 1000),
     model: overrides?.model ?? model,
-    status: responsesStatus(overrides?.finishReason, "completed"),
+    ...responsesOutcome(overrides?.finishReason),
     output,
     usage: renderResponsesUsage(overrides),
   };
@@ -1974,18 +2005,17 @@ export function contentWithToolCallsStreamEvents(
     }
   }
 
-  events.push({
-    type: "response.completed",
-    response: {
+  events.push(
+    terminalResponseEvent({
       id: respId,
       object: "response",
       created_at: created,
       model: overrides?.model ?? model,
-      status: responsesStatus(overrides?.finishReason, "completed"),
+      ...responsesOutcome(overrides?.finishReason),
       output: [...prefixOutputItems, ...orderedOutputItems],
       usage: renderResponsesUsage(overrides),
-    },
-  });
+    }),
+  );
 
   return events;
 }
@@ -2413,6 +2443,10 @@ export async function handleResponses(
     return;
   }
 
+  const nativeTruncation = resolvePolicy(defaults, req.headers).truncatedResponses === "native";
+  const servedBody = (body: object) => (nativeTruncation ? nativeTruncatedBody(body) : body);
+  const servedEvents = (events: ResponsesSSEEvent[]) =>
+    nativeTruncation ? nativeTruncatedEvents(events) : events;
   const latency = fixture.latency ?? defaults.latency;
   const chunkSize = Math.max(1, fixture.chunkSize ?? defaults.chunkSize);
   const fixtureTimings = fixture.recordedTimings;
@@ -2472,10 +2506,10 @@ export async function handleResponses(
         entry,
         fixture,
         () => {
-          if (output) return output.response;
+          if (output) return servedBody(output.response);
           const built = build();
           record();
-          return built.response;
+          return servedBody(built.response);
         },
         jsonOpts(
           () => misbehaviorPayloadLength(prepared, servedReasoning, jsonPayloadLength),
@@ -2485,7 +2519,7 @@ export async function handleResponses(
     } else {
       // Always built above for a stream.
       const { events } = output ?? build();
-      await deliverStream(res, entry, fixture, responsesSseCodec(), events, {
+      await deliverStream(res, entry, fixture, responsesSseCodec(), servedEvents(events), {
         ...streamTiming,
         recordedTimings: extendRecordedTimings(
           fixtureTimings,
@@ -2576,16 +2610,18 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildContentWithToolCallsResponse(
-            response.content ?? "",
-            toolCalls,
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            ordered,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildContentWithToolCallsResponse(
+              response.content ?? "",
+              toolCalls,
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              ordered,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2602,7 +2638,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2640,14 +2683,16 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildTextResponse(
-            response.content,
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildTextResponse(
+              response.content,
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2662,7 +2707,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2701,14 +2753,16 @@ export async function handleResponses(
         journalEntry,
         fixture,
         () =>
-          buildToolCallResponse(
-            servedToolCalls(response),
-            completionReq.model,
-            effReasoning,
-            response.webSearches,
-            overrides,
-            emitEncryptedReasoning,
-            synthesizeSummarylessReasoning,
+          servedBody(
+            buildToolCallResponse(
+              servedToolCalls(response),
+              completionReq.model,
+              effReasoning,
+              response.webSearches,
+              overrides,
+              emitEncryptedReasoning,
+              synthesizeSummarylessReasoning,
+            ),
           ),
         jsonOpts(() => jsonPayloadLength(response, effReasoning)),
       );
@@ -2723,7 +2777,14 @@ export async function handleResponses(
         emitEncryptedReasoning,
         synthesizeSummarylessReasoning,
       );
-      await deliverStream(res, journalEntry, fixture, responsesSseCodec(), events, streamTiming);
+      await deliverStream(
+        res,
+        journalEntry,
+        fixture,
+        responsesSseCodec(),
+        servedEvents(events),
+        streamTiming,
+      );
     }
     return;
   }
@@ -2790,7 +2851,12 @@ export function buildResponsesMisbehavior(
   );
   const output = [...prefixOutputItems];
   let outputIndex = nextOutputIndex;
-  const incomplete = plan.stop === "length" || plan.stop === "content_filter";
+  const incompleteReason =
+    plan.stop === "length"
+      ? "max_output_tokens"
+      : plan.stop === "content_filter"
+        ? "content_filter"
+        : undefined;
 
   if (plan.refusal !== undefined) {
     const id = itemId();
@@ -2875,17 +2941,10 @@ export function buildResponsesMisbehavior(
     object: "response",
     created_at: created,
     model: overrides?.model ?? request.model,
-    status: incomplete ? "incomplete" : responsesStatus(overrides?.finishReason, "completed"),
-    ...(incomplete
-      ? {
-          incomplete_details: {
-            reason: plan.stop === "content_filter" ? "content_filter" : "max_output_tokens",
-          },
-        }
-      : {}),
+    ...responsesOutcome(overrides?.finishReason, incompleteReason),
     output,
     usage: renderResponsesUsage({ usage }),
   };
-  events.push({ type: incomplete ? "response.incomplete" : "response.completed", response: body });
+  events.push(terminalResponseEvent(body));
   return { response: body, events };
 }

@@ -12,6 +12,7 @@ import { WebSocketConnection } from "../../ws-framing.js";
 import { expect, test, vi } from "vitest";
 import { LLMock } from "../../llmock.js";
 import { openaiRealtimeWS } from "./ws-providers.js";
+import { OPENAI_REALTIME_PROBE_MODEL } from "./probe-models.js";
 
 // Routing instrumentation only: all handshake and response bytes come from
 // LLMock. The TLS proxy adds encryption, without manufacturing provider frames.
@@ -155,7 +156,7 @@ async function send(options?: RequestOptions) {
       type: "session.update",
       session: {
         type: "realtime",
-        model: "gpt-realtime-mini",
+        model: OPENAI_REALTIME_PROBE_MODEL,
         output_modalities: ["text"],
         tools,
       },

@@ -31,3 +31,53 @@ export function mapCohereFinish(finishReason: string): string {
   if (finishReason === "length") return "MAX_TOKENS";
   return finishReason;
 }
+
+/** Where each wire puts its finish reason, in a reply's JSON body or in one of its stream events. */
+interface FinishCarrier {
+  /** Chat Completions and its relatives. */
+  choices?: { finish_reason?: unknown }[];
+  /** Gemini and Vertex AI. */
+  candidates?: { finishReason?: unknown }[];
+  /** Anthropic, and Claude on Bedrock InvokeModel. */
+  stop_reason?: unknown;
+  /** Bedrock Converse. */
+  stopReason?: unknown;
+  messageStop?: { stopReason?: unknown };
+  /** Cohere. */
+  finish_reason?: unknown;
+  /** Anthropic `message_delta` and Cohere `message-end` events. */
+  delta?: { stop_reason?: unknown; finish_reason?: unknown };
+  /** OpenAI Responses; its stream has the body in the `response` of the last event. */
+  incomplete_details?: { reason?: unknown } | null;
+  response?: { incomplete_details?: { reason?: unknown } | null };
+}
+
+/** The native words which the mappers above write for `length`, and OpenAI Responses' own. */
+const CUT_OFF: ReadonlySet<unknown> = new Set([
+  "length",
+  "max_tokens",
+  "MAX_TOKENS",
+  "max_output_tokens",
+]);
+
+/**
+ * @internal The `finishReason` to record for a reply: `"length"` when the provider says its token
+ * limit cut the reply off. Other reasons are not recorded. `previous` is the result for the stream
+ * events before this one.
+ */
+export function captureFinishReason(observation: unknown, previous?: "length") {
+  if (previous || observation === null || typeof observation !== "object") return previous;
+  const from = observation as FinishCarrier;
+  const reasons = [
+    from.choices?.[0]?.finish_reason,
+    from.candidates?.[0]?.finishReason,
+    from.stop_reason,
+    from.stopReason,
+    from.messageStop?.stopReason,
+    from.finish_reason,
+    from.delta?.stop_reason,
+    from.delta?.finish_reason,
+    (from.incomplete_details ?? from.response?.incomplete_details)?.reason,
+  ];
+  return reasons.some((reason) => CUT_OFF.has(reason)) ? "length" : undefined;
+}
