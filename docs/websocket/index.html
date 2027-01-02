@@ -105,6 +105,7 @@
           GPT-Live uses a primary WebSocket upgrade: <code>GET /v1/live/sessions</code>. Connect to
           the mock server and send <code>session.start</code> as the first JSON message. The fixture
           must match <code>endpoint: "openai-live"</code> and <code>model: "gpt-live-1"</code>.
+          Other models, such as <code>gpt-live-1.2</code>, are refused.
         </p>
         <p>
           Replay needs no provider key or network connection to OpenAI. It reproduces the saved

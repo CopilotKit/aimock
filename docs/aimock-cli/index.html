@@ -363,11 +363,23 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
         <h3 id="tool-result-pairing-policy">Tool Result Pairing Policy</h3>
         <p>
           The policy key <code>toolResultPairing</code> selects whether Anthropic
-          <code>/v1/messages</code> checks that tool results match tool calls. The default,
-          <code>off</code>, accepts any history. Set <code>enforce</code> (for example
-          <code>--policy toolResultPairing=enforce</code>) to answer a missing, duplicate, or
-          unknown <code>tool_result</code> with a 400. See
-          <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a>. The same input
+          <code>/v1/messages</code> and <code>/v1/messages/count_tokens</code>, and Bedrock
+          <code>invoke</code> and <code>converse</code> with their streaming forms, check that tool
+          results match tool calls. The default, <code>off</code>, accepts any history. Set
+          <code>enforce</code> (for example <code>--policy toolResultPairing=enforce</code>) to
+          answer a missing, duplicate, or unknown tool result with the provider's 400. See
+          <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a> and
+          <a href="/aws-bedrock#tool-result-pairing-policy">AWS Bedrock</a>. The same input sources,
+          precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="cache-control-limit-policy">Cache Control Limit Policy</h3>
+        <p>
+          The policy key <code>cacheControlLimit</code> selects whether Anthropic
+          <code>/v1/messages</code> limits <code>cache_control</code> blocks. The default,
+          <code>off</code>, accepts any number. Set <code>enforce</code> (for example
+          <code>--policy cacheControlLimit=enforce</code>) to answer more than 4 with a 400. See
+          <a href="/claude-messages#cache-control-limit-policy">Claude Messages</a>. The same input
           sources, precedence, and invalid-entry rules apply.
         </p>
 
@@ -776,14 +788,14 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
               <td><code>--policy &lt;key=value&gt;</code></td>
               <td>
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
-                <code>toolResultPairing=off</code>, <code>authErrors=legacy</code>,
-                <code>truncatedResponses=legacy</code>, <code>recordedFinishReason=off</code>,
-                <code>recordedStreamErrors=off</code>, <code>modelCatalog=legacy</code>,
-                <code>developerMessages=off</code>, <code>replayedFunctionCalls=off</code>,
-                <code>cohereContentStart=legacy</code>, <code>cohereReasoning=text</code>,
-                <code>ollamaToolCallIds=off</code>, <code>cohereOutputDimension=off</code>,
-                <code>rerankTopN=off</code>, <code>recordedEmbeddings=first</code>, and
-                <code>moderationArrayInput=joined</code>
+                <code>toolResultPairing=off</code>, <code>cacheControlLimit=off</code>,
+                <code>authErrors=legacy</code>, <code>truncatedResponses=legacy</code>,
+                <code>recordedFinishReason=off</code>, <code>recordedStreamErrors=off</code>,
+                <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
+                <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
+                <code>cohereReasoning=text</code>, <code>ollamaToolCallIds=off</code>,
+                <code>cohereOutputDimension=off</code>, <code>rerankTopN=off</code>,
+                <code>recordedEmbeddings=first</code>, and <code>moderationArrayInput=joined</code>
               </td>
               <td>
                 Repeatable policy override. See

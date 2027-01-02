@@ -73,12 +73,19 @@ describe("A1 source ownership", () => {
       8,
     ],
     // bedrock.ts samplingRejection: the same sampling refusal on InvokeModel and Converse
-    // (refuseBedrockSampling), rendered and journalled like the thinking refusal.
+    // (refuseBedrockSampling), rendered and journalled like the thinking refusal. upstream: the
+    // `policy.toolResultPairing` check on both (refuseUnpairedToolResults), as on Messages.
     [
       "bedrock.ts",
-      { thinkingRejection: 1, samplingRejection: 1, fixtureMiss: 2, reasoningSuppression: 8 },
-      18,
-      6,
+      {
+        thinkingRejection: 1,
+        samplingRejection: 1,
+        fixtureMiss: 2,
+        reasoningSuppression: 8,
+        upstream: 1,
+      },
+      19,
+      7,
     ],
   ] as const) {
     it(`${relative} uses bound policy and error owners at every adopted read`, () => {

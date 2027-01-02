@@ -188,6 +188,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -280,6 +281,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "off",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -313,6 +315,25 @@ describe("public policy parser and resolver contract", () => {
     expect(
       policy.resolvePolicy(server, { "x-aimock-policy": "toolResultPairing=off" })
         .toolResultPairing,
+    ).toBe("off");
+  });
+
+  it("parses cacheControlLimit off/enforce and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("cacheControlLimit", "ENFORCE")).toEqual({
+      ok: true,
+      key: "cacheControlLimit",
+      value: "enforce",
+    });
+    expect(policy.parsePolicyEntry("cacheControlLimit", "on")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "enforce".',
+    });
+    expect(policy.resolvePolicy(defaults()).cacheControlLimit).toBe("off");
+    const server = defaults({ cacheControlLimit: "enforce" });
+    expect(policy.resolvePolicy(server).cacheControlLimit).toBe("enforce");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "cacheControlLimit=off" })
+        .cacheControlLimit,
     ).toBe("off");
   });
 
@@ -532,6 +553,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "off",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -551,6 +573,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -574,6 +597,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -597,6 +621,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -620,6 +645,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -646,6 +672,7 @@ describe("public policy parser and resolver contract", () => {
       strict: false,
       requiredHeaders: "enforce",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
@@ -696,6 +723,7 @@ describe("public policy parser and resolver contract", () => {
       strict: true,
       requiredHeaders: "off",
       toolResultPairing: "off",
+      cacheControlLimit: "off",
       recordedEmbeddings: "first",
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",

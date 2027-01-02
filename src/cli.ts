@@ -85,7 +85,10 @@ Options:
                             custom tools visible to matching, custom tool rounds counted, namespaces emitted and recorded)
       --policy <key=value>  Request policy (repeatable): requiredHeaders=off|enforce (default: off),
                             toolResultPairing=off|enforce (default: off; enforce refuses Anthropic
-                            /v1/messages with missing, duplicate or unknown tool results),
+                            /v1/messages and count_tokens, and Bedrock invoke and converse, with
+                            missing, duplicate or unknown tool results),
+                            cacheControlLimit=off|enforce (default: off; enforce refuses Anthropic
+                            /v1/messages with more than 4 cache_control blocks),
                             recordedEmbeddings=first|all (default: first; all records every vector
                             and the usage of OpenAI /v1/embeddings replies),
                             ollamaToolCallIds=off|keep (default: off; keep uses the tool call ids sent

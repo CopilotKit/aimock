@@ -9,6 +9,7 @@ export function parsePolicyEntry(
 ):
   | { ok: true; key: "requiredHeaders"; value: "off" | "enforce" }
   | { ok: true; key: "toolResultPairing"; value: "off" | "enforce" }
+  | { ok: true; key: "cacheControlLimit"; value: "off" | "enforce" }
   | { ok: true; key: "recordedEmbeddings"; value: "first" | "all" }
   | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
   | { ok: true; key: "moderationArrayInput"; value: "joined" | "each" }
@@ -25,7 +26,7 @@ export function parsePolicyEntry(
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
-  if (key === "requiredHeaders" || key === "toolResultPairing") {
+  if (key === "requiredHeaders" || key === "toolResultPairing" || key === "cacheControlLimit") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "off" || normalized === "enforce") {
       return { ok: true, key, value: normalized };
@@ -117,6 +118,7 @@ export function assignPolicyEntry(
 ): void {
   if (entry.key === "requiredHeaders") target.requiredHeaders = entry.value;
   else if (entry.key === "toolResultPairing") target.toolResultPairing = entry.value;
+  else if (entry.key === "cacheControlLimit") target.cacheControlLimit = entry.value;
   else if (entry.key === "recordedEmbeddings") target.recordedEmbeddings = entry.value;
   else if (entry.key === "ollamaToolCallIds") target.ollamaToolCallIds = entry.value;
   else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
@@ -183,6 +185,7 @@ export function resolvePolicy(
     strict,
     requiredHeaders: request.requiredHeaders ?? server.requiredHeaders ?? "off",
     toolResultPairing: request.toolResultPairing ?? server.toolResultPairing ?? "off",
+    cacheControlLimit: request.cacheControlLimit ?? server.cacheControlLimit ?? "off",
     recordedEmbeddings: request.recordedEmbeddings ?? server.recordedEmbeddings ?? "first",
     ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     cohereOutputDimension: request.cohereOutputDimension ?? server.cohereOutputDimension ?? "off",

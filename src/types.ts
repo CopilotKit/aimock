@@ -2050,11 +2050,18 @@ export interface AimockPolicy {
   /** Reject requests missing a provider's required headers. Default "off"; independent of strict. */
   requiredHeaders?: "off" | "enforce";
   /**
-   * Whether Anthropic `/v1/messages` checks that tool results match tool calls. Default "off"
-   * accepts any history. "enforce" answers a missing, duplicate or unknown `tool_result` with
-   * Anthropic's 400 before fixture matching. Independent of strict.
+   * Whether Anthropic `/v1/messages` and its `count_tokens`, and Bedrock InvokeModel and Converse
+   * (streaming or not) check that tool results match tool calls. Default "off" accepts any
+   * history. "enforce" answers a missing, duplicate or unknown tool result with the provider's
+   * 400 before fixture matching. Independent of strict.
    */
   toolResultPairing?: "off" | "enforce";
+  /**
+   * Whether Anthropic `/v1/messages` limits `cache_control` blocks. Default "off" accepts any
+   * number. "enforce" answers more than 4 in `tools`, `system` and `messages` with Anthropic's
+   * 400 before fixture matching. Independent of strict.
+   */
+  cacheControlLimit?: "off" | "enforce";
   /**
    * What record mode saves from an OpenAI `/v1/embeddings` reply. Default "first" saves only
    * the first vector, which replay repeats for every input. "all" also saves every vector and

@@ -24,6 +24,7 @@ export interface AimockHandle {
 // @public (undocumented)
 interface AimockPolicy {
     authErrors?: "legacy" | "native";
+    cacheControlLimit?: "off" | "enforce";
     cohereContentStart?: "legacy" | "native";
     cohereOutputDimension?: "off" | "honor";
     // (undocumented)

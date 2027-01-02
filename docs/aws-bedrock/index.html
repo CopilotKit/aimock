@@ -404,6 +404,42 @@
           <code>null</code> also returns 400. Only <code>toolSpec</code> entries are used for
           fixture matching.
         </p>
+
+        <h2 id="tool-result-pairing-policy">Tool Result Pairing Policy</h2>
+        <p>
+          Bedrock refuses a history whose tool results do not match its tool calls. By default
+          aimock accepts it. Set <code>policy.toolResultPairing</code> to <code>"enforce"</code> to
+          get a 400 from all four endpoints, before fixture matching. The journal records the 400.
+          Config, both CLIs, and <code>X-AIMock-Policy</code> accept the same key; see
+          <a href="/aimock-cli#tool-result-pairing-policy">aimock CLI</a>.
+        </p>
+        <p>
+          The response has the header <code>x-amzn-errortype: ValidationException</code> and the
+          body <code>{"message": "..."}</code>. The message depends on the endpoint:
+        </p>
+        <ul>
+          <li>
+            <code>invoke</code> and <code>invoke-with-response-stream</code> with a Claude body use
+            the rules and messages of
+            <a href="/claude-messages#tool-result-pairing-policy">Claude Messages</a>.
+          </li>
+          <li>
+            <code>converse</code> and <code>converse-stream</code> use Bedrock's own check, for
+            every model: a user message with <code>toolResult</code> blocks must hold exactly one
+            for each <code>toolUse</code> in the message before it, in any order. Results split over
+            two user messages are refused. An example message is
+            <code>Expected toolResult blocks at messages.2.content for the following Ids: b</code>.
+          </li>
+          <li>
+            On Converse, a user message with no <code>toolResult</code> after a
+            <code>toolUse</code> is refused for Claude models only, with Claude's message after
+            <code>The model returned the following errors:</code>.
+          </li>
+        </ul>
+        <p>
+          In record or proxy mode with a Bedrock upstream, aimock does not check, because Bedrock
+          answers. Strict mode stops the proxy, so the check then applies.
+        </p>
       </main>
       <aside class="page-toc" id="page-toc"></aside>
     </div>
