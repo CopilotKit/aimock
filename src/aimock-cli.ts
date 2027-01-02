@@ -33,7 +33,7 @@ Options:
                         rerankTopN=off|limit,
                         moderationArrayInput=joined|each,
                         authErrors=legacy|native, modelCatalog=legacy|native,
-                        recordedFinishReason=off|keep,
+                        recordedFinishReason=off|keep, recordedStreamErrors=off|keep,
                         developerMessages=off|match, replayedFunctionCalls=off|keep,
                         truncatedResponses=legacy|native, cohereContentStart=legacy|native,
                         cohereReasoning=text|thinking

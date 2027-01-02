@@ -261,6 +261,7 @@ describe.each(binaries)("built %s policy", (binary) => {
     "replayedFunctionCalls=on",
     "cohereContentStart=on",
     "recordedFinishReason=on",
+    "recordedStreamErrors=on",
     "cohereReasoning=on",
   ])("rejects invalid CLI entry %s with usage exit 1", async (entry) => {
     const result = await cli(binary, ["--policy", entry]).exit();

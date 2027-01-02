@@ -196,6 +196,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "native",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -237,6 +238,24 @@ describe("public policy parser and resolver contract", () => {
     ).toBe("off");
   });
 
+  it("parses recordedStreamErrors off/keep and resolves off by default", () => {
+    expect(policy.parsePolicyEntry("recordedStreamErrors", "KEEP")).toEqual({
+      ok: true,
+      key: "recordedStreamErrors",
+      value: "keep",
+    });
+    expect(policy.parsePolicyEntry("recordedStreamErrors", "native")).toEqual({
+      ok: false,
+      reason: 'expected "off" or "keep".',
+    });
+    const server = defaults({ recordedStreamErrors: "keep" });
+    expect(policy.resolvePolicy(server).recordedStreamErrors).toBe("keep");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "recordedStreamErrors=off" })
+        .recordedStreamErrors,
+    ).toBe("off");
+  });
+
   it("parses modelCatalog legacy/native and resolves legacy by default", () => {
     expect(policy.parsePolicyEntry("modelCatalog", "NATIVE")).toEqual({
       ok: true,
@@ -269,6 +288,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "native",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -520,6 +540,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -538,6 +559,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -560,6 +582,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -582,6 +605,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -604,6 +628,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -629,6 +654,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",
@@ -678,6 +704,7 @@ describe("public policy parser and resolver contract", () => {
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
+      recordedStreamErrors: "off",
       modelCatalog: "legacy",
       developerMessages: "off",
       replayedFunctionCalls: "off",

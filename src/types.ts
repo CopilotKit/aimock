@@ -2106,6 +2106,13 @@ export interface AimockPolicy {
    */
   recordedFinishReason?: "off" | "keep";
   /**
+   * How record mode saves a stream in which the provider sent an error after its 200. Default
+   * "off" saves what came before the error as a complete reply. "keep" saves the stream with its
+   * error as a raw fixture, and sends the same request to the provider again while recording, as
+   * for an error status. Replay serves the fixture without this option.
+   */
+  recordedStreamErrors?: "off" | "keep";
+  /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list
    * when the request sends `anthropic-version`, or `x-api-key` without `Authorization`.

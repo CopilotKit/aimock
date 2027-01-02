@@ -1042,6 +1042,7 @@ export interface AimockPolicy {
     ollamaToolCallIds?: "off" | "keep";
     recordedEmbeddings?: "first" | "all";
     recordedFinishReason?: "off" | "keep";
+    recordedStreamErrors?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     rerankTopN?: "off" | "limit";
