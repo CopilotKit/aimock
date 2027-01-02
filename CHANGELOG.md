@@ -5,12 +5,14 @@
 ### Added
 
 - Opt-in `policy.cacheControlLimit: "enforce"`: 400 for more than 4 `cache_control` blocks (#816)
+- Opt-in `policy.moderationArrayInput: "each"`: one moderation result per input string (#807)
 - Opt-in `policy.toolResultPairing: "enforce"`: 400 for unpaired Anthropic tool results (#829)
 - `policy.toolResultPairing` also covers `count_tokens`, Bedrock invoke and Converse (#816)
 - Opt-in `policy.recordedEmbeddings: "all"`: records every OpenAI embedding vector and usage (#817)
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)
 - Opt-in `policy.truncatedResponses: "native"`: cut turns end in `response.incomplete` (#810)
 - Opt-in `policy.recordedFinishReason: "keep"`: recordings of cut-off replies keep `length` (#814)
+- Opt-in `policy.recordedStreamErrors: "keep"`: recordings keep an error sent inside a stream (#831)
 - Opt-in `policy.cohereContentStart: "native"`: `content-start` has an empty `text` field (#809)
 - Opt-in `policy.cohereReasoning: "thinking"`: replays and records Cohere `thinking` (#808)
 - Opt-in `policy.ollamaToolCallIds: "keep"`: Ollama `/api/chat` keeps and pairs tool ids (#803)

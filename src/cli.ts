@@ -97,11 +97,15 @@ Options:
                             embeddings the requested output_dimension),
                             rerankTopN=off|limit (default: off; limit returns at most top_n results
                             from /v2/rerank),
+                            moderationArrayInput=joined|each (default: joined; each returns one
+                            /v1/moderations result per string of an array input),
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),
                             recordedFinishReason=off|keep (default: off; keep records finishReason
                             "length" for replies cut off by the provider's token limit),
+                            recordedStreamErrors=off|keep (default: off; keep records an error the
+                            provider sends inside a stream, and lets a retry reach the provider),
                             modelCatalog=legacy|native (default: legacy),
                             developerMessages=off|match (default: off; match lets systemMessage
                             fixtures read Chat Completions developer messages),

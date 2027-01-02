@@ -403,6 +403,16 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           same input sources, precedence, and invalid-entry rules apply.
         </p>
 
+        <h3 id="moderation-array-input-policy">Moderation Array Input Policy</h3>
+        <p>
+          The policy key <code>moderationArrayInput</code> selects how
+          <code>/v1/moderations</code> reads an array of strings. The default, <code>joined</code>,
+          joins them with spaces and returns one result. Set <code>each</code> (for example
+          <code>--policy moderationArrayInput=each</code>) to return one result per string. See
+          <a href="/moderation#array-input">Moderation</a>. The same input sources, precedence, and
+          invalid-entry rules apply.
+        </p>
+
         <h3 id="cohere-output-dimension-policy">Cohere Output Dimension Policy</h3>
         <p>
           The policy key <code>cohereOutputDimension</code> selects whether embeddings that aimock
@@ -466,6 +476,17 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
           <code>--policy recordedFinishReason=keep</code>) to save
           <code>finishReason: "length"</code>. See
           <a href="/record-replay#recording-cut-off-replies">Record &amp; Replay</a>. The same input
+          sources, precedence, and invalid-entry rules apply.
+        </p>
+
+        <h3 id="recorded-stream-errors-policy">Recorded Stream Errors Policy</h3>
+        <p>
+          The policy key <code>recordedStreamErrors</code> selects how record mode saves a stream in
+          which the provider sent an error. The default, <code>off</code>, saves what came before
+          the error as a complete reply. Set <code>keep</code> (for example
+          <code>--policy recordedStreamErrors=keep</code>) to save the error too, and to let a retry
+          reach the provider while recording. See
+          <a href="/record-replay#recording-stream-errors">Record &amp; Replay</a>. The same input
           sources, precedence, and invalid-entry rules apply.
         </p>
 
@@ -769,12 +790,12 @@ npx --package @copilotkit/aimock llmock -f ./fixtures --port 4010 --policy requi
                 config <code>llm.policy</code>, else <code>requiredHeaders=off</code>,
                 <code>toolResultPairing=off</code>, <code>cacheControlLimit=off</code>,
                 <code>authErrors=legacy</code>, <code>truncatedResponses=legacy</code>,
-                <code>recordedFinishReason=off</code>, <code>modelCatalog=legacy</code>,
-                <code>developerMessages=off</code>, <code>replayedFunctionCalls=off</code>,
-                <code>cohereContentStart=legacy</code>, <code>cohereReasoning=text</code>,
-                <code>ollamaToolCallIds=off</code>, <code>cohereOutputDimension=off</code>,
-                <code>rerankTopN=off</code>, and
-                <code>recordedEmbeddings=first</code>
+                <code>recordedFinishReason=off</code>, <code>recordedStreamErrors=off</code>,
+                <code>modelCatalog=legacy</code>, <code>developerMessages=off</code>,
+                <code>replayedFunctionCalls=off</code>, <code>cohereContentStart=legacy</code>,
+                <code>cohereReasoning=text</code>, <code>ollamaToolCallIds=off</code>,
+                <code>cohereOutputDimension=off</code>, <code>rerankTopN=off</code>,
+                <code>recordedEmbeddings=first</code>, and <code>moderationArrayInput=joined</code>
               </td>
               <td>
                 Repeatable policy override. See

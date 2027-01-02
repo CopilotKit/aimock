@@ -12,6 +12,7 @@ export function parsePolicyEntry(
   | { ok: true; key: "cacheControlLimit"; value: "off" | "enforce" }
   | { ok: true; key: "recordedEmbeddings"; value: "first" | "all" }
   | { ok: true; key: "rerankTopN"; value: "off" | "limit" }
+  | { ok: true; key: "moderationArrayInput"; value: "joined" | "each" }
   | { ok: true; key: "cohereOutputDimension"; value: "off" | "honor" }
   | { ok: true; key: "cohereReasoning"; value: "text" | "thinking" }
   | { ok: true; key: "ollamaToolCallIds"; value: "off" | "keep" }
@@ -21,6 +22,7 @@ export function parsePolicyEntry(
       value: "legacy" | "native";
     }
   | { ok: true; key: "recordedFinishReason"; value: "off" | "keep" }
+  | { ok: true; key: "recordedStreamErrors"; value: "off" | "keep" }
   | { ok: true; key: "developerMessages"; value: "off" | "match" }
   | { ok: true; key: "replayedFunctionCalls"; value: "off" | "keep" }
   | { ok: false; reason: string } {
@@ -44,6 +46,13 @@ export function parsePolicyEntry(
       return { ok: true, key, value: normalized };
     }
     return { ok: false, reason: 'expected "off" or "limit".' };
+  }
+  if (key === "moderationArrayInput") {
+    const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
+    if (normalized === "joined" || normalized === "each") {
+      return { ok: true, key, value: normalized };
+    }
+    return { ok: false, reason: 'expected "joined" or "each".' };
   }
   if (key === "cohereOutputDimension") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
@@ -78,7 +87,7 @@ export function parsePolicyEntry(
     }
     return { ok: false, reason: 'expected "legacy" or "native".' };
   }
-  if (key === "recordedFinishReason") {
+  if (key === "recordedFinishReason" || key === "recordedStreamErrors") {
     const normalized = typeof value === "string" ? value.toLowerCase() : undefined;
     if (normalized === "off" || normalized === "keep") {
       return { ok: true, key, value: normalized };
@@ -115,7 +124,9 @@ export function assignPolicyEntry(
   else if (entry.key === "cohereOutputDimension") target.cohereOutputDimension = entry.value;
   else if (entry.key === "cohereReasoning") target.cohereReasoning = entry.value;
   else if (entry.key === "rerankTopN") target.rerankTopN = entry.value;
+  else if (entry.key === "moderationArrayInput") target.moderationArrayInput = entry.value;
   else if (entry.key === "recordedFinishReason") target.recordedFinishReason = entry.value;
+  else if (entry.key === "recordedStreamErrors") target.recordedStreamErrors = entry.value;
   else if (entry.key === "developerMessages") target.developerMessages = entry.value;
   else if (entry.key === "replayedFunctionCalls") target.replayedFunctionCalls = entry.value;
   else target[entry.key] = entry.value;
@@ -179,9 +190,11 @@ export function resolvePolicy(
     ollamaToolCallIds: request.ollamaToolCallIds ?? server.ollamaToolCallIds ?? "off",
     cohereOutputDimension: request.cohereOutputDimension ?? server.cohereOutputDimension ?? "off",
     rerankTopN: request.rerankTopN ?? server.rerankTopN ?? "off",
+    moderationArrayInput: request.moderationArrayInput ?? server.moderationArrayInput ?? "joined",
     authErrors: request.authErrors ?? server.authErrors ?? "legacy",
     truncatedResponses: request.truncatedResponses ?? server.truncatedResponses ?? "legacy",
     recordedFinishReason: request.recordedFinishReason ?? server.recordedFinishReason ?? "off",
+    recordedStreamErrors: request.recordedStreamErrors ?? server.recordedStreamErrors ?? "off",
     modelCatalog: request.modelCatalog ?? server.modelCatalog ?? "legacy",
     developerMessages: request.developerMessages ?? server.developerMessages ?? "off",
     replayedFunctionCalls: request.replayedFunctionCalls ?? server.replayedFunctionCalls ?? "off",

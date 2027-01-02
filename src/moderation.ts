@@ -7,7 +7,7 @@
  */
 
 import type * as http from "node:http";
-import { resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
+import { resolvePolicy, resolveRequestDecisions, strictOverrideField } from "./response/policy.js";
 import { renderError } from "./response/errors.js";
 import {
   flattenHeaders,
@@ -172,30 +172,37 @@ export async function handleModeration(
   const requestedModel =
     typeof body.model === "string" && body.model.length > 0 ? body.model : DEFAULT_MODERATION_MODEL;
 
-  // Find first matching fixture
-  let matchedResult: ModerationResult = DEFAULT_RESULT;
-  let matchedFixture: ModerationFixture | null = null;
+  // By default an array is joined into one input with one result. With
+  // `policy.moderationArrayInput` "each", every string of an array of strings is
+  // its own input with its own result, in order, like the real API. An array of
+  // multimodal parts (text and images) is a single input either way.
+  const texts =
+    Array.isArray(rawInput) &&
+    rawInput.length > 0 &&
+    rawInput.every((el) => typeof el === "string") &&
+    resolvePolicy(defaults, req.headers).moderationArrayInput === "each"
+      ? (rawInput as string[])
+      : [inputText];
 
-  for (const fixture of fixtures) {
-    if (matchesPattern(inputText, fixture.match)) {
-      matchedFixture = fixture;
-      matchedResult = fixture.result;
-      break;
+  // First matching fixture for each input
+  let anyMissed = false;
+  const results = texts.map((text): ModerationResult => {
+    const matchedFixture = fixtures.find((fixture) => matchesPattern(text, fixture.match));
+    if (matchedFixture) {
+      logger.debug(`Moderation fixture matched for input "${text.slice(0, 80)}"`);
+      return matchedFixture.result;
     }
-  }
-
-  if (matchedFixture) {
-    logger.debug(`Moderation fixture matched for input "${inputText.slice(0, 80)}"`);
-  } else {
     logger.debug(
-      `No moderation fixture matched for input "${inputText.slice(0, 80)}" — returning unflagged`,
+      `No moderation fixture matched for input "${text.slice(0, 80)}" — returning unflagged`,
     );
-  }
+    anyMissed = true;
+    return DEFAULT_RESULT;
+  });
 
   // Strict mode turns the lenient default (unflagged) into a no-match error,
   // like every other fixture-matching handler. These fixtures carry no
   // sequence/turn state, so the skipped count is always 0.
-  if (!matchedFixture && resolveRequestDecisions(defaults.strict, req.headers).fixtureMiss) {
+  if (anyMissed && resolveRequestDecisions(defaults.strict, req.headers).fixtureMiss) {
     const strictMessage = strictNoMatchMessage(0);
     logger.error(strictNoMatchLogLine(req.method ?? "POST", req.url ?? "/v1/moderations", 0));
     journal.add({
@@ -239,7 +246,7 @@ export async function handleModeration(
     JSON.stringify({
       id: generateId("modr"),
       model: requestedModel,
-      results: [matchedResult],
+      results,
     }),
   );
 }

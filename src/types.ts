@@ -2087,6 +2087,13 @@ export interface AimockPolicy {
    */
   rerankTopN?: "off" | "limit";
   /**
+   * How `/v1/moderations` reads an array of strings. Default "joined" joins them with spaces
+   * and returns one result. "each" matches every string on its own and returns one result per
+   * string, in order; in strict mode any string without a fixture fails the request. An array
+   * of multimodal parts is one input either way.
+   */
+  moderationArrayInput?: "joined" | "each";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and
@@ -2105,6 +2112,13 @@ export interface AimockPolicy {
    * `finishReason: "length"`, which replay serves without this option.
    */
   recordedFinishReason?: "off" | "keep";
+  /**
+   * How record mode saves a stream in which the provider sent an error after its 200. Default
+   * "off" saves what came before the error as a complete reply. "keep" saves the stream with its
+   * error as a raw fixture, and sends the same request to the provider again while recording, as
+   * for an error status. Replay serves the fixture without this option.
+   */
+  recordedStreamErrors?: "off" | "keep";
   /**
    * Shared `GET /v1/models` list body format. Default "legacy" keeps the 1.45
    * OpenAI-format list for every request. "native" returns the Anthropic-format list

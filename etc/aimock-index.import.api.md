@@ -1039,9 +1039,11 @@ export interface AimockPolicy {
     cohereReasoning?: "text" | "thinking";
     developerMessages?: "off" | "match";
     modelCatalog?: "legacy" | "native";
+    moderationArrayInput?: "joined" | "each";
     ollamaToolCallIds?: "off" | "keep";
     recordedEmbeddings?: "first" | "all";
     recordedFinishReason?: "off" | "keep";
+    recordedStreamErrors?: "off" | "keep";
     replayedFunctionCalls?: "off" | "keep";
     requiredHeaders?: "off" | "enforce";
     rerankTopN?: "off" | "limit";

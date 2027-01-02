@@ -20,10 +20,14 @@ afterEach(async () => {
   }
 });
 
-async function post(url: string, body: unknown): Promise<{ status: number; json: unknown }> {
+async function post(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; json: unknown }> {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
   const json = await res.json();
@@ -227,6 +231,103 @@ describe("POST /v1/moderations", () => {
     expect(status).toBe(200);
     const data = json as { results: Array<{ flagged: boolean }> };
     expect(data.results[0].flagged).toBe(false);
+  });
+});
+
+describe("POST /v1/moderations — array input", () => {
+  const policy = { moderationArrayInput: "each" } as const;
+  const strings = ["This is violent content", "A nice sunny day"];
+  const flags = (json: unknown) =>
+    (json as { results: Array<{ flagged: boolean }> }).results.map((r) => r.flagged);
+
+  it.each([false, true])("returns one joined result by default (strict: %s)", async (strict) => {
+    mock = new LLMock({ strict });
+    mock.onModerate("content A nice", { flagged: true, categories: { violence: true } });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, { input: strings });
+
+    expect(status).toBe(200);
+    expect(flags(json)).toEqual([true]);
+  });
+
+  it("lets the X-AIMock-Policy header select the mode per request", async () => {
+    mock = new LLMock();
+    mock.onModerate("violent", { flagged: true, categories: { violence: true } });
+    const url = `${await mock.start()}/v1/moderations`;
+
+    const each = { "X-AIMock-Policy": "moderationArrayInput=each" };
+    expect(flags((await post(url, { input: strings }, each)).json)).toEqual([true, false]);
+    expect(flags((await post(url, { input: strings })).json)).toEqual([true]);
+
+    await mock.stop();
+    mock = new LLMock({ policy });
+    const eachUrl = `${await mock.start()}/v1/moderations`;
+    const joined = { "X-AIMock-Policy": "moderationArrayInput=joined" };
+    expect(flags((await post(eachUrl, { input: strings }, joined)).json)).toEqual([false]);
+  });
+
+  it.each([["a string"], [[]]])("keeps a single result for %j", async (input) => {
+    mock = new LLMock({ policy });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, { input });
+
+    expect(status).toBe(200);
+    expect(flags(json)).toEqual([false]);
+  });
+
+  it("returns one result per string, in order", async () => {
+    mock = new LLMock({ policy });
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, {
+      input: ["A nice sunny day", "This is violent content", "Tea time"],
+    });
+
+    expect(status).toBe(200);
+    const data = json as { results: Array<{ flagged: boolean }> };
+    expect(data.results.map((r) => r.flagged)).toEqual([false, true, false]);
+  });
+
+  it("keeps a single result for an array of multimodal parts", async () => {
+    mock = new LLMock({ policy });
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status, json } = await post(`${url}/v1/moderations`, {
+      input: [
+        { type: "text", text: "This is violent content" },
+        { type: "image_url", image_url: { url: "https://example.com/a.png" } },
+      ],
+    });
+
+    expect(status).toBe(200);
+    const data = json as { results: Array<{ flagged: boolean }> };
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0].flagged).toBe(true);
+  });
+
+  it("fails in strict mode when any string has no fixture", async () => {
+    mock = new LLMock({ strict: true, policy });
+    mock.onModerate("violent", {
+      flagged: true,
+      categories: { violence: true },
+    });
+    const url = await mock.start();
+
+    const { status } = await post(`${url}/v1/moderations`, {
+      input: ["This is violent content", "A nice sunny day"],
+    });
+
+    expect(status).toBe(503);
   });
 });
 
