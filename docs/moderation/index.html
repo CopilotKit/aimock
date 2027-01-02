@@ -98,6 +98,17 @@
           </li>
         </ul>
 
+        <h2 id="array-input">One Result per String</h2>
+        <p>
+          By default, an array of strings is joined with spaces and gets one result. Set
+          <code>policy.moderationArrayInput: "each"</code> (CLI
+          <code>--policy moderationArrayInput=each</code>, or request header
+          <code>X-AIMock-Policy: moderationArrayInput=each</code>) to match each string on its own
+          and return one result per string, in order, like the real API. Under strict mode, one
+          string without a fixture makes the whole request return <code>503</code>. A string, an
+          empty array, and an array of multimodal parts stay one input with one result.
+        </p>
+
         <h2>Unit Test: Flagged Content</h2>
 
         <div class="code-block">

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Opt-in `policy.moderationArrayInput: "each"`: one moderation result per input string (#807)
 - Opt-in `policy.toolResultPairing: "enforce"`: 400 for unpaired Anthropic tool results (#829)
 - Opt-in `policy.recordedEmbeddings: "all"`: records every OpenAI embedding vector and usage (#817)
 - Opt-in `policy.replayedFunctionCalls: "keep"`: Interactions keeps `function_call` steps (#805)

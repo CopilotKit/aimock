@@ -192,6 +192,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "native",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -283,6 +284,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -330,6 +332,25 @@ describe("public policy parser and resolver contract", () => {
       policy.resolvePolicy(server, { "x-aimock-policy": "recordedEmbeddings=first" })
         .recordedEmbeddings,
     ).toBe("first");
+  });
+
+  it("parses moderationArrayInput joined/each and resolves joined by default", () => {
+    expect(policy.parsePolicyEntry("moderationArrayInput", "EACH")).toEqual({
+      ok: true,
+      key: "moderationArrayInput",
+      value: "each",
+    });
+    expect(policy.parsePolicyEntry("moderationArrayInput", "on")).toEqual({
+      ok: false,
+      reason: 'expected "joined" or "each".',
+    });
+    expect(policy.resolvePolicy(defaults()).moderationArrayInput).toBe("joined");
+    const server = defaults({ moderationArrayInput: "each" });
+    expect(policy.resolvePolicy(server).moderationArrayInput).toBe("each");
+    expect(
+      policy.resolvePolicy(server, { "x-aimock-policy": "moderationArrayInput=joined" })
+        .moderationArrayInput,
+    ).toBe("joined");
   });
 
   it("parses ollamaToolCallIds off/keep and resolves off by default", () => {
@@ -515,6 +536,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -533,6 +555,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -555,6 +578,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -577,6 +601,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -599,6 +624,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -624,6 +650,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",
@@ -673,6 +700,7 @@ describe("public policy parser and resolver contract", () => {
       ollamaToolCallIds: "off",
       cohereOutputDimension: "off",
       rerankTopN: "off",
+      moderationArrayInput: "joined",
       authErrors: "legacy",
       truncatedResponses: "legacy",
       recordedFinishReason: "off",

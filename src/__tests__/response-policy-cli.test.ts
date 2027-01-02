@@ -252,6 +252,7 @@ describe.each(binaries)("built %s policy", (binary) => {
     "recordedEmbeddings=on",
     "cohereOutputDimension=on",
     "rerankTopN=on",
+    "moderationArrayInput=on",
     "authErrors=strict",
     "AuthErrors=native",
     "truncatedResponses=on",

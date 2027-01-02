@@ -2080,6 +2080,13 @@ export interface AimockPolicy {
    */
   rerankTopN?: "off" | "limit";
   /**
+   * How `/v1/moderations` reads an array of strings. Default "joined" joins them with spaces
+   * and returns one result. "each" matches every string on its own and returns one result per
+   * string, in order; in strict mode any string without a fixture fails the request. An array
+   * of multimodal parts is one input either way.
+   */
+  moderationArrayInput?: "joined" | "each";
+  /**
    * Inbound-auth 401 body. Default "legacy" keeps the 1.45 body on every route:
    * `{"error":{"message","type":"authentication_error","code":"invalid_api_key"}}`.
    * "native" returns provider-native bodies on Anthropic Messages/count_tokens and

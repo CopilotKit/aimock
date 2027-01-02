@@ -94,6 +94,8 @@ Options:
                             embeddings the requested output_dimension),
                             rerankTopN=off|limit (default: off; limit returns at most top_n results
                             from /v2/rerank),
+                            moderationArrayInput=joined|each (default: joined; each returns one
+                            /v1/moderations result per string of an array input),
                             authErrors=legacy|native (default: legacy),
                             truncatedResponses=legacy|native (default: legacy; native ends Responses
                             finishReason "length" fixtures with response.incomplete),
