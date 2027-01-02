@@ -66,6 +66,7 @@ import {
 } from "./helpers.js";
 import { DEFAULT_TEST_ID } from "./constants.js";
 import { holdRecordedError, nextErrorSequenceIndex } from "./recorded-errors.js";
+import { isStreamErrorFrame, rawStreamError } from "./stream-errors.js";
 import { captureFinishReason } from "./response/finish.js";
 import { resolvePolicy } from "./response/policy.js";
 import { captureUsage } from "./response/usage/recording.js";
@@ -829,6 +830,11 @@ export async function proxyAndRecord(
   let sawDone = false;
   let frameTimestamps: number[] = [];
   let streamStartTime = 0;
+  // The wire a provider error is recorded on, as the provider sent it.
+  const wire = rawWireForProxy(providerKey, pathname);
+  // Read only for a stream with a provider error in it.
+  const keepStreamErrors = () =>
+    resolvePolicy(defaults, req.headers).recordedStreamErrors === "keep";
   try {
     // The request is dispatched now: its access line says upstream: true.
     noteUpstreamEgress(req, { provider: providerKey });
@@ -842,6 +848,7 @@ export async function proxyAndRecord(
       { upstreamTimeoutMs: record.upstreamTimeoutMs, bodyTimeoutMs: record.bodyTimeoutMs },
       maxProxyBufferBytes,
       maxProxyBufferFrames,
+      (frame) => wire !== undefined && isStreamErrorFrame(wire, frame) && keepStreamErrors(),
     );
     upstreamStatus = result.status;
     upstreamHeaders = result.headers;
@@ -1264,10 +1271,7 @@ export async function proxyAndRecord(
     // (Anthropic's `request_id`, Gemini's `code`/`status`, OpenAI's `param`),
     // where the typed `{ error, status }` shape would be re-rendered in
     // aimock's words. Other endpoints keep the typed error shape.
-    const errorWire =
-      upstreamStatus >= 400 && parsedResponse !== null
-        ? rawWireForProxy(providerKey, pathname)
-        : undefined;
+    const errorWire = upstreamStatus >= 400 && parsedResponse !== null ? wire : undefined;
     if (errorWire) {
       fixtureResponse = { raw: { wire: errorWire, status: upstreamStatus, json: parsedResponse } };
     }
@@ -1275,6 +1279,13 @@ export async function proxyAndRecord(
       fixtureResponse = withEmbeddingBatch(fixtureResponse, parsedResponse, defaults.logger);
     }
   }
+
+  // A provider error inside a 200 stream is recorded as the provider sent it,
+  // like an error status; collapsed, it would replay as a finished answer.
+  const rawError =
+    wire && collapsed && upstreamStatus < 400 ? rawStreamError(wire, upstreamBody) : undefined;
+  const streamError = rawError && keepStreamErrors() ? rawError : undefined;
+  if (streamError) fixtureResponse = streamError;
 
   // Client may have closed its socket before upstream fired `end`.
   // Distinguish two cases based on whether an SSE terminal frame was seen:
@@ -1324,7 +1335,7 @@ export async function proxyAndRecord(
   // after it, and replay plays the recorded errors once each, in order, before
   // the answer that followed them (as VCR-style recorders play each recorded
   // interaction once). Successes stay unsequenced and keep answering repeats.
-  const upstreamError = upstreamStatus >= 400;
+  const upstreamError = upstreamStatus >= 400 || streamError !== undefined;
   if (upstreamError && !record.proxyOnly) {
     match.sequenceIndex = nextErrorSequenceIndex(fixtures, match);
   }
@@ -1529,6 +1540,8 @@ function makeUpstreamRequest(
   timeouts?: Pick<RecordConfig, "upstreamTimeoutMs" | "bodyTimeoutMs">,
   maxBufferBytes: number = DEFAULT_MAX_PROXY_BUFFER_BYTES,
   maxBufferFrames: number = DEFAULT_MAX_PROXY_BUFFER_FRAMES,
+  /** Whether a frame is a provider error to record: a client may stop reading there. */
+  isRecordedError?: (frame: string) => boolean,
 ): Promise<{
   status: number;
   headers: http.IncomingHttpHeaders;
@@ -1625,6 +1638,7 @@ function makeUpstreamRequest(
         // A terminal can be legacy `[DONE]` or typed `transcript.text.done`.
         // Either means a client close before upstream `res.end` is complete.
         let sawDone = false;
+        let sawRecordedError = false;
         if (isProgressiveStream && clientRes && !clientRes.headersSent) {
           const relayHeaders: Record<string, string> = {
             "Cache-Control": "no-cache, no-transform",
@@ -1652,6 +1666,11 @@ function makeUpstreamRequest(
                 frameTimestamps.length = 0;
                 frameBuffer = "";
                 binaryFrameBuffer = Buffer.alloc(0);
+              } else if (sawRecordedError) {
+                // The provider failed and nobody reads on: record what arrived
+                // and close upstream, which may never end the stream itself.
+                onUpstreamEnd();
+                req.destroy();
               }
               // If sawDone is true: client closed after consuming a terminal
               // frame. The upstream is logically complete; let it run to
@@ -1795,7 +1814,8 @@ function makeUpstreamRequest(
                 frameTimestamps.push(Date.now());
                 // Track typed and legacy terminal frames so the client-close
                 // handler can distinguish a complete stream from an abort.
-                if (isTerminalSSEFrame(frame)) sawDone = true;
+                if (isRecordedError?.(frame)) sawRecordedError = true;
+                if (sawRecordedError || isTerminalSSEFrame(frame)) sawDone = true;
               }
             }
             // Last part stays in buffer (may be incomplete). Skip when the
@@ -1859,9 +1879,7 @@ function makeUpstreamRequest(
             }
           }
         };
-        res.on("data", onUpstreamData);
-        res.on("error", reject);
-        res.on("end", () => {
+        const onUpstreamEnd = () => {
           if (res.socket) res.setTimeout(0);
           // Flush remaining text frame buffer — captures the last frame if
           // the stream ended without a trailing delimiter. Binary EventStream
@@ -1918,7 +1936,10 @@ function makeUpstreamRequest(
             hardCeilingExceeded,
             sawDone,
           });
-        });
+        };
+        res.on("data", onUpstreamData);
+        res.on("error", reject);
+        res.on("end", onUpstreamEnd);
       },
     );
     req.on("timeout", () => {

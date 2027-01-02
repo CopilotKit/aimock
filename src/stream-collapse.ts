@@ -471,7 +471,7 @@ function surrogateSafeSlice(s: string, max: number): string {
  * Splitting on `/\r?\n\r?\n/` handles LF, CRLF, and mixed streams; per-line
  * `\r` trimming happens in {@link splitSSELines}. Blank blocks are dropped.
  */
-function splitSSEEvents(body: string): string[] {
+export function splitSSEEvents(body: string): string[] {
   return body.split(/\r?\n\r?\n/).filter((block) => block.trim().length > 0);
 }
 
@@ -479,7 +479,7 @@ function splitSSEEvents(body: string): string[] {
  * Split a single SSE event block into its lines, trimming a trailing `\r` so
  * CRLF streams parse identically to LF streams.
  */
-function splitSSELines(block: string): string[] {
+export function splitSSELines(block: string): string[] {
   return block.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 }
 
@@ -494,7 +494,7 @@ function splitSSELines(block: string): string[] {
  * leading "data:" prefix and one optional leading space stripped per line), or
  * `undefined` when the block contains no `data:` line.
  */
-function extractSSEData(lines: string[]): string | undefined {
+export function extractSSEData(lines: string[]): string | undefined {
   const dataParts: string[] = [];
   for (const line of lines) {
     if (!line.startsWith("data:")) continue;
